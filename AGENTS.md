@@ -25,7 +25,7 @@ The public API of each package is its top-level `__all__`, plus its public submo
 ### Boundaries
 
 - **Tiers.** A package imports only packages in a lower tier; `sesmax_core` imports no component and nothing from `somax` (`tests/test_workspace.py` reads the sources and fails otherwise). Only public names cross packages: an import of another package's `_src` fails the same test. Two components never import each other: what they share goes into the core, and what couples them goes into the coupler.
-- **Dependencies.** `sesmax-core`'s base install: JAX, jaxtyping, Equinox, diffrax, lineax, optimistix, einops, paramax, gridax, spectraldiffx, pipekit-ops (with pipekit-cycle and pipekit-jax), geonnax, functax and integrix; git dependencies are direct references in `packages/sesmax-core/pyproject.toml`, kept in step with the overrides in the root `pyproject.toml`. An optional dependency goes behind an extra (`[da]` for filterax and vardax, `[flows]`, `[xarray]`) and an import that raises an `ImportError` naming the extra.
+- **Dependencies.** `sesmax-core`'s base install: JAX, jaxtyping, Equinox, diffrax, lineax, optimistix, einops, paramax, gridax, spectraldiffx, pipekit-ops (with pipekit-cycle and pipekit-jax), functax and integrix; git dependencies are direct references in `packages/sesmax-core/pyproject.toml`, kept in step with the overrides in the root `pyproject.toml`. An optional dependency goes behind an extra (`[da]` for filterax and vardax, `[flows]`, `[xarray]`) and an import that raises an `ImportError` naming the extra.
 - **Nobody imports sesmax yet.** When other projects build on it, list them here and keep their imports working: a rename or removal of a public name then goes through a deprecation (the old name keeps working with a `DeprecationWarning` that names the replacement for at least one release).
 
 ## What it is built on
@@ -65,7 +65,7 @@ find out whether it exists:
 | A spectral derivative, a Helmholtz or Poisson solve | spectraldiffx |
 | A time-stepping loop or a Runge–Kutta scheme | diffrax through `Model.integrate` and `Model.step`; `rollout` for a trajectory; `imex_solver` for a stiff term and `stable_step` for an explicit step bound (`sesmax_core.solvers`, re-exported from `integrix.march`) |
 | `jnp.linalg.inv`, `solve` or a Cholesky on a covariance | lineax, gaussx |
-| An RBF, Fourier, wavelet or EOF basis | the `spatial_from_*` constructors (`geonnax.basis` today, vardax's bases after #25) |
+| An RBF, Fourier, wavelet or EOF basis | the `spatial_from_*` constructors, on `functax.basis` |
 | Flattening a state pytree into a vector | `state_to_vector`, `make_ensemble` (`sesmax_core.da`), or `jax.flatten_util.ravel_pytree` where the DA stack is not installed |
 | Summing physics contributions by hand in a `vector_field` | `Term`, its `+` and `*` algebra, `TermModel` |
 | Lifting a forcing field onto a tendency component | `ForcingTerm`, `add_to`, `add_vector_to` |

@@ -82,7 +82,7 @@ Write $`f(\mathbf{x}, t; \boldsymbol{\theta})`$ for the whole sum above. Everyth
 
 ## 📥 Install
 
-sesmax-core is not on PyPI; it is installed from this repository with [uv](https://docs.astral.sh/uv/). It needs Python 3.12 or newer and brings in JAX, Equinox, diffrax, lineax, optimistix, einops, paramax, gridax, spectraldiffx, geonnax, geophysix, functax, integrix and pipekit.
+sesmax-core is not on PyPI; it is installed from this repository with [uv](https://docs.astral.sh/uv/). It needs Python 3.12 or newer and brings in JAX, Equinox, diffrax, lineax, optimistix, einops, paramax, gridax, spectraldiffx, geophysix, functax, integrix and pipekit.
 
 The libraries of the stack pin each other at different git tags, so a plain `pip install` or `uv pip install` of the git URL stops at a conflict (on gaussx today). In your project, name the source and copy the `override-dependencies` list of the [workspace `pyproject.toml`](../../pyproject.toml), which holds one tag for each:
 
@@ -260,7 +260,7 @@ sesmax-core is tier 0 of the [sesmax workspace](https://github.com/jejjohnson/se
 | Grids, masks, C-grid operators and the elliptic operators | [`gridax`](https://github.com/jejjohnson/gridax) |
 | Conjugate-gradient solves of the inversions (installed through gridax) | [`gaussx`](https://github.com/jejjohnson/gaussx) |
 | Spectral solves | [`spectraldiffx`](https://github.com/jejjohnson/spectraldiffx) |
-| Spatial bases of a forcing | [`geonnax`](https://github.com/jejjohnson/geonnax) |
+| Spatial bases of a forcing | [`functax`](https://github.com/jejjohnson/functax) |
 | Constrained parameters | [`paramax`](https://github.com/danielward27/paramax) |
 | Physical constants | [`geophysix`](https://github.com/jejjohnson/geophysix) |
 | Operators, rollouts and cycles | [`pipekit`](https://github.com/jejjohnson/pipekit) |

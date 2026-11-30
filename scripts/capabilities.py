@@ -78,7 +78,13 @@ UPSTREAM: dict[str, list[str]] = {
     "lineax": ["lineax"],
     "paramax": ["paramax"],
     "pipekit-ops": ["pipekit_ops"],
-    "geonnax": ["geonnax.basis"],
+    "functax": [
+        "functax.basis.eigen",
+        "functax.basis.features",
+        "functax.basis.fourier",
+        "functax.basis.local",
+        "functax.basis.vector",
+    ],
 }
 UPSTREAM_BLURB: dict[str, str] = {
     "gridax": (
@@ -103,9 +109,9 @@ UPSTREAM_BLURB: dict[str, str] = {
         "Composable operators and pipelines: `ModelOp` and `OperatorTerm` are "
         "the bridges to it."
     ),
-    "geonnax": (
-        "Only `geonnax.basis` is used: the bases behind the `spatial_from_*` "
-        "constructors of the forcing bank."
+    "functax": (
+        "The bases behind the `spatial_from_*` constructors of the forcing bank, "
+        "from five family modules of `functax.basis`."
     ),
 }
 

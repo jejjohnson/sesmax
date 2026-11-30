@@ -3,7 +3,7 @@
 The headline test is the QG-parity check: a one-column ``BasisForcing`` lifted
 by ``ForcingTerm`` reproduces the hand-written ``dq = dq + tau0 * wind_forcing``
 tendency bit for bit, validating the design's central "the existing forcing is
-the one-column special case" claim without any geonnax dependency.
+the one-column special case" claim without any functax dependency.
 """
 
 from __future__ import annotations
@@ -230,10 +230,10 @@ class TestTransformedForcing:
         np.testing.assert_allclose(tf(0.0), 10.0**2.0, atol=1e-4)
 
 
-# --- geonnax-facing builders and the preset bank -----------------------------
+# --- functax-facing builders and the preset bank -----------------------------
 #
 # These exercise sesmax_core._src.forcing_bank, which evaluates the *real*
-# public geonnax bases (gabor_frame_grid, rbf_basis, gaussian_window_features)
+# public functax bases (gabor_frame_grid, rbf_basis, gaussian_window_features)
 # on a Domain. They confirm the (Ngrid,) -> Nx reshape, the wavenumber-law
 # prior, and the separable space-time tiling, on top of the dependency-free
 # core above.
@@ -256,7 +256,7 @@ class TestSpatialFromGabor:
         assert sb.std.shape == (sb.Phi.shape[1],)
 
     def test_prior_std_follows_wavenumber_law(self):
-        from geonnax.basis import gabor_frame_grid
+        from functax.basis.local import gabor_frame_grid
 
         domain = _domain_2d()
         amp, slope = 1.0, 4.0
@@ -404,7 +404,7 @@ class TestTileInTime:
         np.testing.assert_allclose(bf(t).reshape(-1), expected_flat, atol=1e-6)
 
 
-# --- spectral / data-driven / wavelet builders (geonnax#25 public bases) ------
+# --- spectral / data-driven / wavelet builders (functax bases) ------
 
 
 class TestSpatialFromFourier:
@@ -549,7 +549,7 @@ class TestVectorDivFreeForcing:
         # The forcing the bank builds is incompressible *analytically*: the
         # continuous field reconstructed with the same centring/box mapping the
         # builder uses has zero divergence (autodiff, not finite differences).
-        from geonnax.basis import divfree_basis
+        from functax.basis.vector import divfree_basis
 
         domain = _domain_2d(ny=6, nx=6)
         vf = _divfree_forcing(domain, num_basis_per_dim=3, length_scale=2.0)

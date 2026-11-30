@@ -36,7 +36,7 @@ def _domain_2d(ny: int = 5, nx: int = 7) -> Domain:
 
 class TestSSHGeostrophicPreset:
     def test_default_static_call_shape_and_prior(self):
-        from geonnax.basis import gabor_frame_grid
+        from functax.basis.local import gabor_frame_grid
 
         domain = _domain_2d()
         bf = ssh_geostrophic(
@@ -149,7 +149,7 @@ class TestVectorDivFreeForcing:
         # The forcing the bank builds is incompressible *analytically*: the
         # continuous field reconstructed with the same centring/box mapping the
         # builder uses has zero divergence (autodiff, not finite differences).
-        from geonnax.basis import divfree_basis
+        from functax.basis.vector import divfree_basis
 
         domain = _domain_2d(ny=6, nx=6)
         vf = geostrophic_currents(domain, num_basis_per_dim=3, length_scale=2.0)

@@ -5,7 +5,7 @@ interpolated from data, or a reduced-order :class:`BasisForcing`
 ``u(t, s) = sum_k c_k w_k(t) phi_k(s)`` whose coefficients carry a prior
 standard deviation per mode, so a data-assimilation run can estimate them.
 :class:`ForcingTerm` places a forcing into a model's tendency as a term. The
-``spatial_from_*`` constructors build the spatial modes from geonnax bases
+``spatial_from_*`` constructors build the spatial modes from functax bases
 on a :class:`~sesmax_core.domain.Domain`.
 
 All names are also importable from the top-level ``sesmax_core``.

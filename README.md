@@ -263,7 +263,7 @@ sesmax is in the GeoModels layer of the [GeoStack](https://github.com/jejjohnson
 | Time integration | [`diffrax`](https://github.com/patrick-kidger/diffrax), [`integrix`](https://github.com/jejjohnson/integrix) |
 | Grids, masks and C-grid operators | [`gridax`](https://github.com/jejjohnson/gridax) |
 | Elliptic and spectral solves | [`gaussx`](https://github.com/jejjohnson/gaussx), [`spectraldiffx`](https://github.com/jejjohnson/spectraldiffx) |
-| Spatial bases of a forcing | [`geonnax`](https://github.com/jejjohnson/geonnax) |
+| Spatial bases of a forcing | [`functax`](https://github.com/jejjohnson/functax) |
 | Constrained parameters | [`paramax`](https://github.com/danielward27/paramax) |
 | Physical constants | [`geophysix`](https://github.com/jejjohnson/geophysix) |
 | Operators, rollouts and cycles | [`pipekit`](https://github.com/jejjohnson/pipekit) |

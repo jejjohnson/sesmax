@@ -11,7 +11,7 @@ where ``Phi`` is the spatial dictionary (columns are basis functions sampled on
 the grid), ``w`` the coefficients, and ``b(t)`` the per-atom temporal weights.
 
 This module is deliberately **dependency-free**: the spatial dictionary is a
-plain precomputed array (in production it comes from evaluating a geonnax basis
+plain precomputed array (in production it comes from evaluating a functax basis
 on a :class:`~sesmax_core._src.domain.domain.Domain`, but that is the caller's
 concern), and the temporal bases here (:class:`ConstantInTime`,
 :class:`FourierInTime`) are implemented directly in ``jax.numpy``. See
@@ -47,7 +47,7 @@ class SpatialBasis(eqx.Module):
     """A precomputed spatial dictionary plus the per-mode prior std.
 
     ``Phi`` holds the basis functions sampled on the (flattened) grid, one per
-    column. In production it is produced by evaluating a geonnax basis on a
+    column. In production it is produced by evaluating a functax basis on a
     ``Domain``; here it is any precomputed array, so the basis math stays out of
     sesmax-core. ``std`` is the prior standard deviation per mode (``Lambda^{1/2}``),
     supplied by the prior layer (a kernel spectral density of eigenvalues for a
@@ -99,7 +99,7 @@ class SpatialBasis(eqx.Module):
 class TemporalBasis(eqx.Module):
     """Maps a scalar time to per-atom temporal weights ``b(t)``.
 
-    Subclasses implement :meth:`weights`. In production these wrap geonnax
+    Subclasses implement :meth:`weights`. In production these wrap functax
     temporal features; the two below are implemented directly so the slice has
     no external dependency.
     """
@@ -351,7 +351,7 @@ def control_filter(forcing: BasisForcing) -> BasisForcing:
 # --- vector forcing (multi-component fields) ----------------------------------
 #
 # The scalar :class:`BasisForcing` above synthesises one field placed onto one
-# state component. A *vector* basis (e.g. geonnax ``divfree_basis``, whose atoms
+# state component. A *vector* basis (e.g. functax ``divfree_basis``, whose atoms
 # are divergence-free ``(u, v)`` velocities) needs a dictionary with a trailing
 # component axis and a placement that writes each component onto its own state
 # attribute. These mirror the scalar pieces with that one extra axis.
