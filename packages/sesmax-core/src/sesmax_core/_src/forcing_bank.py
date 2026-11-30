@@ -1,16 +1,16 @@
-"""Geonnax-facing builders for reduced-order forcing.
+"""functax-facing builders for reduced-order forcing.
 
-This is the geonnax-facing layer that sits on top of the deliberately
-dependency-free core in :mod:`sesmax_core._src.basis`. It evaluates a geonnax
+This is the functax-facing layer that sits on top of the deliberately
+dependency-free core in :mod:`sesmax_core._src.basis`. It evaluates a functax
 spatial basis on a :class:`~sesmax_core._src.domain.domain.Domain` to build a
-:class:`~sesmax_core._src.basis.SpatialBasis` and wraps a geonnax temporal
+:class:`~sesmax_core._src.basis.SpatialBasis` and wraps a functax temporal
 feature as a :class:`~sesmax_core._src.basis.TemporalBasis`. Moved from somax
 9cb19b3 without its ocean presets (``ssh_geostrophic``, ``sss_coastal``,
 ``sst_frontal``, ``geostrophic_currents``), which assemble these into
 ready-made :class:`~sesmax_core._src.basis.BasisForcing` for ocean fields
 and move with the ocean component.
 
-Only the **public** ``geonnax.basis`` surface is used. The frames
+Only the public family modules of ``functax.basis`` are used. The frames
 (``gabor_frame_grid``, ``rbf_basis``, ``spherical_rbf_basis``) return the
 synthesis matrix plus the *geometry* half of the basis contract, which sesmax
 turns into a per-mode prior std via a spectral / prescribed law; the spectral
@@ -32,17 +32,16 @@ import math
 
 import jax.numpy as jnp
 import numpy as np
-from geonnax.basis import (
-    divfree_basis,
-    eof_basis,
-    fourier_basis,
+from functax.basis.eigen import eof_basis, graph_laplacian_eigpairs
+from functax.basis.features import gaussian_window_features
+from functax.basis.fourier import fourier_basis
+from functax.basis.local import (
     gabor_frame_grid,
-    gaussian_window_features,
-    graph_laplacian_eigpairs,
     rbf_basis,
     spherical_rbf_basis,
     wavelet_basis_2d,
 )
+from functax.basis.vector import divfree_basis
 from jaxtyping import Array, Float
 
 from sesmax_core._src.basis import (
@@ -56,7 +55,7 @@ from sesmax_core._src.domain.domain import Domain
 class GaussianWindowsInTime(TemporalBasis):
     """Localized temporal gate ``b_a(t) = exp(-(t - tau_a)^2 / (2 T_a^2))``.
 
-    Wraps geonnax :func:`~geonnax.basis.gaussian_window_features`: each atom is
+    Wraps functax :func:`~functax.basis.features.gaussian_window_features`: each atom is
     a soft Gaussian window centred at ``centers[a]`` with width ``widths[a]``,
     the localized counterpart to
     :class:`~sesmax_core._src.basis.FourierInTime`. The centres and widths are
@@ -89,9 +88,9 @@ def spatial_from_gabor(
     amplitude: float = 1.0,
     oversample: float = 1.0,
 ) -> SpatialBasis:
-    """Build a :class:`SpatialBasis` from a geonnax dyadic radial-Gabor frame.
+    """Build a :class:`SpatialBasis` from a functax dyadic radial-Gabor frame.
 
-    Evaluates :func:`~geonnax.basis.gabor_frame_grid` on ``domain.coords`` and
+    Evaluates :func:`~functax.basis.local.gabor_frame_grid` on ``domain.coords`` and
     fills the per-mode prior std from the frame's per-atom wavenumbers using the
     steep mesoscale spectral law ``sigma_a = sqrt(amplitude * k_a ** -slope)``,
     which places most variance at large scales (small wavenumber) — the
@@ -136,9 +135,9 @@ def spatial_from_rbf(
     kernel: str = "gaussian",
     std: Float[Array, " m"] | float = 1.0,
 ) -> SpatialBasis:
-    """Build a :class:`SpatialBasis` from a geonnax placeable radial basis.
+    """Build a :class:`SpatialBasis` from a functax placeable radial basis.
 
-    Evaluates :func:`~geonnax.basis.rbf_basis` on ``domain.coords``, placing one
+    Evaluates :func:`~functax.basis.local.rbf_basis` on ``domain.coords``, placing one
     column per ``(center, width)`` pair — put atoms where the physics is
     localized (a river mouth, a front) and leave the open ocean untouched. A
     radial basis has no eigendecomposition, so the prior std is *prescribed* per
@@ -205,7 +204,7 @@ def tile_in_time(
 
 # --- spectral / data-driven / wavelet builders -------------------------------
 #
-# These consume the geonnax bases that became public in geonnax#25
+# These consume the functax bases (in geonnax until jejjohnson/geonnax#153)
 # (fourier_basis, graph_laplacian_eigpairs, eof_basis, wavelet_basis_2d). They
 # all return a scalar SpatialBasis that drops straight into BasisForcing; the
 # vector divfree_basis and the on-sphere spherical_rbf_basis need a vector
@@ -233,7 +232,7 @@ def matern_spectral_density(
     ``c = 2^ndim pi^(ndim/2) Gamma(nu + ndim/2) (2 nu)^nu /
     (Gamma(nu) length_scale^(2 nu))``.
 
-    geonnax deliberately keeps kernel spectral densities in the consuming
+    functax deliberately keeps kernel spectral densities in the consuming
     library, so this closed-form (kernel-class-free) helper lives here.
 
     Args:
@@ -269,7 +268,7 @@ def spatial_from_fourier(
 ) -> SpatialBasis:
     """Build a :class:`SpatialBasis` from the box-Laplacian (HSGP) eigenbasis.
 
-    Evaluates geonnax :func:`~geonnax.basis.fourier_basis` on ``domain.coords``
+    Evaluates functax :func:`~functax.basis.fourier.fourier_basis` on ``domain.coords``
     (shifted to the centred box ``[-L, L]^ndim``) and sets the per-mode prior
     std to the Matérn spectral density at the eigen-wavenumbers — the
     reduced-rank Matérn / SPDE construction. This is the principled smooth-field
@@ -313,7 +312,7 @@ def spatial_from_graph_laplacian(
 ) -> SpatialBasis:
     """Build a :class:`SpatialBasis` from graph-Laplacian eigenvectors.
 
-    Evaluates geonnax :func:`~geonnax.basis.graph_laplacian_eigpairs` and uses
+    Evaluates functax :func:`~functax.basis.eigen.graph_laplacian_eigpairs` and uses
     the low-frequency eigenvectors as the dictionary — the natural basis on an
     irregular / masked grid (e.g. an ocean basin with land removed), where the
     adjacency encodes the connectivity. The GMRF-style prior std decays with the
@@ -346,7 +345,7 @@ def spatial_from_eof(
 ) -> SpatialBasis:
     """Build a :class:`SpatialBasis` from empirical orthogonal functions (PCA).
 
-    Evaluates geonnax :func:`~geonnax.basis.eof_basis` on a ``(T, Ngrid)`` data
+    Evaluates functax :func:`~functax.basis.eigen.eof_basis` on a ``(T, Ngrid)`` data
     matrix (e.g. a stack of anomaly snapshots) and uses the leading EOFs as the
     dictionary — the data-driven reduced basis (DINEOF). The prior std is the
     per-mode sample standard deviation ``sigma_a / sqrt(T - 1)``.
@@ -374,7 +373,7 @@ def spatial_from_wavelet(
 ) -> SpatialBasis:
     """Build a :class:`SpatialBasis` from the orthonormal 2D wavelet basis.
 
-    Evaluates geonnax :func:`~geonnax.basis.wavelet_basis_2d` for the domain's
+    Evaluates functax :func:`~functax.basis.local.wavelet_basis_2d` for the domain's
     ``(Ny, Nx)`` grid (both must be powers of two) — a critically-sampled,
     non-redundant multiscale dictionary, the orthonormal counterpart to the
     Gabor frame. The orthonormal basis has no intrinsic spectrum, so the prior
@@ -403,7 +402,7 @@ def spatial_from_wavelet(
 
 # --- geodesic (on-sphere) and divergence-free (vector) builders --------------
 #
-# The last two geonnax bases: spherical_rbf_basis is scalar but needs unit
+# The last two bases: spherical_rbf_basis is scalar but needs unit
 # Cartesian inputs (the domain's lon/lat coords are mapped to the sphere here),
 # and divfree_basis is a vector basis that feeds the VectorBasisForcing seam.
 
@@ -430,8 +429,8 @@ def spatial_from_spherical_rbf(
     """Build a :class:`SpatialBasis` from a geodesic (on-sphere) radial basis.
 
     Maps the domain's ``(lon, lat)`` ``coords`` and the ``(lon, lat)`` atom
-    centres onto the unit sphere, then evaluates geonnax
-    :func:`~geonnax.basis.spherical_rbf_basis` in great-circle distance — placed
+    centres onto the unit sphere, then evaluates functax
+    :func:`~functax.basis.local.spherical_rbf_basis` in great-circle distance — placed
     atoms whose support is a geodesic cap, for global / regional ocean fields.
     The prior std is prescribed per centre.
 
@@ -480,7 +479,7 @@ def spatial_from_divfree(
 ) -> VectorSpatialBasis:
     """Build a :class:`VectorSpatialBasis` of divergence-free velocity atoms.
 
-    Evaluates geonnax :func:`~geonnax.basis.divfree_basis` on ``domain.coords``
+    Evaluates functax :func:`~functax.basis.vector.divfree_basis` on ``domain.coords``
     (centred on the box) — incompressible ``(u, v)`` atoms, the skew gradients of
     the box stream functions, for parameterising near-geostrophic current error.
     The per-mode prior follows the Matérn spectral density of the stream-function

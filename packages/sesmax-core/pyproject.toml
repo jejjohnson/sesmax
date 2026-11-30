@@ -53,8 +53,6 @@ dependencies = [
     # The reference density the wind-stress operators default to; geophysix
     # owns the physical constants.
     "geophysix @ git+https://github.com/jejjohnson/geophysix@v0.0.10",
-    # The spatial bases of the forcing bank (only ``geonnax.basis`` is used).
-    "geonnax @ git+https://github.com/jejjohnson/geonnax.git@v0.0.11",
     # The IMEX solver, its step-size controller and the CFL bound
     # (``sesmax_core.solvers`` re-exports them from ``integrix.march``), the
     # forward model of ``Model.as_forward_model``, and the path that reads

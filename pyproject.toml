@@ -30,7 +30,8 @@ override-dependencies = [
     # spectraldiffx 0.1.2 pins functax v0.0.6 and integrix 0.0.11 pins
     # v0.0.13; resolve the newer one, as gridax does.
     "functax[jax] @ git+https://github.com/jejjohnson/functax@v0.0.13",
-    # vardax sources geonnax v0.0.10; hold the graph on the core's tag.
+    # vardax (the core's [da] extra) needs geonnax and sources it by tag;
+    # hold one URL form across the graph.
     "geonnax @ git+https://github.com/jejjohnson/geonnax.git@v0.0.11",
     "pipekit-ops @ git+https://github.com/jejjohnson/pipekit.git@pipekit-array-v0.3.0#subdirectory=packages/pipekit-ops",
     # An override replaces the requirement, extras included: the backend that

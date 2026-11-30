@@ -174,7 +174,7 @@ def geostrophic_currents(
 ) -> VectorBasisForcing:
     """Vector preset: incompressible ``(u, v)`` current-error forcing.
 
-    A divergence-free velocity frame (geonnax ``divfree_basis``) with a Matérn
+    A divergence-free velocity frame (functax ``divfree_basis``) with a Matérn
     kinetic-energy prior, constant in time. Lift it onto a model's velocity
     components with ``ForcingTerm(forcing, place=add_vector_to(("u", "v")))``.
 
