@@ -18,14 +18,19 @@ pytest.importorskip("filterax")
 
 import lineax as lx
 from filterax import ETKF
+from vardax import LinearObs
 
 from sesmax_core.da import (
     FilteraxDynamics,
-    SubsampleObs,
     make_ensemble,
     state_to_vector,
 )
 from sesmax_testing._src.toys.lorenz96 import L96State, Lorenz96
+
+
+def _subsample(indices: jnp.ndarray, size: int) -> LinearObs:
+    """``H x = x[indices]``, as vardax's linear operator on the flat state."""
+    return LinearObs(operator=lx.MatrixLinearOperator(jnp.eye(size)[indices]))
 
 
 def _twin_experiment(seed: int = 0):
@@ -54,7 +59,7 @@ def _twin_experiment(seed: int = 0):
 
     # Truth trajectory + sparse, noisy observations (every other grid point).
     obs_idx = jnp.arange(0, K, 2)
-    obs_op = SubsampleObs(indices=obs_idx)
+    obs_op = _subsample(obs_idx, K)
     R = lx.DiagonalLinearOperator(obs_var * jnp.ones(obs_idx.size))
 
     truths, observations = [], []
@@ -107,8 +112,11 @@ def test_somax_dynamics_matches_model_step():
     assert jnp.allclose(got, expected, atol=1e-6)
 
 
-def test_subsample_obs_selects_indices():
-    """The observation operator selects exactly the requested components."""
-    obs_op = SubsampleObs(indices=jnp.array([0, 2, 4]))
-    x = jnp.arange(6.0)
-    assert jnp.array_equal(obs_op(x), jnp.array([0.0, 2.0, 4.0]))
+def test_subsampling_obs_selects_indices():
+    """vardax's operator gives exactly ``x[indices]``, one state or an ensemble."""
+    indices = jnp.array([0, 2, 4])
+    obs_op = _subsample(indices, 6)
+    x = jax.random.normal(jax.random.key(0), (6,))
+    assert jnp.array_equal(obs_op(x), x[indices])
+    ensemble = jax.random.normal(jax.random.key(1), (5, 6))
+    assert jnp.array_equal(jax.vmap(obs_op)(ensemble), ensemble[:, indices])

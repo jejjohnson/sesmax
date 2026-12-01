@@ -7,7 +7,9 @@ Ensemble filtering with `filterax`:
 
 - :class:`FilteraxDynamics` adapts a sesmax model's pytree ``step`` to
   filterax's flat-vector ``AbstractDynamics``.
-- :class:`SubsampleObs` is a sparse observation operator on the flat state.
+- Observation operators are vardax's: a sparse network is
+  ``vardax.LinearObs`` over a selection of the flat state, which filterax
+  takes as its ``obs_op``.
 
 Variational assimilation with `vardax`:
 
@@ -44,7 +46,6 @@ from __future__ import annotations
 try:
     from sesmax_core._src.da import (
         FilteraxDynamics,
-        SubsampleObs,
         VardaxForwardModel,
         WindowOperator,
         make_ensemble,
@@ -60,7 +61,6 @@ except ImportError as exc:
 
 __all__ = [
     "FilteraxDynamics",
-    "SubsampleObs",
     "VardaxForwardModel",
     "WindowOperator",
     "make_ensemble",

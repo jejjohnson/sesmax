@@ -26,7 +26,7 @@ The [capability index](capabilities.md) lists every public name on one page, wit
 | [Solvers](solvers.md) | `imex_solver`, `imex_stepsize_controller`, `stable_step` |
 | [Training rollouts](train.md) | `rollout`, `rollout_loss`, `state_mse`, `ModelStep` |
 | [Operators](operators.md) | `ModelOp`, `OperatorTerm` |
-| [Data assimilation](da.md) (`[da]`) | `FilteraxDynamics`, `VardaxForwardModel`, `WindowOperator`, `SubsampleObs`, `state_to_vector`, `make_ensemble` |
+| [Data assimilation](da.md) (`[da]`) | `FilteraxDynamics`, `VardaxForwardModel`, `WindowOperator`, `state_to_vector`, `make_ensemble` |
 | [Flows](flows.md) (`[flows]`) | `StateAffineBijection`, `to_flowjax`, `learned_prior` |
 | [I/O](io.md) (`[xarray]`) | `state_to_dataset`, `dataset_to_state`, `snapshots_to_dataset`, `append_to_dataset`, `save_dataset`, `load_dataset`, `scales_attrs`, `transform_attrs`, `apply_scale_metadata` |
 | [Guards](guards.md) | `guard_finite`, `guard_positive`, `guard_ceiling` |
