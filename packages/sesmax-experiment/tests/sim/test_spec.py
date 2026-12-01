@@ -9,6 +9,7 @@ import pytest
 from sesmax_experiment._src.sim.spec import (
     DebugSpec,
     ModelSpec,
+    OutputSpec,
     RunSpec,
     ScenarioSpec,
     TimesteppingSpec,
@@ -324,3 +325,19 @@ class TestStepper:
     def test_a_bad_one_is_refused(self, block: dict, match: str) -> None:
         with pytest.raises(ValueError, match=match):
             _stepped(**block).validate()
+
+
+class TestMeans:
+    def test_they_are_absent_by_default(self) -> None:
+        assert "means" not in _make_spec().to_dict()["output"]
+
+    def test_they_survive_a_round_trip(self) -> None:
+        spec = _make_spec(output=OutputSpec(means=["ssh", "energy"]))
+        assert RunSpec.from_dict(spec.to_dict()).output.means == ["ssh", "energy"]
+
+    @pytest.mark.parametrize(
+        ("means", "match"), [([""], "must be names"), (["a", "a"], "twice")]
+    )
+    def test_bad_ones_are_refused(self, means: list, match: str) -> None:
+        with pytest.raises(ValueError, match=match):
+            _make_spec(output=OutputSpec(means=means)).validate()

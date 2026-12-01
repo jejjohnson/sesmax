@@ -152,10 +152,16 @@ class OutputSpec:
         write_metrics: If ``False``, skip writing ``metrics.json``.
             Spinup runs typically set this to ``False`` since they have
             no analysis-side metrics worth tracking.
+        means: Quantities whose mean over each interval between two
+            snapshots is written to ``means.zarr`` at the snapshot's time,
+            carried by the solve (``sesmax_core.Accumulated``). A name is a
+            field of the state or a field of the model's ``Diagnostics``. A
+            spin-up writes none.
     """
 
     write_snapshots: bool = True
     write_metrics: bool = True
+    means: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -245,6 +251,11 @@ class RunSpec:
                 f"the integration window ({ts.t1 - ts.t0})"
             )
         _validate_stepper(ts)
+        means = self.output.means
+        if not all(isinstance(name, str) and name for name in means):
+            raise ValueError(f"output.means must be names, got {means!r}")
+        if len(set(means)) != len(means):
+            raise ValueError(f"output.means names a quantity twice: {means!r}")
 
         # Existence in the registries is checked at dispatch time
         # (importing either registry here would create a circular import).
@@ -360,6 +371,8 @@ class RunSpec:
             "output": {
                 "write_snapshots": self.output.write_snapshots,
                 "write_metrics": self.output.write_metrics,
+                # Only when set, so the hash of a spec without them is as before.
+                **({"means": list(self.output.means)} if self.output.means else {}),
             },
             "debug": {
                 "scenario": copy.deepcopy(self.debug.scenario),
@@ -415,6 +428,7 @@ class RunSpec:
         output = OutputSpec(
             write_snapshots=bool(out_data.get("write_snapshots", True)),
             write_metrics=bool(out_data.get("write_metrics", True)),
+            means=list(out_data.get("means") or []),
         )
         dbg_data = data.get("debug", {})
         debug = DebugSpec(
