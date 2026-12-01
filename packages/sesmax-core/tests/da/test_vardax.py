@@ -34,8 +34,8 @@ from vardax import (
     VarDACycle,
 )
 
-from sesmax_core._src.testing.lorenz96 import L96State, Lorenz96
 from sesmax_core.da import VardaxForwardModel, state_to_vector
+from sesmax_testing._src.toys.lorenz96 import L96State, Lorenz96
 
 
 def _structured_background(key, n: int) -> lx.AbstractLinearOperator:

@@ -8,8 +8,8 @@ from equality import CASES, SIZE, float64, island_mask, load
 from gridax import CField
 from somax_reference import assert_equal_to_somax
 
-from sesmax_core.testing import LinearShallowWater2D, LinearSW2DState
 from sesmax_ocean.eval import compute_eval_metrics
+from sesmax_testing import LinearShallowWater2D, LinearSW2DState
 
 
 REFERENCE = load("eval")

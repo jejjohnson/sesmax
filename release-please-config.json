@@ -109,6 +109,23 @@
           "jsonpath": "$.package[?(@.name.value=='sesmax-ocean')].version"
         }
       ]
+    },
+    "packages/sesmax-testing": {
+      "release-type": "python",
+      "package-name": "sesmax-testing",
+      "component": "sesmax-testing",
+      "changelog-path": "CHANGELOG.md",
+      "initial-version": "0.1.0",
+      "bump-minor-pre-major": true,
+      "bump-patch-for-minor-pre-major": true,
+      "extra-files": [
+        "src/sesmax_testing/__init__.py",
+        {
+          "type": "toml",
+          "path": "/uv.lock",
+          "jsonpath": "$.package[?(@.name.value=='sesmax-testing')].version"
+        }
+      ]
     }
   }
 }

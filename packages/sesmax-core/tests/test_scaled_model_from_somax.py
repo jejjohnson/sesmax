@@ -43,18 +43,18 @@ class TestImexStructureSurvivesWrapping:
     """
 
     def inner(self, imex=True):
-        from sesmax_core._src.testing.pde2d.burgers_terms import Burgers2DTermModel
+        from sesmax_testing._src.toys.pde2d.burgers_terms import Burgers2DTermModel
 
         return Burgers2DTermModel.create(nx=16, ny=16, nu=0.05, imex=imex)
 
     def wrapped(self, imex=True):
-        from sesmax_core._src.testing.pde2d.burgers import Burgers2DState
+        from sesmax_testing._src.toys.pde2d.burgers import Burgers2DState
 
         scales = Scales.advective(L=1.0, U=1.0, f0=1.0, H=1.0)
         return ScaledModel.from_scales(self.inner(imex), scales, Burgers2DState)
 
     def state(self, model):
-        from sesmax_core._src.testing.pde2d.burgers import Burgers2DState
+        from sesmax_testing._src.toys.pde2d.burgers import Burgers2DState
 
         rng = np.random.RandomState(0)
         shape = (model.grid.Ny, model.grid.Nx)
@@ -146,7 +146,7 @@ class TestLinearShallowWaterHeightIsNotOffset:
     """
 
     def wrapped(self):
-        from sesmax_core._src.testing.swm.linear_2d import (
+        from sesmax_testing._src.toys.swm.linear_2d import (
             LinearShallowWater2D,
             LinearSW2DState,
         )

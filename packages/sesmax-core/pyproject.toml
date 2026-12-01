@@ -80,9 +80,6 @@ xarray = [
 ]
 
 # The test problems, as a component that ``sesmax-experiment`` can run.
-[project.entry-points."sesmax.components"]
-testing = "sesmax_core._src.testing.component:COMPONENT"
-
 [project.urls]
 Repository = "https://github.com/jejjohnson/sesmax"
 

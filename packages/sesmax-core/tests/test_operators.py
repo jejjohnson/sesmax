@@ -20,9 +20,9 @@ pytest.importorskip("pipekit_cycle")
 from pipekit_cycle import Cycle, ForwardModel
 from pipekit_ops import dumps, loads
 
-from sesmax_core._src.testing.pde2d.burgers import Burgers2DState
 from sesmax_core.operators import ModelOp
-from sesmax_core.testing import Burgers2DOp
+from sesmax_testing import Burgers2DOp
+from sesmax_testing._src.toys.pde2d.burgers import Burgers2DState
 
 
 def _gaussian_state(model) -> Burgers2DState:

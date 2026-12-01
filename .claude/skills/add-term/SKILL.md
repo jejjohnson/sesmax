@@ -64,7 +64,7 @@ A term that stays private to a model needs no export. A reusable one joins `__al
 
 ## 5. Test it
 
-Check the tendency against a closed form, then that `jit` and `eqx.filter_grad` go through it. Tests join `packages/sesmax-core/tests/core/test_terms.py` for a reusable term, and the model's file under `packages/sesmax-core/tests/testing/` otherwise.
+Check the tendency against a closed form, then that `jit` and `eqx.filter_grad` go through it. Tests join `packages/sesmax-core/tests/core/test_terms.py` for a reusable term, and the model's file under `packages/sesmax-testing/tests/` for a toy, or under its own package otherwise.
 
 ```bash
 uv run pytest --no-cov packages/sesmax-core/tests/core/test_terms.py -v

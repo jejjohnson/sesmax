@@ -119,7 +119,7 @@ UPSTREAM_BLURB: dict[str, str] = {
 # {"Mean": "stats.Mean is the statistic, aggregation.Mean the reducer"}.
 ALLOWED_SHARED_NAMES: dict[str, str] = {
     "Diffusion2D": (
-        "sesmax_core.testing.Diffusion2D is the test-problem model, "
+        "sesmax_testing.Diffusion2D is the test-problem model, "
         "gridax.Diffusion2D the stencil operator"
     ),
     "kinetic_energy": (

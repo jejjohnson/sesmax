@@ -10,7 +10,6 @@ from __future__ import annotations
 import jax.numpy as jnp
 import pytest
 
-from sesmax_core.testing import LinearShallowWater2D, LinearSW2DState
 from sesmax_ocean.eval import (
     compute_eval_metrics,
     geostrophic_imbalance,
@@ -18,6 +17,7 @@ from sesmax_ocean.eval import (
     rms_divergence,
     total_enstrophy,
 )
+from sesmax_testing import LinearShallowWater2D, LinearSW2DState
 
 
 @pytest.fixture

@@ -12,14 +12,14 @@ import pytest
 from pipekit_jax import JaxOperator
 
 from sesmax_core._src.terms import TermFn
-from sesmax_core._src.testing.swm.linear_2d import LinearSW2DState
-from sesmax_core._src.testing.swm.linear_swm_terms import (
+from sesmax_core.operators import OperatorTerm
+from sesmax_core.train import rollout, rollout_loss, state_mse
+from sesmax_testing._src.toys.swm.linear_2d import LinearSW2DState
+from sesmax_testing._src.toys.swm.linear_swm_terms import (
     LinearSWM2DTermModel,
     LinearSWMCoriolis,
     LinearSWMGravityWave,
 )
-from sesmax_core.operators import OperatorTerm
-from sesmax_core.train import rollout, rollout_loss, state_mse
 
 
 DT = 600.0

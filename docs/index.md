@@ -27,7 +27,7 @@ import equinox as eqx
 import jax
 
 from sesmax_core.da import FilteraxDynamics, make_ensemble
-from sesmax_core.testing import L96State, Lorenz96
+from sesmax_testing import L96State, Lorenz96
 from sesmax_core.train import rollout, rollout_loss
 
 # dx_i/dt = (x_{i+1} − x_{i−2}) x_{i−1} − x_i + F

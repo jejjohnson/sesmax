@@ -7,15 +7,15 @@ import numpy as np
 import pytest
 
 from sesmax_core._src.scales import Scales
-from sesmax_core._src.testing.pde1d.burgers import Burgers1D, Burgers1DState
-from sesmax_core._src.testing.pde1d.diffusion import Diffusion1D, Diffusion1DState
-from sesmax_core._src.testing.pde1d.linear_convection import LinearConvection1D
-from sesmax_core._src.testing.pde1d.nonlinear_convection import NonlinearConvection1D
-from sesmax_core._src.testing.pde2d.burgers import Burgers2D
-from sesmax_core._src.testing.pde2d.diffusion import Diffusion2D
-from sesmax_core._src.testing.pde2d.linear_convection import LinearConvection2D
-from sesmax_core._src.testing.pde2d.navier_stokes import IncompressibleNS2D
-from sesmax_core._src.testing.pde2d.nonlinear_convection import NonlinearConvection2D
+from sesmax_testing._src.toys.pde1d.burgers import Burgers1D, Burgers1DState
+from sesmax_testing._src.toys.pde1d.diffusion import Diffusion1D, Diffusion1DState
+from sesmax_testing._src.toys.pde1d.linear_convection import LinearConvection1D
+from sesmax_testing._src.toys.pde1d.nonlinear_convection import NonlinearConvection1D
+from sesmax_testing._src.toys.pde2d.burgers import Burgers2D
+from sesmax_testing._src.toys.pde2d.diffusion import Diffusion2D
+from sesmax_testing._src.toys.pde2d.linear_convection import LinearConvection2D
+from sesmax_testing._src.toys.pde2d.navier_stokes import IncompressibleNS2D
+from sesmax_testing._src.toys.pde2d.nonlinear_convection import NonlinearConvection2D
 
 
 def relative_error(got, expected):

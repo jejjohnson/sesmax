@@ -24,7 +24,7 @@ from sesmax_core.io import (
     snapshots_to_dataset,
     state_to_dataset,
 )
-from sesmax_core.testing import L96State
+from sesmax_testing import L96State
 
 
 class Surface(State):
@@ -39,7 +39,7 @@ class Layered(State):
 def test_lorenz96_round_trips_and_recovers_its_class():
     state = L96State(x=jnp.arange(8.0))
     ds = state_to_dataset(state)
-    assert ds.attrs["state_module"] == "sesmax_core._src.testing.lorenz96"
+    assert ds.attrs["state_module"] == "sesmax_testing._src.toys.lorenz96"
     back = dataset_to_state(ds)
     assert type(back) is L96State
     np.testing.assert_array_equal(back.x, state.x)
@@ -101,7 +101,7 @@ def test_a_somax_state_with_no_sesmax_home_says_so():
     [
         (
             "from sesmax_core.io import state_to_dataset\n"
-            "from sesmax_core.testing import L96State\n"
+            "from sesmax_testing import L96State\n"
             "import jax.numpy as jnp\n"
             "state_to_dataset(L96State(x=jnp.zeros(2)))\n",
             "sesmax-core[xarray]",

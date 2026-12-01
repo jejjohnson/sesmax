@@ -30,7 +30,7 @@ from sesmax_core._src.types import (
     positive,
     trainable_mask,
 )
-from sesmax_core.testing import LinearShallowWater2D, LinearSW2DState
+from sesmax_testing import LinearShallowWater2D, LinearSW2DState
 
 
 def _sw_state(field):
@@ -424,8 +424,8 @@ class TestTermModelFactoriesAcceptConstrainedValues:
     """
 
     def test_the_wrapped_model_evaluates(self):
-        from sesmax_core._src.testing.pde2d.burgers import Burgers2DState
-        from sesmax_core._src.testing.pde2d.burgers_terms import Burgers2DTermModel
+        from sesmax_testing._src.toys.pde2d.burgers import Burgers2DState
+        from sesmax_testing._src.toys.pde2d.burgers_terms import Burgers2DTermModel
 
         model = Burgers2DTermModel.create(nx=16, ny=16, nu=positive(0.05))
         shape = (model.grid.Ny, model.grid.Nx)
@@ -437,8 +437,8 @@ class TestTermModelFactoriesAcceptConstrainedValues:
         assert np.isfinite(np.asarray(out.u)).all()
 
     def test_it_matches_the_plain_equivalent(self):
-        from sesmax_core._src.testing.pde2d.burgers import Burgers2DState
-        from sesmax_core._src.testing.pde2d.burgers_terms import Burgers2DTermModel
+        from sesmax_testing._src.toys.pde2d.burgers import Burgers2DState
+        from sesmax_testing._src.toys.pde2d.burgers_terms import Burgers2DTermModel
 
         outs = []
         for nu in (0.05, positive(0.05)):

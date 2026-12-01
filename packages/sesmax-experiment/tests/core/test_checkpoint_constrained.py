@@ -12,8 +12,8 @@ import paramax
 import pytest
 
 from sesmax_core import positive
-from sesmax_core.testing import LinearShallowWater2D, LinearSW2DState
 from sesmax_experiment.checkpoint import SimulationCheckpointer
+from sesmax_testing import LinearShallowWater2D, LinearSW2DState
 
 
 pytest.importorskip("orbax.checkpoint")

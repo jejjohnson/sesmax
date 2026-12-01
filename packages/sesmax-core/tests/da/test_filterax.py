@@ -19,13 +19,13 @@ pytest.importorskip("filterax")
 import lineax as lx
 from filterax import ETKF
 
-from sesmax_core._src.testing.lorenz96 import L96State, Lorenz96
 from sesmax_core.da import (
     FilteraxDynamics,
     SubsampleObs,
     make_ensemble,
     state_to_vector,
 )
+from sesmax_testing._src.toys.lorenz96 import L96State, Lorenz96
 
 
 def _twin_experiment(seed: int = 0):

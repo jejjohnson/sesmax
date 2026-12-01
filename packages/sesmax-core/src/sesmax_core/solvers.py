@@ -21,7 +21,7 @@ Example::
 
     from sesmax_core.solvers import imex_solver, imex_stepsize_controller
 
-    # Burgers2DTermModel comes from sesmax_core.testing
+    # Burgers2DTermModel comes from sesmax_testing
     model = Burgers2DTermModel.create(nx=256, ny=256, nu=0.05, imex=True)
     sol = model.integrate(
         state0,

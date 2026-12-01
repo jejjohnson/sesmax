@@ -17,7 +17,7 @@ import vardax
 
 from sesmax_core import BasisForcing, HatInTime, Model, SpatialBasis
 from sesmax_core.da import WindowOperator
-from sesmax_core.testing import L96State, Lorenz96
+from sesmax_testing import L96State, Lorenz96
 
 
 KNOTS = jnp.array([0.0, 0.5, 1.0, 1.5, 2.0])

@@ -2,7 +2,7 @@
 
 somax tests ``SomaxModelOp`` through ``Burgers2DOp`` and the run loop's
 registry (``tests/test_operators.py`` at 9cb19b3); those cases move with
-``sesmax_core.testing`` and the runner. These check the wrapper itself.
+``sesmax_testing`` and the runner. These check the wrapper itself.
 """
 
 from __future__ import annotations

@@ -30,7 +30,7 @@ Two time units of Lorenz-96 in chunks, with a snapshot every 0.4 and a monitor t
 
 ```python
 import jax.numpy as jnp
-from sesmax_core.testing import L96State, Lorenz96
+from sesmax_testing import L96State, Lorenz96
 from sesmax_experiment.monitor import NonFiniteMonitor
 from sesmax_experiment.run import Timeline, run_chunks
 

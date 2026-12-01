@@ -1,7 +1,7 @@
 """Tests for the training rollouts on a model defined here.
 
 somax's own suite (``tests/test_train.py`` at 9cb19b3) runs on the linear
-shallow-water term model, which moves into ``sesmax_core.testing`` later
+shallow-water term model, which moves into ``sesmax_testing`` later
 and brings that suite with it. These tests check the same contracts now on
 a linear decay with a closed-form trajectory.
 """

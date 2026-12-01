@@ -291,7 +291,7 @@ class Model(eqx.Module):
             A window through the forward model equals ``Model.step``:
 
             >>> import jax.numpy as jnp
-            >>> from sesmax_core.testing import L96State, Lorenz96
+            >>> from sesmax_testing import L96State, Lorenz96
             >>> model = Lorenz96.create(F=8.0)
             >>> state = L96State(x=jnp.linspace(-2.0, 2.0, 12))
             >>> forward = model.as_forward_model(dt=0.05, dt0=0.05)
