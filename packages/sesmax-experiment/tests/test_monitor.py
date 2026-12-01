@@ -6,6 +6,9 @@ diffrax integration — so they run in the fast PR lane.
 
 from __future__ import annotations
 
+import os
+import signal
+
 import equinox as eqx
 import jax
 import jax.numpy as jnp
@@ -19,6 +22,7 @@ from sesmax_experiment.monitor import (
     Monitor,
     MonitorVerdict,
     NonFiniteMonitor,
+    SignalMonitor,
     SolverHealthMonitor,
     SteadyStateMonitor,
     ThroughputMonitor,
@@ -245,10 +249,40 @@ class TestWatchdogMonitor:
         assert not v.terminate
 
 
+class TestSignalMonitor:
+    def test_quiet_without_a_signal(self) -> None:
+        mon = SignalMonitor()
+        mon.on_run_start(None, None, spec=None)
+        try:
+            assert mon.on_chunk_end(None, None, _info()) == MonitorVerdict()
+        finally:
+            mon.on_run_end(None, None, ok=True)
+
+    @pytest.mark.parametrize("number", [signal.SIGTERM, signal.SIGINT])
+    def test_a_signal_is_a_resumable_stop(self, number: signal.Signals) -> None:
+        mon = SignalMonitor()
+        mon.on_run_start(None, None, spec=None)
+        try:
+            os.kill(os.getpid(), number)
+            verdict = mon.on_chunk_end(None, None, _info())
+        finally:
+            mon.on_run_end(None, None, ok=False)
+        assert verdict.terminate and verdict.resumable
+        assert verdict.reason == f"received {number.name}"
+
+    def test_the_handlers_of_before_are_put_back(self) -> None:
+        before = signal.getsignal(signal.SIGTERM)
+        mon = SignalMonitor(signals=(signal.SIGTERM,))
+        mon.on_run_start(None, None, spec=None)
+        assert signal.getsignal(signal.SIGTERM) != before
+        mon.on_run_end(None, None, ok=True)
+        assert signal.getsignal(signal.SIGTERM) == before
+
+
 def test_default_monitors_membership() -> None:
     names = {m.name for m in default_monitors()}
     assert {"non_finite", "energy_growth", "conservation"} <= names
-    assert "steady_state" not in names
+    assert not {"steady_state", "signal"} & names
 
 
 class _Energy:

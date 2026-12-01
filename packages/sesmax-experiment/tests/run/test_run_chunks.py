@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import pickle
+import signal
 import warnings
 from typing import Any
 
@@ -20,6 +22,7 @@ from sesmax_experiment.monitor import (
     ChunkInfo,
     MonitorVerdict,
     NonFiniteMonitor,
+    SignalMonitor,
     default_monitors,
 )
 from sesmax_experiment.run import (
@@ -385,3 +388,58 @@ def test_a_stop_is_complete_if_every_monitor_says_so(
     assert (caught.value.complete, caught.value.resumable) == (complete, resumable)
     copy = pickle.loads(pickle.dumps(caught.value))
     assert (copy.complete, copy.resumable) == (complete, resumable)
+
+
+@pytest.mark.slow
+def test_a_signal_stops_the_run_at_the_next_edge() -> None:
+    """The prototype's check: a SIGTERM after chunk 13 stops the run after chunk 14.
+
+    A stage sends it once chunk 13 is done, so it arrives before chunk 14 ends, as
+    it would from a scheduler during that chunk.
+    """
+    model, state = _lorenz()
+    timeline = Timeline.build(0.0, 2.0, chunk=0.1)
+    whole = run_chunks(model, state, timeline, dt=0.01)
+
+    def kill(frame) -> None:
+        if frame.info.index == 12:
+            os.kill(os.getpid(), signal.SIGTERM)
+
+    with pytest.raises(RunStopped, match="received SIGTERM") as caught:
+        run_chunks(
+            model,
+            state,
+            timeline,
+            dt=0.01,
+            monitors=[SignalMonitor()],
+            stages=[Tap(kill)],
+        )
+    stop = caught.value
+    assert stop.resumable and stop.frame.info.index == 13
+    rest = run_chunks(
+        model, stop.frame.state, timeline.after(stop.frame.info.t1), dt=0.01
+    )
+    np.testing.assert_array_equal(rest.state.x, whole.state.x)
+
+
+class _BadStart(BaseMonitor):
+    name = "bad_start"
+
+    def on_run_start(self, model: Any, state0: Any, *, spec: Any) -> None:
+        raise ValueError("bad monitor")
+
+
+def test_a_monitor_whose_start_raises_ends_the_ones_already_started() -> None:
+    """The signal handlers come back even when a later monitor fails to start."""
+    model, state = _lorenz()
+    before = (signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT))
+    with pytest.raises(ValueError, match="bad monitor"):
+        run_chunks(
+            model,
+            state,
+            Timeline.build(0.0, 0.2, chunk=0.1),
+            dt=0.01,
+            monitors=[SignalMonitor(), _BadStart()],
+        )
+    after = (signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT))
+    assert after == before
