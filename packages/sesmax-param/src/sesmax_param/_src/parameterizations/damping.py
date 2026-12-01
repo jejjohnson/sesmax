@@ -7,6 +7,7 @@ import gridax
 from gridax import CartesianCGrid2D, CartesianCGrid3D, Mask2D, Mask3D
 from jaxtyping import Array, Float, PyTree
 
+from sesmax_core import as_parameter
 from sesmax_param._src.parameterizations._base import Parameterization, tendency_of
 from sesmax_param._src.parameterizations._stencils import rayleigh_2d, rayleigh_3d
 
@@ -27,7 +28,8 @@ class RayleighRelaxation(Parameterization):
     the same numbers.
 
     Attributes:
-        coefficient: The rate ``r`` [1/s], a leaf.
+        coefficient: The rate ``r`` [1/s], a leaf (a number is stored as
+            an array).
         fields: The names of the fields it acts on.
         reference: The reference ``q_ref``, or ``None`` to damp toward zero.
         grid: A 2-D or 3-D C-grid, or ``None`` for a pointwise relaxation.
@@ -44,7 +46,7 @@ class RayleighRelaxation(Parameterization):
         [-1.0]
     """
 
-    coefficient: float | Float[Array, "*field"]
+    coefficient: Float[Array, "*field"] = eqx.field(converter=as_parameter)
     fields: tuple[str, ...] = eqx.field(static=True)
     reference: float | Float[Array, "*field"] | None = None
     grid: CartesianCGrid2D | CartesianCGrid3D | None = None
@@ -76,7 +78,8 @@ class HarmonicDiffusion(Parameterization):
     step a model wants goes in ``implicit(...)``.
 
     Attributes:
-        coefficient: The diffusivity ``κ`` [m²/s], a leaf.
+        coefficient: The diffusivity ``κ`` [m²/s], a leaf (a number is
+            stored as an array).
         fields: The names of the fields it acts on, at T.
         grid: A 2-D or 3-D C-grid.
         mask: The wet points of ``grid``, or ``None``.
@@ -89,13 +92,13 @@ class HarmonicDiffusion(Parameterization):
         >>> class Tracer(eqx.Module):
         ...     q: np.ndarray
         >>> grid = gridax.CartesianCGrid2D.from_interior(4, 4, 4.0, 4.0)
-        >>> x = np.broadcast_to(grid.coords("x"), grid.shape)
+        >>> x = np.broadcast_to(grid.coords("x"), grid.shape).astype(np.float32)
         >>> term = HarmonicDiffusion(0.5, fields=("q",), grid=grid)
         >>> term(0.0, Tracer(q=x**2)).q[2].tolist()
         [0.0, 1.5, 1.0, 1.0, -3.5, 0.0]
     """
 
-    coefficient: float | Float[Array, "*field"]
+    coefficient: Float[Array, "*field"] = eqx.field(converter=as_parameter)
     fields: tuple[str, ...] = eqx.field(static=True)
     grid: CartesianCGrid2D | CartesianCGrid3D
     mask: Mask2D | Mask3D | None = None
@@ -127,7 +130,8 @@ class BiharmonicDiffusion(Parameterization):
     yet (jejjohnson/integrix#113).
 
     Attributes:
-        coefficient: The biharmonic diffusivity ``κ₄`` [m⁴/s], a leaf.
+        coefficient: The biharmonic diffusivity ``κ₄`` [m⁴/s], a leaf
+            (a number is stored as an array).
         fields: The names of the fields it acts on, at T.
         grid: A 2-D or 3-D C-grid.
         mask: The wet points of ``grid``, or ``None``.
@@ -145,7 +149,7 @@ class BiharmonicDiffusion(Parameterization):
         0.0
     """
 
-    coefficient: float | Float[Array, "*field"]
+    coefficient: Float[Array, "*field"] = eqx.field(converter=as_parameter)
     fields: tuple[str, ...] = eqx.field(static=True)
     grid: CartesianCGrid2D | CartesianCGrid3D
     mask: Mask2D | Mask3D | None = None
