@@ -12,6 +12,7 @@ from typing import Literal
 import numpy as np
 from jaxtyping import Bool, Float
 
+from sesmax_core import Covariates
 from sesmax_ocean import __version__
 
 
@@ -169,6 +170,45 @@ def placeholder_bundle(
     for key, described in _ATTRS.items():
         bundle[key].attrs.update(described)
     return bundle
+
+
+#: The fields of a bundle, which are also the names of its covariates.
+_FIELDS = ("bathymetry", "heat", "mask", "tau_x", "tau_y")
+
+
+def bundle_covariates(bundle: xr.Dataset) -> Covariates:
+    """The fields of a bundle as covariates, under the names of its variables.
+
+    The names are those of the covariates of a scenario
+    (``Scenario.covariates``), each field in the bundle's own units on its
+    ``(y, x)`` grid: ``tau_x`` and ``tau_y`` (Pa), ``heat`` (W/m², positive
+    down), ``mask`` (one on water) and ``bathymetry`` (m, positive down). A
+    scenario's wind is in the units of the model's wind term instead, which
+    ``WindStress2D`` and ``WindCurl2D`` (`sesmax_param.forcing`) make from a
+    stress.
+
+    Args:
+        bundle: A bundle, as `placeholder_bundle` makes or a store holds.
+
+    Returns:
+        A constant field per variable of the bundle.
+
+    Raises:
+        ValueError: If the bundle lacks one of the fields.
+
+    Examples:
+        >>> from sesmax_ocean.basins import bundle_covariates, placeholder_bundle
+        >>> covariates = bundle_covariates(
+        ...     placeholder_bundle("med_sea", nx=16, ny=8)
+        ... )
+        >>> covariates.names
+        ('bathymetry', 'heat', 'mask', 'tau_x', 'tau_y')
+        >>> covariates("tau_x", 0.0).shape
+        (8, 16)
+    """
+    if missing := sorted(set(_FIELDS) - set(bundle.data_vars)):
+        raise ValueError(f"the bundle has no {missing}")
+    return Covariates({name: np.asarray(bundle[name].values) for name in _FIELDS})
 
 
 def write_bundle(bundle: xr.Dataset, path: Path) -> Path:
