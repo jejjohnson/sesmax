@@ -2973,6 +2973,9 @@ dependencies = [
 checkpoint = [
     { name = "orbax-checkpoint" },
 ]
+da = [
+    { name = "sesmax-core", extra = ["da"] },
+]
 sim = [
     { name = "cyclopts" },
     { name = "loguru" },
@@ -2998,11 +3001,12 @@ requires-dist = [
     { name = "pipekit-ops", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-ops&rev=pipekit-array-v0.3.2" },
     { name = "pyyaml", marker = "extra == 'sim'", specifier = ">=6.0.2" },
     { name = "sesmax-core", editable = "packages/sesmax-core" },
+    { name = "sesmax-core", extras = ["da"], marker = "extra == 'da'", editable = "packages/sesmax-core" },
     { name = "sesmax-param", editable = "packages/sesmax-param" },
     { name = "xarray", marker = "extra == 'sim'", specifier = ">=2026.4.0" },
     { name = "zarr", marker = "extra == 'sim'", specifier = ">=3.1.6" },
 ]
-provides-extras = ["checkpoint", "sim"]
+provides-extras = ["da", "checkpoint", "sim"]
 
 [[package]]
 name = "sesmax-ocean"

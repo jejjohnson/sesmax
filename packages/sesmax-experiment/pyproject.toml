@@ -40,6 +40,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# filterax and vardax, for the Ensemble and Variational methods of
+# ``sesmax_experiment.problem``, through sesmax-core's extra.
+da = [
+    "sesmax-core[da]",
+]
 # The orbax checkpointer in ``sesmax_experiment.checkpoint``.
 checkpoint = [
     "orbax-checkpoint>=0.11.37",
