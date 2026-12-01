@@ -386,6 +386,7 @@ A model is found by its name among the installed components, so the loop imports
 | finished | `snapshots.zarr`, `final_state.zarr`, `metrics.json`, `resolved.yaml`, `manifest.json`, `run.log`, `metrics.jsonl` | — | 0 |
 | stopped, resumably | `snapshots.zarr` so far, a checkpoint, `manifest.json` with `status: "stopped"`, the two logs | `final_state.zarr`, `metrics.json` | 75 |
 | failed | `run.log`, `metrics.jsonl`, `snapshots.partial.zarr` | every name of a result | 1 |
+| complete early | as finished, with the last state as the last snapshot and the reason in `manifest.json`, `status: "finished"` | — | 0 |
 
 ```bash
 # today (sesmax-experiment)

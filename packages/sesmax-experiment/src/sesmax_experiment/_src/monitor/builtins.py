@@ -16,12 +16,14 @@ Monitor                      Severity
 ``SolverHealthMonitor``      MONITOR
 ``ThroughputMonitor``        MONITOR
 ``WatchdogMonitor``          FAIL-HARD
+``SteadyStateMonitor``       ENDS EARLY, complete
 ============================ ==================
 
 Monitors read the state and the model's diagnostics on the host, between
 jitted chunks. Under a JAX trace (``jax.grad``, ``jax.jit`` or ``jax.vmap``
 of a run) there is nothing concrete to read, so ``NonFiniteMonitor``,
-``EnergyGrowthMonitor`` and ``ConservationDriftMonitor`` raise a
+``EnergyGrowthMonitor``, ``ConservationDriftMonitor`` and ``SteadyStateMonitor``
+raise a
 ``TypeError`` that names the monitor instead of passing a state they never
 looked at. A differentiable window is `sesmax_core.train.rollout`, not the
 run loop.
@@ -30,6 +32,7 @@ run loop.
 from __future__ import annotations
 
 import dataclasses
+import math
 import time
 from typing import Any
 
@@ -97,6 +100,33 @@ def _scalarize(value: Any) -> float | None:
     return total if np.isfinite(total) else None
 
 
+def _diagnostic(
+    monitor: BaseMonitor, model: Any, state: Any, keys: tuple[str, ...]
+) -> float | None:
+    """The first of ``keys`` the model's diagnostics offer, as one float.
+
+    The invariants come first, then a field of the ``Diagnostics``. ``None`` if
+    there is none, or it is not finite.
+    """
+    _refuse_traced(monitor, model, state)
+    try:
+        diag = paramax.unwrap(model).diagnose(state)
+    except Exception:
+        return None
+    try:
+        invariants = diag.invariants()
+    except Exception:
+        invariants = {}
+    for key in keys:
+        if key in invariants:
+            return _scalarize(invariants[key])
+    for key in keys:
+        field = getattr(diag, key, None)
+        if field is not None:
+            return _scalarize(field)
+    return None
+
+
 class NonFiniteMonitor(BaseMonitor):
     """FAIL-HARD: terminate the run if any state field holds NaN/Inf.
 
@@ -158,23 +188,7 @@ class EnergyGrowthMonitor(BaseMonitor):
         # legacy inline warning, which read the flattened diagnostics, so the
         # early-warning still fires for models that do not override
         # invariants() (Lorenz, linear SWM, Navier-Stokes, Burgers, ...).
-        _refuse_traced(self, model, state)
-        try:
-            diag = paramax.unwrap(model).diagnose(state)
-        except Exception:
-            return None
-        try:
-            invariants = diag.invariants()
-        except Exception:
-            invariants = {}
-        for key in self._ENERGY_KEYS:
-            if key in invariants:
-                return _scalarize(invariants[key])
-        for key in self._ENERGY_KEYS:
-            field = getattr(diag, key, None)
-            if field is not None:
-                return _scalarize(field)
-        return None
+        return _diagnostic(self, model, state, self._ENERGY_KEYS)
 
     def on_run_start(self, model: Any, state0: Any, *, spec: Any) -> None:
         self._prev = self._energy(model, state0)
@@ -351,6 +365,106 @@ class WatchdogMonitor(BaseMonitor):
                 resumable=True,
             )
         return MonitorVerdict(metrics={"elapsed_wall_s": elapsed})
+
+
+class SteadyStateMonitor(BaseMonitor):
+    """End the run, as complete, once a diagnostic has stopped changing.
+
+    With ``E_k`` the diagnostic after chunk ``k``, the run is steady when
+    ``|E_k - E_{k-1}| / |E_k| < rtol`` for ``patience`` chunks in a row, and a
+    chunk above ``rtol`` starts the count again. The verdict is complete, so
+    ``sesmax_experiment.sim`` writes the final state and the metrics, with
+    ``status: "finished"`` and the reason. It is the run's ``EarlyStopping``, for
+    a spin-up that has settled. It is not one of :func:`default_monitors`, since a
+    run for a trajectory must go to its end.
+
+    If ``E_k = 0`` the change counts as zero when ``E_{k-1} = 0`` too, and as
+    large otherwise. A chunk whose diagnostic is not finite starts the count
+    again, and leaves the run to ``NonFiniteMonitor``.
+
+    Args:
+        metric: The diagnostic: a key of the model's
+            :meth:`sesmax_core.Diagnostics.invariants` or a field of its
+            ``Diagnostics``, summed over layers. ``"energy"`` takes the first of
+            ``total_energy``, ``energy``, ``total_kinetic_energy`` and
+            ``kinetic_energy``, as ``EnergyGrowthMonitor`` does.
+        rtol: The relative change per chunk below which a chunk is steady.
+        patience: How many steady chunks in a row end the run.
+
+    Raises:
+        ValueError: If ``rtol`` or ``patience`` is not positive, or, at the start
+            of a run, the model offers no finite ``metric``.
+
+    Examples:
+        >>> from sesmax_experiment.monitor import ChunkInfo, SteadyStateMonitor
+        >>> class Diagnostics:
+        ...     def __init__(self, energy):
+        ...         self.energy = energy
+        ...
+        ...     def invariants(self):
+        ...         return {"energy": self.energy}
+        >>> class Model:
+        ...     def diagnose(self, state):
+        ...         return Diagnostics(state)
+        >>> monitor = SteadyStateMonitor(rtol=1e-3, patience=2)
+        >>> monitor.on_run_start(Model(), 1.0, spec=None)
+        >>> info = ChunkInfo(0, 10, 0.0, 1.0, 0.0, False)
+        >>> [
+        ...     monitor.on_chunk_end(Model(), e, info).terminate
+        ...     for e in (2.0, 2.0, 2.0)
+        ... ]
+        [False, False, True]
+    """
+
+    name = "steady_state"
+
+    def __init__(
+        self, metric: str = "energy", rtol: float = 1e-4, patience: int = 10
+    ) -> None:
+        if not rtol > 0.0:
+            raise ValueError(f"rtol must be positive, got {rtol}")
+        if patience < 1:
+            raise ValueError(f"patience must be positive, got {patience}")
+        self.metric = metric
+        self.rtol = rtol
+        self.patience = patience
+        energy = EnergyGrowthMonitor._ENERGY_KEYS
+        self._keys = energy if metric == "energy" else (metric,)
+        self._prev: float | None = None
+        self._steady = 0
+
+    def on_run_start(self, model: Any, state0: Any, *, spec: Any) -> None:
+        self._steady = 0
+        self._prev = _diagnostic(self, model, state0, self._keys)
+        if self._prev is None:
+            raise ValueError(
+                f"monitor {self.name!r}: the model offers no finite {self.metric!r} "
+                "in its diagnostics, so the run could never be seen to settle"
+            )
+
+    def on_chunk_end(self, model: Any, state: Any, info: ChunkInfo) -> MonitorVerdict:
+        cur = _diagnostic(self, model, state, self._keys)
+        prev, self._prev = self._prev, cur
+        if cur is None or prev is None:
+            self._steady = 0
+            return MonitorVerdict()
+        if cur != 0.0:
+            change = abs(cur - prev) / abs(cur)
+        else:
+            change = 0.0 if prev == 0.0 else math.inf
+        self._steady = self._steady + 1 if change < self.rtol else 0
+        metrics = {"relative_change": change}
+        if self._steady < self.patience:
+            return MonitorVerdict(metrics=metrics)
+        return MonitorVerdict(
+            metrics=metrics,
+            terminate=True,
+            complete=True,
+            reason=(
+                f"{self.metric} changed by less than {self.rtol:g} per chunk for "
+                f"{self.patience} chunks in a row"
+            ),
+        )
 
 
 def default_monitors() -> list[BaseMonitor]:

@@ -117,8 +117,9 @@ class RunMonitors(Operator):
     """Ask every monitor about a frame, and stop the run if one wants to.
 
     Every monitor is asked before the run stops, so the metrics of a stopped chunk
-    are complete. The first reason counts, and the stop is resumable only if every
-    monitor that asks for one says so.
+    are complete. The first reason counts. The stop is complete only if every
+    monitor that asks for one says the run is complete, and resumable only if each
+    says the run is complete or resumable: one failure among them is a failure.
 
     Args:
         model: The model the monitors see.
@@ -138,15 +139,16 @@ class RunMonitors(Operator):
     def _apply(self, frame: ChunkFrame) -> ChunkFrame:
         metrics, messages = dict(frame.metrics), list(frame.messages)
         reason: str | None = None
-        resumable = True
+        resumable = complete = True
         for monitor in self.monitors:
             verdict = monitor.on_chunk_end(self.model, frame.state, frame.info)
             metrics |= {f"{monitor.name}.{k}": v for k, v in verdict.metrics.items()}
             messages += [f"[{monitor.name}] {text}" for text in verdict.messages]
             if verdict.terminate:
                 reason = reason or f"monitor {monitor.name!r}: {verdict.reason}"
-                resumable = resumable and verdict.resumable
+                resumable = resumable and (verdict.resumable or verdict.complete)
+                complete = complete and verdict.complete
         frame = dataclasses.replace(frame, metrics=metrics, messages=tuple(messages))
         if reason is not None:
-            raise RunStopped(reason, frame, resumable=resumable)
+            raise RunStopped(reason, frame, resumable=resumable, complete=complete)
         return frame

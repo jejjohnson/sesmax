@@ -34,14 +34,22 @@ class RunStopped(RuntimeError):
         reason: The monitor and its reason.
         frame: The frame it stopped at, which no later stage has seen.
         resumable: Whether the state is good, so the run may be continued from it.
+        complete: Whether the run has reached what it was for, so it ends here and
+            is finished.
     """
 
     def __init__(
-        self, reason: str, frame: ChunkFrame, *, resumable: bool = False
+        self,
+        reason: str,
+        frame: ChunkFrame,
+        *,
+        resumable: bool = False,
+        complete: bool = False,
     ) -> None:
         self.reason = reason
         self.frame = frame
         self.resumable = resumable
+        self.complete = complete
         info = frame.info
         super().__init__(
             f"run stopped in chunk {info.index + 1}/{info.n_chunks}, between "
@@ -49,4 +57,5 @@ class RunStopped(RuntimeError):
         )
 
     def __reduce__(self) -> Any:
-        return type(self), (self.reason, self.frame), {"resumable": self.resumable}
+        state = {"resumable": self.resumable, "complete": self.complete}
+        return type(self), (self.reason, self.frame), state

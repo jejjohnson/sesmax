@@ -64,6 +64,9 @@ class MonitorVerdict:
             ``terminate`` is ``True``; ignored otherwise.
         resumable: Whether a run that stops here may be continued, because the
             state is good and only its time is up. Ignored unless ``terminate``.
+        complete: Whether a run that stops here has reached what it was for, as a
+            spin-up that has settled has: the run ends early and is finished, with
+            its final state and metrics. Ignored unless ``terminate``.
     """
 
     metrics: dict[str, float] = dataclasses.field(default_factory=dict)
@@ -71,6 +74,7 @@ class MonitorVerdict:
     terminate: bool = False
     reason: str | None = None
     resumable: bool = False
+    complete: bool = False
 
 
 @runtime_checkable
