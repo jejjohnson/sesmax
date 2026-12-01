@@ -8,6 +8,7 @@ from types import MappingProxyType
 from typing import Any, Literal
 
 from sesmax_core._src.model import Model
+from sesmax_core._src.observable import Observable
 from sesmax_core._src.types import State
 
 
@@ -63,6 +64,10 @@ class Component:
             state, or ``None``. It returns an empty mapping for a model that is
             not the component's. An experiment merges them with the priors of
             the terms and holds none of its own.
+        observables: The fields a model can show, by name (``"ssh"``, ``"u"``),
+            each an :class:`Observable`, or ``None``. It returns an empty
+            mapping for a model that is not the component's. Observations
+            name an observable to be compared with the model.
     """
 
     name: str
@@ -73,3 +78,4 @@ class Component:
     field_units: Mapping[str, Mapping[str, str]] = _EMPTY
     describe_numerics: Callable[[Model], dict[str, Any]] | None = None
     priors: Callable[[Model, State], Mapping[str, Any]] | None = None
+    observables: Callable[[Model], Mapping[str, Observable]] | None = None

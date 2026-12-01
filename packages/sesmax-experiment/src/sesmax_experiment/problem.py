@@ -6,9 +6,11 @@ its prior (``{"state": Gaussian(background, 1.0), "params.F": Gaussian(7.0,
 1.0)}``). Four kinds of work differ only in the unknowns, and several methods
 solve one problem. :func:`estimate` runs a :class:`Method` such as
 :class:`Minimise` and returns a :class:`Result`; :func:`simulate` runs the
-window at the prior means. :func:`priors` merges the defaults that
-``sesmax_param`` and the components declare. ``Gaussian`` is re-exported
-from ``sesmax_param``.
+window at the prior means. Observations scattered in space and time are
+:class:`PointObservations`, read through ``h = m ∘ L ∘ o`` by
+:func:`observation_operator` from an observable a component registers.
+:func:`priors` merges the defaults that ``sesmax_param`` and the components
+declare. ``Gaussian`` is re-exported from ``sesmax_param``.
 """
 
 from __future__ import annotations
@@ -19,6 +21,10 @@ from sesmax_experiment._src.problem.estimate import (
     Result,
     estimate,
     simulate,
+)
+from sesmax_experiment._src.problem.observations import (
+    PointObservations,
+    observation_operator,
 )
 from sesmax_experiment._src.problem.problem import (
     Observations,
@@ -34,10 +40,12 @@ __all__ = [
     "Method",
     "Minimise",
     "Observations",
+    "PointObservations",
     "Problem",
     "Result",
     "Window",
     "estimate",
+    "observation_operator",
     "priors",
     "simulate",
 ]

@@ -7,13 +7,14 @@ from collections.abc import Mapping
 from typing import Any
 
 import jax.numpy as jnp
+from gridax import CField
 
 from sesmax_core import Model, State
-from sesmax_core.component import AssertionFailedError, BuiltRun, Component
+from sesmax_core.component import AssertionFailedError, BuiltRun, Component, Observable
 from sesmax_core.fields import values
 from sesmax_testing._src.toys.gfd_testcases import geostrophic_adjustment_2d
 from sesmax_testing._src.toys.lorenz96 import L96State, Lorenz96
-from sesmax_testing._src.toys.swm.linear_2d import LinearShallowWater2D
+from sesmax_testing._src.toys.swm.linear_2d import POINTS, LinearShallowWater2D
 
 
 def lorenz96_run(spec: Mapping[str, Any]) -> BuiltRun:
@@ -91,6 +92,31 @@ def _describe_numerics(model: Model) -> dict[str, Any]:
     return out
 
 
+def _located(name: str) -> Any:
+    """``o(x)``: the field ``name`` of a state, on its own point."""
+
+    def read(state: State) -> CField:
+        return CField(
+            values(getattr(state, name)), dims=("y", "x"), loc=getattr(POINTS, name)
+        )
+
+    return read
+
+
+def _observables(model: Model) -> dict[str, Observable]:
+    """The sea-surface height and the two velocities of the linear shallow water.
+
+    ``"ssh"`` is the height perturbation at T, ``"u"`` at U and ``"v"`` at V,
+    each read with the model's grid and its land; other models show none.
+    """
+    if not isinstance(model, LinearShallowWater2D):
+        return {}
+    return {
+        name: Observable(read=_located(field), grid=model.grid, mask=model.mask)
+        for name, field in (("ssh", "h"), ("u", "u"), ("v", "v"))
+    }
+
+
 #: The test problems, as a component a run spec can name.
 COMPONENT = Component(
     name="testing",
@@ -99,4 +125,5 @@ COMPONENT = Component(
     evaluate=_evaluate,
     field_units={"linear_swm": {"h": "m", "u": "m/s", "v": "m/s"}},
     describe_numerics=_describe_numerics,
+    observables=_observables,
 )

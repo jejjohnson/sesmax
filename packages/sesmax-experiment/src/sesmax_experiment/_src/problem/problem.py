@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 import diffrax as dfx
@@ -16,6 +16,10 @@ from jaxtyping import Array, Bool, Float, PyTree
 
 from sesmax_core.train import rollout
 from sesmax_experiment._src.components import components
+from sesmax_experiment._src.problem.observations import (
+    PointObservations,
+    observation_operator,
+)
 from sesmax_param.priors import Gaussian, WithPrior, priors as term_priors
 
 
@@ -155,6 +159,11 @@ class Problem(eqx.Module):
     that carries a prior (``sesmax_param.WithPrior``) is estimated in its
     stored coordinates.
 
+    ``observations`` is one set or several, one per instrument, each an
+    ``Observations`` (the same values at every step) or a
+    ``PointObservations`` (values at places and times, read through the
+    observables of the model); their misfits stack in ``r``.
+
     The trajectory goes through ``rollout``, which carries the time, with the
     problem's ``adjoint``. Estimation on a chaotic model loses digits, so run
     it with ``jax.enable_x64``.
@@ -163,7 +172,8 @@ class Problem(eqx.Module):
         model: The model.
         state: The state the window starts from, and the background.
         window: The window.
-        observations: The observations, or ``None`` to only simulate.
+        observations: The observations, a sequence of sets, or ``None`` to
+            only simulate.
         unknowns: A path to its prior, or ``None`` for the defaults.
         adjoint: The adjoint of each step's solve; the default gives reverse
             mode, which a gradient method needs.
@@ -172,7 +182,12 @@ class Problem(eqx.Module):
     model: Any
     state: PyTree
     window: Window
-    observations: Observations | None
+    observations: (
+        Observations
+        | PointObservations
+        | Sequence[Observations | PointObservations]
+        | None
+    )
     unknowns: Mapping[str, Gaussian] | None = None
     adjoint: Any = eqx.field(static=True, default=dfx.RecursiveCheckpointAdjoint())
 
@@ -246,16 +261,48 @@ class Problem(eqx.Module):
             adjoint=self.adjoint,
         )
 
-    def misfit(self, white: Float[Array, " control"]) -> Float[Array, " stacked"]:
-        """``r = (y_t - h(x_t(z))) / sigma_eps``, stacked, zero where masked."""
+    def observation_sets(self) -> tuple[Observations | PointObservations, ...]:
+        """The sets of observations, in order; empty with none."""
         if self.observations is None:
+            return ()
+        if isinstance(self.observations, Observations | PointObservations):
+            return (self.observations,)
+        return tuple(self.observations)
+
+    @property
+    def count(self) -> int:
+        """``N_y``, the number of values that carry weight, over every set."""
+        total = 0
+        for obs in self.observation_sets():
+            if isinstance(obs, Observations):
+                total += obs.count
+            else:
+                reading = observation_operator(obs, self.model, self.window)
+                total += int(jnp.sum(reading.weight(self.state)))
+        return total
+
+    def misfit(self, white: Float[Array, " control"]) -> Float[Array, " stacked"]:
+        """``r = (y - h(x(z))) / sigma_eps``, stacked over the sets, 0 where masked."""
+        sets = self.observation_sets()
+        if not sets:
             raise ValueError("Problem.misfit needs observations.")
-        obs = self.observations
-        predicted = jax.vmap(obs.operator)(self.run(white))
-        scaled = (obs.values - predicted) / obs.std
-        if obs.mask is not None:
-            scaled = jnp.where(obs.mask, scaled, 0.0)
-        return jnp.ravel(scaled)
+        model, _ = self.apply(white)
+        trajectory = self.run(white)
+        pieces = []
+        for obs in sets:
+            if isinstance(obs, Observations):
+                predicted = jax.vmap(obs.operator)(trajectory)
+                scaled = (obs.values - predicted) / obs.std
+                if obs.mask is not None:
+                    scaled = jnp.where(obs.mask, scaled, 0.0)
+            else:
+                reading = observation_operator(obs, model, self.window)
+                weight = reading.weight(self.state)
+                scaled = jnp.where(
+                    weight, (obs.values - reading(trajectory)) / obs.std, 0.0
+                )
+            pieces.append(jnp.ravel(scaled))
+        return jnp.concatenate(pieces)
 
     def residual(self, white: Float[Array, " control"]) -> Float[Array, " stacked"]:
         """``(w, r)``: the least-squares form, with ``J = 1/2 ||(w, r)||^2``."""
