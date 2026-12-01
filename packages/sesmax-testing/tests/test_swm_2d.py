@@ -6,9 +6,14 @@ nonlinear 2D model; that class moves with it to the ocean component.
 
 from __future__ import annotations
 
+import dataclasses
+
 import diffrax as dfx
 import equinox as eqx
+import jax
 import jax.numpy as jnp
+import numpy as np
+import pytest
 
 from sesmax_core import Diagnostics, Model, Params, PhysConsts, State
 from sesmax_testing import (
@@ -115,3 +120,123 @@ class TestLinearShallowWater2D:
 
         grads = grad_fn(model)
         assert jnp.isfinite(grads.params.lateral_viscosity)
+
+
+# ---------------------------------------------------------------------------
+# No flow through a closed wall (sesmax#202)
+# ---------------------------------------------------------------------------
+
+_WALL_ARGS = dict(nx=16, ny=16, Lx=1e6, Ly=1e6, bc="wall")
+
+
+def _wall_models():
+    from sesmax_testing import LinearShallowWater2D, LinearSWM2DTermModel
+
+    return {
+        "monolithic": LinearShallowWater2D.create(**_WALL_ARGS),
+        "terms": LinearSWM2DTermModel.create(**_WALL_ARGS),
+    }
+
+
+def _bump(located: bool):
+    from gridax import CField
+
+    from sesmax_testing import LinearSW2DState
+
+    h = jnp.zeros((18, 18)).at[9, 14].set(1.0)  # a bump near the eastern wall
+    fields = {"h": h, "u": 0.0 * h, "v": 0.0 * h}
+    if located:
+        fields = {
+            k: CField(x, ("y", "x"), loc=at)
+            for (k, x), at in zip(fields.items(), "TUV", strict=True)
+        }
+    return LinearSW2DState(**fields)
+
+
+def _raw_end(model, state, days: float):
+    """The state a diffrax solve of the model's own terms returns, unfilled.
+
+    ``integrate`` and ``step`` apply the boundary conditions to what they
+    return, which hides a flow on a wall face; a caller that solves
+    ``build_terms()`` itself (a forward model) does not.
+    """
+    n_steps = int(days * 144)
+    solution = dfx.diffeqsolve(
+        model.build_terms(),
+        dfx.Tsit5(),
+        0.0,
+        days * 86400.0,
+        600.0,
+        state,
+        saveat=dfx.SaveAt(t1=True),
+        max_steps=n_steps + 1,
+    )
+    return jax.tree.map(lambda x: x[-1], solution.ys)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("located", [False, True], ids=["arrays", "cfields"])
+@pytest.mark.parametrize("name", ["monolithic", "terms"])
+def test_a_run_between_walls_has_no_flow_through_them(name, located):
+    """Ten days of an f-plane box: the eastern and northern wall faces stay at 0."""
+    model = _wall_models()[name]
+    start = model.apply_boundary_conditions(_bump(located))
+    end = _raw_end(model, start, days=10)
+    u, v = (np.asarray(x.data if located else x) for x in (end.u, end.v))
+    assert np.abs(u[1:-1, 1:-2]).max() > 1e-3  # the flow inside is there
+    np.testing.assert_array_equal(u[1:-1, -2], 0.0)
+    np.testing.assert_array_equal(v[-2, 1:-1], 0.0)
+
+
+@pytest.mark.parametrize("name", ["monolithic", "terms"])
+def test_a_day_between_walls_has_no_flow_through_them(name):
+    """The same as the ten-day run, short enough for the fast tier."""
+    model = _wall_models()[name]
+    end = _raw_end(model, model.apply_boundary_conditions(_bump(False)), days=1)
+    np.testing.assert_array_equal(end.u[1:-1, -2], 0.0)
+    np.testing.assert_array_equal(end.v[-2, 1:-1], 0.0)
+
+
+def _random_state(seed: int = 0):
+    from sesmax_testing import LinearSW2DState
+
+    rng = np.random.default_rng(seed)
+    h, u, v = (jnp.asarray(rng.normal(size=(18, 18))) for _ in range(3))
+    return LinearSW2DState(h=h, u=0.1 * u, v=0.1 * v)
+
+
+def test_the_tendency_is_zero_on_the_walls_and_unchanged_inside():
+    from sesmax_testing import LinearShallowWater2D
+
+    model = LinearShallowWater2D.create(
+        **_WALL_ARGS, f0=1e-4, lateral_viscosity=1e4, bottom_drag=1e-6
+    )
+    state = model.apply_boundary_conditions(_random_state())
+    held = model.vector_field(0.0, state)
+    # The same tendency without the hold: bc_type is read by the hold only.
+    unheld = dataclasses.replace(model, bc_type="periodic").vector_field(0.0, state)
+    for face in (0, -2):
+        np.testing.assert_array_equal(held.u[1:-1, face], 0.0)
+        np.testing.assert_array_equal(held.v[face, 1:-1], 0.0)
+    np.testing.assert_array_equal(held.h, unheld.h)
+    inside_u, inside_v = (slice(1, -1), slice(1, -2)), (slice(1, -2), slice(1, -1))
+    np.testing.assert_array_equal(held.u[inside_u], unheld.u[inside_u])
+    np.testing.assert_array_equal(held.v[inside_v], unheld.v[inside_v])
+    # Before the fix, the Coriolis term left a flow on the wall faces.
+    assert np.abs(unheld.u[1:-1, -2]).max() > 0.0
+
+
+@pytest.mark.parametrize("bc", ["periodic", "wall"])
+def test_the_two_models_give_the_same_tendency(bc):
+    from sesmax_testing import LinearShallowWater2D, LinearSWM2DTermModel
+
+    args = {**_WALL_ARGS, "bc": bc}
+    mono = LinearShallowWater2D.create(**args, lateral_viscosity=1e4)
+    terms = LinearSWM2DTermModel.from_model(mono)
+    state = mono.apply_boundary_conditions(_random_state(1))
+    a, b = mono.vector_field(0.0, state), terms.vector_field(0.0, state)
+    # Up to the wall faces; the outermost ghost face is refilled before every
+    # tendency, and the term model holds only its Coriolis term there.
+    inside = (slice(1, -1), slice(1, -1))
+    for x, y in ((a.h, b.h), (a.u, b.u), (a.v, b.v)):
+        np.testing.assert_allclose(x[inside], y[inside], rtol=1e-12, atol=1e-12)

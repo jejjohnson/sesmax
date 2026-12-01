@@ -53,6 +53,7 @@ from sesmax_testing._src.toys.swm.linear_2d import (
     POINTS,
     LinearShallowWater2D,
     LinearSW2DState,
+    hold_walls,
 )
 
 
@@ -97,19 +98,26 @@ class LinearSWMGravityWave(Term):
 class LinearSWMCoriolis(Term):
     r"""Coriolis kernel: ``du/dt += f*v``, ``dv/dt -= f*u`` (no height term).
 
+    The tendency is zero on the faces of a closed wall, where averaging the
+    tangential velocity onto the face would otherwise give a flow through the
+    wall (sesmax#202).
+
     Args:
         ops: gridax's operations on the grid and the mask.
         f_field: Precomputed Coriolis parameter field ``f(y)``.
+        bc_type: ``"periodic"`` or ``"wall"`` (static).
     """
 
     ops: GridOps
     f_field: Array
+    bc_type: str = eqx.field(static=True, default="periodic")
 
     def __call__(
         self, t: float, state: LinearSW2DState, args: PyTree | None = None
     ) -> LinearSW2DState:
         f = placed(self.f_field, state.u, "T")
         du_cor, dv_cor = self.ops.coriolis(state.u, state.v, f=f)
+        du_cor, dv_cor = hold_walls(du_cor, dv_cor, self.ops.grid, self.bc_type)
         return LinearSW2DState(h=each(jnp.zeros_like, state.h), u=du_cor, v=dv_cor)
 
 
@@ -164,10 +172,11 @@ def _assemble(
     nu: Array,
     kappa: Array,
     imex: bool,
+    bc_type: str = "periodic",
 ) -> Term:
     """Build the ``gravity + coriolis + nu*diffusion - kappa*drag`` tree."""
     gravity = LinearSWMGravityWave(ops=ops, g=g, H0=H0)
-    coriolis_term = LinearSWMCoriolis(ops=ops, f_field=f_field)
+    coriolis_term = LinearSWMCoriolis(ops=ops, f_field=f_field, bc_type=bc_type)
     diffusion = LinearSWMDiffusion(ops=ops, _kind="implicit" if imex else "explicit")
     scaled_diffusion: Term = Scaled(diffusion, nu)
     if imex:
@@ -253,6 +262,7 @@ class LinearSWM2DTermModel(TermModel):
             nu=model.params.lateral_viscosity,
             kappa=model.params.bottom_drag,
             imex=imex,
+            bc_type=model.bc_type,
         )
         return LinearSWM2DTermModel(terms=rhs, grid=model.grid, bc_type=model.bc_type)
 

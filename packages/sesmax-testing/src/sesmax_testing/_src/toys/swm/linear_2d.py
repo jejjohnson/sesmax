@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import equinox as eqx
 import jax.numpy as jnp
@@ -55,6 +55,35 @@ BCS = {
         h=BC(x=_FLAT, y=_FLAT), u=BC(x=_WALL, y=_FLAT), v=BC(x=_FLAT, y=_WALL)
     ),
 }
+
+
+def hold_walls(
+    du: Any, dv: Any, grid: CartesianCGrid2D, bc_type: str
+) -> tuple[Any, Any]:
+    """The velocity tendencies, zero on the faces of a closed wall.
+
+    The integrator applies the boundary conditions to the input of a
+    tendency, not to the state it returns, so a tendency on a wall face would
+    add up there (sesmax#202). gridax's wall fill sets the normal velocity on
+    the wall faces to zero; it leaves every interior value as it is, and
+    fills the outermost ghost face, which is refilled before every tendency.
+
+    Args:
+        du: The tendency of ``u``, at U.
+        dv: The tendency of ``v``, at V.
+        grid: The grid.
+        bc_type: ``"periodic"``, which holds nothing, or ``"wall"``.
+
+    Returns:
+        ``(du, dv)``.
+    """
+    if bc_type != "wall":
+        return du, dv
+    walls = BC.wall_normal()
+    return (
+        fill_ghosts(du, grid, walls, stagger="U"),
+        fill_ghosts(dv, grid, walls, stagger="V"),
+    )
 
 
 class LinearSW2DParams(Params):
@@ -162,6 +191,7 @@ class LinearShallowWater2D(Model):
             v,
         )
 
+        du_dt, dv_dt = hold_walls(du_dt, dv_dt, self.grid, self.bc_type)
         return LinearSW2DState(h=dh_dt, u=du_dt, v=dv_dt)
 
     def apply_boundary_conditions(self, state: PyTree) -> LinearSW2DState:
