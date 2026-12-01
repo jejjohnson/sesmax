@@ -89,6 +89,17 @@ def test_a_named_covariate_is_promoted_and_reached_by_the_gradient():
     assert float(jnp.abs(jax.grad(problem.cost)(jnp.array([0.0]))[0])) > 1.0
 
 
+@pytest.mark.parametrize(
+    "path",
+    ["observations.operator.covariates", "observations.operator.covariates.fields"],
+)
+def test_a_path_to_all_the_covariates_is_refused(path):
+    """It would promote nothing, so its control would get no gradient."""
+    problem = _problem({path: Gaussian(1.0, 0.5)})
+    with pytest.raises(ValueError, match="names a whole Covariates"):
+        problem.cost(jnp.zeros(1))
+
+
 def test_paths_into_the_operator_are_estimated_with_their_priors():
     """The shift and the gain come back from noise-free observations."""
     problem = _problem({SHIFT: Gaussian(0.0, 1.0), GAIN: Gaussian(1.0, 0.5)})
