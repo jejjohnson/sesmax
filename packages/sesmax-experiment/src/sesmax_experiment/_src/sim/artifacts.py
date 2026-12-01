@@ -118,6 +118,13 @@ _DIMS = {0: (), 1: ("x",), 2: ("y", "x"), 3: ("layer", "y", "x")}
 def means_dataset(means: dict[str, Any], *, time: float, start: float) -> Any:
     """The means of one window, at the time it ends.
 
+    A mean's dims are named by its rank, as those of a state (``x``; ``y, x``;
+    ``layer, y, x``), so means of the same grid share them. When two means give
+    one of these names different sizes (a field with its ghost ring and an
+    interior diagnostic, or a per-layer vector and a 1-D field), every mean that
+    uses that name takes dims of its own instead, ``<mean>_<dim>``. The rule
+    depends only on the shapes, so each window of a run names them alike.
+
     Args:
         means: ``name -> mean``, each an array.
         time: The end of the window, the time of its snapshot.
@@ -129,10 +136,20 @@ def means_dataset(means: dict[str, Any], *, time: float, start: float) -> Any:
     """
     import xarray as xr
 
+    arrays = {name: np.asarray(value) for name, value in means.items()}
+    shared = {
+        name: _DIMS.get(array.ndim, tuple(f"{name}_{i}" for i in range(array.ndim)))
+        for name, array in arrays.items()
+    }
+    sizes: dict[str, set[int]] = {}
+    for name, dims in shared.items():
+        for dim, size in zip(dims, arrays[name].shape, strict=True):
+            sizes.setdefault(dim, set()).add(size)
     data = {}
-    for name, value in means.items():
-        array = np.asarray(value)
-        dims = _DIMS.get(array.ndim, tuple(f"{name}_{i}" for i in range(array.ndim)))
+    for name, array in arrays.items():
+        dims = shared[name]
+        if any(len(sizes[dim]) > 1 for dim in dims):
+            dims = tuple(f"{name}_{dim}" for dim in dims)
         data[name] = (("time", *dims), array[None])
     coords = {"time": ("time", [float(time)]), "window_start": ("time", [start])}
     return xr.Dataset(data, coords=coords)

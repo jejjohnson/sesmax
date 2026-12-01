@@ -21,6 +21,7 @@ from run_specs import lorenz96, shallow_water
 
 from sesmax_core import Accumulated, Model, io
 from sesmax_core.component import AssertionFailedError, BuiltRun, Component
+from sesmax_experiment._src.sim.artifacts import means_dataset
 from sesmax_experiment.monitor import (
     BaseMonitor,
     MonitorVerdict,
@@ -565,6 +566,28 @@ class TestMeans:
         four = io.load_dataset(tmp_path / "four" / "means.zarr")
         for name in ("x", "energy"):
             np.testing.assert_allclose(four[name], one[name], rtol=1e-5, atol=1e-6)
+
+    def test_means_of_one_rank_and_other_sizes_get_their_own_dims(self) -> None:
+        ds = means_dataset(
+            {
+                "h": np.zeros((18, 18)),  # with its ghost ring
+                "q": np.ones((16, 16)),  # the interior
+                "u": np.ones((16, 16)),
+                "energy": np.ones(3),  # one per layer
+                "x": np.ones(16),
+            },
+            time=1.0,
+            start=0.0,
+        )
+        assert ds["h"].dims == ("time", "h_y", "h_x")
+        assert ds["q"].dims == ("time", "q_y", "q_x")
+        assert ds["energy"].dims == ("time", "energy_x")
+        assert ds["x"].dims == ("time", "x_x")
+        # Alone, a grid's means share the names of a state.
+        same = means_dataset(
+            {"q": np.ones((16, 16)), "u": np.ones((16, 16))}, time=1.0, start=0.0
+        )
+        assert same["q"].dims == same["u"].dims == ("time", "y", "x")
 
     def test_an_unknown_quantity_is_refused(self, tmp_path: Path) -> None:
         with pytest.raises(ValueError, match="neither a field of the state"):
