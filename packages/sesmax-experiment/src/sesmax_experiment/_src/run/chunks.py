@@ -127,15 +127,19 @@ def run_chunks(
             *stages,
         ]
     )
-    for monitor in monitors:
-        monitor.on_run_start(model, state0, spec=spec)
+    started: list[Monitor] = []
     ok = False
     try:
+        for monitor in monitors:
+            monitor.on_run_start(model, state0, spec=spec)
+            started.append(monitor)
         if first.info.is_snapshot:
             take(first)
         frame, _ = Cycle(step_op=chunk, n_steps=timeline.n_chunks)(first, 0)
         ok = True
     finally:
-        for monitor in monitors:
+        # Only the monitors whose start returned are ended, so one whose start
+        # raises does not leave an earlier one (a signal handler) installed.
+        for monitor in started:
             monitor.on_run_end(model, last[0].state, ok=ok)
     return ChunkedRun(frame=frame, snapshots=tuple(kept))
