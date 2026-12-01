@@ -33,6 +33,10 @@ dependencies = [
     "gridax[jax,pipekit] @ git+https://github.com/jejjohnson/gridax@gridax-v0.3.4#subdirectory=packages/gridax",
     # The gravity of the linear shallow-water toys.
     "geophysix @ git+https://github.com/jejjohnson/geophysix@v0.0.10",
+    # The array checks (sesmax_testing checks) and the operator contract;
+    # sesmax-core's tag.
+    "pipekit-array @ git+https://github.com/jejjohnson/pipekit.git@pipekit-array-v0.3.3#subdirectory=packages/pipekit-array",
+    "pipekit-jax @ git+https://github.com/jejjohnson/pipekit.git@pipekit-array-v0.3.3#subdirectory=packages/pipekit-jax",
 ]
 
 # The toys as a component, so a run spec can name them.

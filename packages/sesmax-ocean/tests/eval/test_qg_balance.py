@@ -9,7 +9,11 @@ Moved from somax 9cb19b3: ``tests/eval/test_qg_balance.py``.
 from __future__ import annotations
 
 import jax.numpy as jnp
+import numpy as np
+from diagnostix import skill
+from gridax import Mask2D
 
+from sesmax_ocean._src.eval import pv_unknowns
 from sesmax_ocean.eval import compute_eval_metrics, qg_balance_residual
 from sesmax_ocean.qg import BarotropicQG, BarotropicQGState
 from sesmax_ocean.swm import MultilayerShallowWater2D, MultilayerSW2DState
@@ -20,6 +24,45 @@ def _barotropic():
 
 
 class TestQGBalanceResidual:
+    def test_equals_the_norm_ratio_it_replaced(self) -> None:
+        """diagnostix's RMS ratio is the old norm ratio on the unknowns.
+
+        Oracle: the formula of the version that preceded diagnostix, written
+        out here. The only numeric change is the dropped ``eps = 1e-30`` in the
+        denominator, which is far below float64 round-off for any nonzero PV.
+        """
+        model = _barotropic()
+        rng = np.random.default_rng(0)
+        # The model's own bump would sit at machine-eps; add a perturbation so
+        # the residual is a number, not noise.
+        q = jnp.asarray(rng.normal(size=(model.grid.Ny, model.grid.Nx))) * 1e-5
+        q_hat = model.ops.laplacian(model._invert_pv(q), at="T")
+        trim = pv_unknowns(model)
+        old = jnp.linalg.norm((q_hat - q)[trim]) / (jnp.linalg.norm(q[trim]) + 1e-30)
+        new = qg_balance_residual(model, BarotropicQGState(q=q))
+        np.testing.assert_allclose(float(new), float(old), rtol=1e-6, atol=1e-12)
+
+    def test_unbalanced_state_matches_the_norm_ratio(self) -> None:
+        """A state that does not close its inversion gives the same O(1) number."""
+        model = _barotropic()
+        rng = np.random.default_rng(1)
+        q = jnp.asarray(rng.normal(size=(model.grid.Ny, model.grid.Nx)))
+        psi = model._invert_pv(q)
+        # Break the balance: score a PV that is not the Laplacian of psi.
+        skewed = 1.25 * model.ops.laplacian(psi, at="T")
+        trim = pv_unknowns(model)
+        resid = model.ops.laplacian(psi, at="T") - skewed
+        old = jnp.linalg.norm(resid[trim]) / (jnp.linalg.norm(skewed[trim]) + 1e-30)
+        np.testing.assert_allclose(float(old), 0.2, rtol=1e-6)
+        new = skill.qg_balance_residual(
+            skewed,
+            psi,
+            model.grid,
+            f0=1.0,
+            mask=Mask2D.from_center(jnp.full(skewed.shape, jnp.nan).at[trim].set(1.0)),
+        )
+        np.testing.assert_allclose(float(new), float(old), rtol=1e-6)
+
     def test_zero_pv_is_zero_residual(self) -> None:
         model = _barotropic()
         state = BarotropicQGState(q=jnp.zeros((model.grid.Ny, model.grid.Nx)))
