@@ -797,8 +797,8 @@ jax = [
 
 [[package]]
 name = "gauss-flows-maps"
-version = "0.2.0"
-source = { git = "https://github.com/jejjohnson/gauss_flows.git?subdirectory=packages%2Fgauss-flows-maps&rev=09ee4d55497243b19e9dd6c85a111c036fafcf81#09ee4d55497243b19e9dd6c85a111c036fafcf81" }
+version = "0.2.1"
+source = { git = "https://github.com/jejjohnson/gauss_flows.git?subdirectory=packages%2Fgauss-flows-maps&rev=gauss-flows-maps-v0.2.1#d6d97e68f75caa150e6b3022c6ba7835a1c02fbc" }
 dependencies = [
     { name = "einops" },
     { name = "einx" },
@@ -2962,7 +2962,7 @@ requires-dist = [
     { name = "filterax", marker = "extra == 'da'", git = "https://github.com/jejjohnson/filterax?rev=v0.0.6" },
     { name = "flowjax", marker = "extra == 'flows'" },
     { name = "functax", extras = ["jax"], git = "https://github.com/jejjohnson/functax?rev=v0.0.13" },
-    { name = "gauss-flows-maps", git = "https://github.com/jejjohnson/gauss_flows.git?subdirectory=packages%2Fgauss-flows-maps&rev=09ee4d55497243b19e9dd6c85a111c036fafcf81" },
+    { name = "gauss-flows-maps", git = "https://github.com/jejjohnson/gauss_flows.git?subdirectory=packages%2Fgauss-flows-maps&rev=gauss-flows-maps-v0.2.1" },
     { name = "gaussx", git = "https://github.com/jejjohnson/gaussx?rev=v0.8.1" },
     { name = "geophysix", git = "https://github.com/jejjohnson/geophysix?tag=v0.0.10" },
     { name = "gridax", extras = ["jax", "pipekit"], git = "https://github.com/jejjohnson/gridax?subdirectory=packages%2Fgridax&tag=gridax-v0.3.4" },

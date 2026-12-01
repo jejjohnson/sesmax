@@ -5,8 +5,8 @@ flowjax; importing this module without it raises with that instruction
 rather than a bare ``ModuleNotFoundError`` naming a package the user
 never asked for.
 
-See :mod:`sesmax_core._src.flows` for what the bridge does and why
-flowjax is not a core dependency.
+See :mod:`sesmax_core._src.flows` for what the bridge does and why it
+does not use flowjax's own ``Affine``.
 """
 
 from __future__ import annotations
