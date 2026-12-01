@@ -3,6 +3,7 @@
 :func:`simulate`, :func:`spinup` and :func:`restart` take a :class:`RunSpec` and a
 directory, find the component that offers the spec's model, run it in chunks and
 write the artifacts. ``sesmax-experiment`` is the same on the command line.
+:func:`open_run` reads the snapshots of a run and of the runs it continues.
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ from sesmax_experiment._src.sim.runner import (
     SimulationResult,
     build_run,
     model_op,
+    open_run,
     restart,
     simulate,
     spinup,
@@ -67,6 +69,7 @@ __all__ = [
     "load_yaml",
     "main",
     "model_op",
+    "open_run",
     "restart",
     "simulate",
     "spinup",

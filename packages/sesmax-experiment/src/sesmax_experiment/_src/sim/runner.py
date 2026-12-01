@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 import shutil
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -423,6 +424,8 @@ def _run(
     timeline: Timeline,
     monitors: Sequence[Monitor] | None,
     checkpointing: Checkpointing | None,
+    diagnostics_per_save: int,
+    parent: dict[str, Any] | None = None,
 ) -> SimulationResult:
     """Integrate, and write everything a run writes."""
     model, only_final = built.model, mode == "spinup"
@@ -542,6 +545,11 @@ def _run(
                     **spec.timestepping.stepper(),
                     **({"means": list(spec.output.means)} if means else {}),
                 },
+                parent=parent,
+                options={
+                    "diagnostics_per_save": diagnostics_per_save,
+                    "checkpointing": _describe(checkpointing),
+                },
             ),
         )
         logger.info("wrote {}", output_dir)
@@ -619,6 +627,7 @@ def simulate(
         timeline=timeline,
         monitors=monitors,
         checkpointing=checkpointing,
+        diagnostics_per_save=diagnostics_per_save,
     )
 
 
@@ -666,6 +675,7 @@ def spinup(
         timeline=timeline,
         monitors=monitors,
         checkpointing=checkpointing,
+        diagnostics_per_save=diagnostics_per_save,
     )
 
 
@@ -715,8 +725,19 @@ def _rest(timeline: Timeline, attrs: Mapping[str, Any]) -> Timeline:
     return rest
 
 
-def _manifest_of(restart_from: Path, store: Path) -> dict[str, Any] | None:
-    """The manifest of the run a store belongs to, or ``None`` if there is none.
+def _describe(checkpointing: Checkpointing | None) -> dict[str, Any] | None:
+    """The checkpoint settings of a run, for its manifest."""
+    if checkpointing is None:
+        return None
+    return {
+        "due": checkpointing.due.label,
+        "keep_last": checkpointing.keep_last,
+        "keep_every": checkpointing.keep_every,
+    }
+
+
+def _manifest_of(restart_from: Path, store: Path) -> tuple[Path, dict[str, Any]] | None:
+    """The directory and the manifest of the run a store belongs to, if any.
 
     ``restart_from`` may be the run's directory, its directory of checkpoints, a
     checkpoint or its final state.
@@ -724,8 +745,28 @@ def _manifest_of(restart_from: Path, store: Path) -> dict[str, Any] | None:
     for directory in (restart_from, store.parent, store.parent.parent):
         path = directory / "manifest.json"
         if path.is_file():
-            return json.loads(path.read_text())
+            return directory, json.loads(path.read_text())
     return None
+
+
+def _parent(
+    found: tuple[Path, dict[str, Any]] | None,
+    store: Path,
+    attrs: Mapping[str, Any],
+    output_dir: Path,
+) -> dict[str, Any]:
+    """What a restart records of the run it continues.
+
+    Without a manifest, the store itself is the parent, with no hash.
+    """
+    directory, data = found if found is not None else (store, {})
+    step, t = _attr(attrs, "step"), _attr(attrs, "sim_t")
+    return {
+        "path": os.path.relpath(directory.resolve(), output_dir.resolve()),
+        "config_sha256": data.get("config_sha256"),
+        "step": None if step is None else int(step),
+        "t": None if t is None else float(t),
+    }
 
 
 def _require_stepper(spec: RunSpec, parent: dict[str, Any] | None) -> None:
@@ -746,6 +787,55 @@ def _require_stepper(spec: RunSpec, parent: dict[str, Any] | None) -> None:
             "run with its own stepper. Change the spec's timestepping block back, "
             "or start a new run."
         )
+
+
+def open_run(path: str | Path) -> Any:
+    """The snapshots of a run and of the runs it continues, as one dataset.
+
+    A restart writes its snapshots in a new directory and names the run it
+    continues as ``parent`` in its manifest. This follows those links back and
+    joins the snapshots in time; where two runs have a snapshot at the same time,
+    the later run's is kept. A run without a manifest, or with one written before
+    ``parent`` was recorded, is read alone.
+
+    Args:
+        path: The directory of a run.
+
+    Returns:
+        An ``xarray.Dataset`` of the snapshots of the whole chain, in time, with
+        the attributes of the last run.
+
+    Raises:
+        FileNotFoundError: If the run has no ``snapshots.zarr``.
+    """
+    import xarray as xr
+
+    directory = Path(path)
+    parts = []
+    seen: set[Path] = set()
+    while directory.resolve() not in seen:
+        seen.add(directory.resolve())
+        store = directory / "snapshots.zarr"
+        if not store.is_dir():
+            if parts:
+                break
+            raise FileNotFoundError(f"no snapshots.zarr in {directory}")
+        ds = io.load_dataset(store)
+        if parts:
+            # The later run's snapshots win where the two overlap.
+            ds = ds.isel(time=(ds["time"] < parts[-1]["time"][0]).values)
+        parts.append(ds)
+        manifest_path = directory / "manifest.json"
+        if not manifest_path.is_file():
+            break
+        parent = json.loads(manifest_path.read_text()).get("parent")
+        if not parent or not parent.get("path"):
+            break
+        directory = directory / parent["path"]
+    if len(parts) == 1:
+        return parts[0]
+    joined = xr.concat(parts[::-1], dim="time", combine_attrs="override")
+    return joined.assign_attrs(parts[0].attrs)
 
 
 def restart(
@@ -780,7 +870,8 @@ def restart(
         among: The components to look in; the installed ones by default.
 
     Returns:
-        What was written.
+        What was written. The manifest names the run it continues as ``parent``,
+        which :func:`open_run` follows.
 
     Raises:
         FileNotFoundError: If there is no store or no complete checkpoint.
@@ -812,9 +903,10 @@ def restart(
     if shapes != wanted:
         raise ValueError(f"{path} has fields of shape {shapes}, the run {wanted}")
     _require_coordinates(built.coordinates, ds.attrs, path)
+    found = _manifest_of(Path(restart_from), path)
     if _attr(ds.attrs, "sim_t") is not None:
         # The store has a time, so this continues its run.
-        _require_stepper(spec, _manifest_of(Path(restart_from), path))
+        _require_stepper(spec, None if found is None else found[1])
     whole = timeline_of(spec, diagnostics_per_save=diagnostics_per_save)
     return _run(
         spec,
@@ -827,4 +919,6 @@ def restart(
         timeline=_rest(whole, ds.attrs),
         monitors=monitors,
         checkpointing=checkpointing,
+        diagnostics_per_save=diagnostics_per_save,
+        parent=_parent(found, path, ds.attrs, Path(output_dir)),
     )

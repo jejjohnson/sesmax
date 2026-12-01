@@ -208,6 +208,8 @@ def manifest(
     t1: float,
     wall_seconds: float,
     numerics: dict[str, Any],
+    parent: dict[str, Any] | None = None,
+    options: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """What it takes to run this again, and to read its numbers.
 
@@ -221,6 +223,13 @@ def manifest(
         wall_seconds: How long it took.
         numerics: What the component says of the model's numerics; two runs that
             differ only in a filter strength can give different results.
+        parent: The run a restart continues: ``path`` (its directory, relative to
+            this run's), ``config_sha256``, ``step`` (the chunks of the whole run
+            before the restart) and ``t`` (its time); ``None`` for a run from the
+            initial condition.
+        options: What was given beside the spec and cuts the run into chunks:
+            ``diagnostics_per_save`` and ``checkpointing`` (``due``,
+            ``keep_last``, ``keep_every``, or ``None``).
 
     Returns:
         A mapping that JSON can hold.
@@ -240,5 +249,7 @@ def manifest(
         "dt": spec.timestepping.dt,
         "wallclock_seconds": wall_seconds,
         "numerics": numerics,
+        "parent": parent,
+        "options": options or {},
         **_git(Path(__file__).resolve().parent),
     }
