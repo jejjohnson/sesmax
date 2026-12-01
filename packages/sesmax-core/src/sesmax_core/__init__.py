@@ -73,8 +73,6 @@ from sesmax_core._src.types import (
     State,
     as_parameter,
     frozen,
-    interval,
-    positive,
     trainable_mask,
 )
 from sesmax_core.solvers import stable_step
@@ -123,10 +121,8 @@ __all__ = [
     "explicit",
     "frozen",
     "implicit",
-    "interval",
     "load_dataset",
     "partition",
-    "positive",
     "pressure_from_divergence",
     "pv_inversion",
     "save_dataset",

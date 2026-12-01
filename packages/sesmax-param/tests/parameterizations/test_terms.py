@@ -9,9 +9,10 @@ import jax.numpy as jnp
 import numpy as np
 import paramax
 import pytest
+from gauss_flows_maps.reparam import Reparametrised
 from param_calls import Flow, Tracer
 
-from sesmax_core import TermModel, positive, trainable_mask
+from sesmax_core import TermModel, trainable_mask
 from sesmax_core.train import rollout
 from sesmax_param.parameterizations import (
     BiharmonicDiffusion,
@@ -64,7 +65,7 @@ class TestInAModel:
 
     @pytest.mark.slow
     def test_grad_reaches_a_positive_coefficient_under_jit(self):
-        model = _swm_with_drag(positive(1e-4))
+        model = _swm_with_drag(Reparametrised("softplus").parameter(1e-4))
         state = _swm_state(model)
 
         @eqx.filter_jit

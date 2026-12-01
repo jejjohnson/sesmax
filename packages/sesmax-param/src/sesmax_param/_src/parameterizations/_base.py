@@ -21,7 +21,8 @@ class Parameterization(Term):
     so it adds to the resolved dynamics with ``+`` and is integrated by a
     `TermModel`, and its tendency is zero in every field it does not name.
 
-    A coefficient with a sign is stored through ``positive()``; a
+    A coefficient with a sign is stored through
+    ``Reparametrised("softplus").parameter`` (``gauss_flows_maps.reparam``); a
     `TermModel` unwraps it before the term is called.
     """
 

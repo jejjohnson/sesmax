@@ -240,13 +240,15 @@ class TestTransformsAndGradients:
 
     def test_grad_flows_through_constrained_inner_parameters(self, qg_scales, qg_state):
         """paramax unwrapping still happens inside the wrapped RHS."""
-        from sesmax_core import positive
+        from gauss_flows_maps.reparam import Reparametrised
 
         inner = BarotropicQG.create(
             nx=NX, ny=NY, Lx=L, Ly=L, f0=1e-4, beta=1.6e-11, lateral_viscosity=1e3
         )
         wrapped_params = eqx.tree_at(
-            lambda m: m.params.lateral_viscosity, inner, positive(1e3)
+            lambda m: m.params.lateral_viscosity,
+            inner,
+            Reparametrised("softplus").parameter(1e3),
         )
         model = ScaledModel.from_scales(wrapped_params, qg_scales, BarotropicQGState)
         y0 = model.transform.forward(qg_state)

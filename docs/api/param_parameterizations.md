@@ -1,6 +1,6 @@
 # Param: parameterizations
 
-The terms of a right-hand side that read the state, in the package `sesmax-param` (import `sesmax_param`). Each is a `Parameterization`, a `Term` of the core, so it adds to the resolved dynamics with `+` and is integrated by a `TermModel`, and its coefficient is a leaf that `jax.grad` reaches (store it with `positive()` to keep its sign).
+The terms of a right-hand side that read the state, in the package `sesmax-param` (import `sesmax_param`). Each is a `Parameterization`, a `Term` of the core, so it adds to the resolved dynamics with `+` and is integrated by a `TermModel`, and its coefficient is a leaf that `jax.grad` reaches (store it with `Reparametrised("softplus").parameter` from `gauss_flows_maps.reparam` to keep its sign).
 
 | Term | Tendency | Replaces (sesmax-core, until sesmax#262) |
 |---|---|---|

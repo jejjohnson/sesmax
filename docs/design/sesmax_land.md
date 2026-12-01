@@ -158,7 +158,7 @@ where $R_ n = S (1 - \alpha) + L_ \downarrow - \epsilon \sigma T_ g^4$ is the ne
 
 | Need | Upstream, by its public name | State |
 | --- | --- | --- |
-| the model contract, terms, constrained parameters | `sesmax_core`: `Model`, `TermModel`, `positive`, `interval` | exists |
+| the model contract, terms, constrained parameters | `sesmax_core`: `Model`, `TermModel`; `gauss_flows_maps.reparam`: `Reparametrised` | exists |
 | a guard on a store | `sesmax_core`: `guard_positive`, `guard_ceiling` | exist |
 | an implicit term, and the stable step of an explicit one | integrix: `imex_solver`, `stable_step`, through the core | exist |
 | a tridiagonal solve per column | lineax, gaussx | exist |

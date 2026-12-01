@@ -10,8 +10,8 @@ import jax.numpy as jnp
 import numpy as np
 import paramax
 import pytest
+from gauss_flows_maps.reparam import Reparametrised
 
-from sesmax_core import positive
 from sesmax_experiment.checkpoint import SimulationCheckpointer
 from sesmax_testing import LinearShallowWater2D, LinearSW2DState
 
@@ -30,7 +30,11 @@ class TestConstrainedModelsRoundTripThroughACheckpoint:
     @staticmethod
     def _constrained_model():
         model = LinearShallowWater2D.create(nx=8, ny=8)
-        return eqx.tree_at(lambda m: m.params.lateral_viscosity, model, positive(100.0))
+        return eqx.tree_at(
+            lambda m: m.params.lateral_viscosity,
+            model,
+            Reparametrised("softplus").parameter(100.0),
+        )
 
     def test_it_saves_and_restores(self, tmp_path):
         model = self._constrained_model()

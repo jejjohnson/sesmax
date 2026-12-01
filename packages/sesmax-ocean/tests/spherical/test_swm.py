@@ -13,9 +13,10 @@ import jax.numpy as jnp
 import numpy as np
 import paramax
 import pytest
+from gauss_flows_maps.reparam import Reparametrised
 from gridax import Mask2D, area_weights
 
-from sesmax_core import frozen, positive
+from sesmax_core import frozen
 from sesmax_ocean.spherical import SphericalSWM, SphericalSWMState
 
 
@@ -532,7 +533,7 @@ class TestSphericalFactoriesPreserveConstrainedParameters:
     """``jnp.asarray`` cannot convert a paramax wrapper."""
 
     def test_a_positive_viscosity_is_accepted(self):
-        model = build(lateral_viscosity=positive(100.0))
+        model = build(lateral_viscosity=Reparametrised("softplus").parameter(100.0))
         assert isinstance(model.params.lateral_viscosity, paramax.Parameterize)
         assert float(paramax.unwrap(model.params).lateral_viscosity) == pytest.approx(
             100.0, rel=1e-5
@@ -543,7 +544,10 @@ class TestSphericalFactoriesPreserveConstrainedParameters:
         assert isinstance(model.params.bottom_drag, paramax.NonTrainable)
 
     def test_a_constrained_wind_amplitude_is_accepted(self):
-        model = build(wind_amplitude=positive(0.1), wind_profile="zonal")
+        model = build(
+            wind_amplitude=Reparametrised("softplus").parameter(0.1),
+            wind_profile="zonal",
+        )
         tendency = model.vector_field(0.0, at_rest(model))
         assert bool(jnp.all(jnp.isfinite(tendency.u)))
 

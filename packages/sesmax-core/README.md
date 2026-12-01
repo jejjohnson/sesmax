@@ -57,7 +57,7 @@ Most of the numerics belongs to other libraries, and this package only composes 
 - ➕ **Terms that add up**: `Term`s compose with `+`, `-`, `*` and `@`, and every coefficient is a JAX leaf, so `jax.grad` reaches a viscosity or a drag like any other parameter.
 - ⏱️ **IMEX from a label**: mark a term with `implicit`, and `build_diffrax_terms` gives diffrax the explicit and implicit parts for an IMEX solver.
 - 🌬️ **Forcing as a control with a prior**: `ForcingTerm` lifts any forcing field into the tendency, and `BasisForcing` of the package `sesmax-param` is a fixed space-time dictionary times a few coefficients, each with a prior standard deviation, with eight `spatial_from_*` constructors for the dictionary.
-- 🔒 **Parameters that stay physical**: `positive`, `interval` and `frozen` keep a parameter in bounds or out of the gradient, and the model unwraps them before its tendency sees them.
+- 🔒 **Parameters that stay physical**: the leaves of `Reparametrised` (from `gauss_flows_maps.reparam`) and `frozen` keep a parameter in bounds or out of the gradient, and the model unwraps them before its tendency sees them.
 - 📏 **Rescaling without touching the physics**: `ScaledModel` integrates any model in nondimensional or standardised coordinates, through an affine map which is exact.
 - 🛰️ **One model, several assimilation methods**: the same model drives filterax's ensemble filters and vardax's variational methods, or a forcing inversion through `WindowOperator`.
 - 🧪 **Test problems included**: Lorenz-63 and Lorenz-96, the PDEs on the way to Navier–Stokes, and linear and nonlinear shallow water are in the package `sesmax-testing` (`import sesmax_testing`).
@@ -215,7 +215,7 @@ Every name below is public in the module named beside it. The [capability index]
 
 | Module | Symbols | Notes |
 |---|---|---|
-| `sesmax_core` | `Model`, `TermModel`, `State`, `Params`, `PhysConsts`, `Diagnostics`, `positive`, `interval`, `frozen`, `trainable_mask`, `solve_pde` | The model contract, the types and the constraints |
+| `sesmax_core` | `Model`, `TermModel`, `State`, `Params`, `PhysConsts`, `Diagnostics`, `frozen`, `trainable_mask`, `solve_pde` | The model contract, the types and the constraints |
 | `sesmax_core.terms` | `Term`, `TermFn`, `Sum`, `Scaled`, `Compose`, `OperatorTerm`, `explicit`, `implicit`, `partition`, `build_diffrax_terms` | The term algebra and the IMEX split |
 | `sesmax_core.forcing` | `ForcingProtocol`, `ForcingTerm`, `add_to`, `add_vector_to`, `InterpolatedForcing`, `Covariates` | The slot of a forcing, tabulated forcing and covariates; the bases, the wind terms, drag and damping are in `sesmax_param` |
 | `sesmax_core.scales` | `Scales`, `StateAffine`, `ScaledModel` | Nondimensional and standardised models |

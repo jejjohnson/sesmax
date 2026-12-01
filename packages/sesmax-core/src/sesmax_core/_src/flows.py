@@ -12,13 +12,13 @@ one-liner::
     bijection = Chain([flow, Invert(to_flowjax(transform, state))])
     prior = Transformed(base_distribution, bijection)
 
-flowjax is deliberately not a core dependency. Its own ``Affine``
-forces the scale through a trainable softplus parameterisation, which
-is the opposite of what a fixed physical scale wants, and the library
-brings the whole flow stack (masked autoregressive layers, splines, a
-training loop) along with it. The log-determinant only matters when
-transforming densities; everywhere else in sesmax the affine map is
-used directly.
+sesmax's affine maps do not use flowjax's own ``Affine``, which forces
+the scale through a trainable softplus parameterisation, the opposite of
+what a fixed physical scale wants. The log-determinant only matters when
+transforming densities; everywhere else in sesmax the affine map is used
+directly. flowjax comes with the base install through gauss-flows-maps,
+but only this module imports it, and the ``flows`` extra keeps the
+bridge's requirement explicit.
 """
 
 from __future__ import annotations

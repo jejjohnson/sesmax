@@ -267,9 +267,10 @@ def _reject_whole_covariates(path: str, root: Any, parts: list[str]) -> None:
 
 
 def _reject_transforms(path: str, target: Any) -> None:
-    """Raise if an unknown holds a constrained leaf such as ``positive(8.0)``.
+    """Raise if an unknown holds a constrained leaf.
 
-    A ``paramax.Parameterize`` keeps its transform (``softplus``) as a leaf,
+    Such a leaf is ``Reparametrised("softplus").parameter(8.0)``, for one. A
+    ``paramax.Parameterize`` keeps its transform (``softplus``) in the pytree,
     which cannot be a control, and a prior on the constrained value would
     not say what the stored value is.
     """
@@ -279,9 +280,10 @@ def _reject_transforms(path: str, target: Any) -> None:
     if any(isinstance(leaf, paramax.Parameterize) for leaf in leaves):
         raise ValueError(
             f"The unknown {path!r} holds a constrained leaf (a paramax "
-            "Parameterize, such as positive(...)). Put the prior on the "
-            "unconstrained value: store the leaf with sesmax_param.with_prior "
-            "instead of positive, or name the unconstrained leaf in the path."
+            "Parameterize, such as Reparametrised('softplus').parameter(...)). "
+            "Put the prior on the unconstrained value: store the leaf with "
+            "sesmax_param.with_prior instead of Reparametrised, or name the "
+            "unconstrained leaf in the path."
         )
 
 
