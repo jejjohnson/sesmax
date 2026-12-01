@@ -74,8 +74,8 @@ class Params(eqx.Module):
 class PhysConsts(eqx.Module):
     """Base class for a model's physical constants.
 
-    A physical constant (gravity, ``f0``, ``beta``, a planet's rate of rotation
-    or radius, a mean depth) is an array leaf, so ``jax.grad`` reaches it and a
+    A physical constant (gravity, ``f0``, ``beta``, a planet's rate of rotation,
+    a mean depth) is an array leaf, so ``jax.grad`` reaches it and a
     jitted step does not retrace when only its value changes. Declare each one
     with ``eqx.field(converter=jnp.asarray, default=...)``: the converter turns
     a Python float into a weakly typed array, which takes the dtype of the array
@@ -83,7 +83,10 @@ class PhysConsts(eqx.Module):
     force when the model is built, as the parameters are.
 
     A value that sets a shape or a branch (a number of layers, a boundary
-    condition) stays ``eqx.field(static=True)``.
+    condition) stays ``eqx.field(static=True)``, and so does a value the grid
+    was built from (a planet's radius): no step reads it from the constants,
+    so as a leaf its gradient would be silently zero. Rebuild the model to
+    change it.
 
     "Constant" means fixed in time, not frozen to an optimiser: wrap a constant
     with :func:`frozen` to hide it from gradients.
