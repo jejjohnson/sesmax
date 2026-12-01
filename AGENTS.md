@@ -15,11 +15,12 @@ Each distribution lives in `packages/<dist>/` with its own `pyproject.toml`, `sr
 | Tier | Distribution | Import | Holds | Status |
 |---|---|---|---|---|
 | — | `sesmax` | `sesmax` | code-free umbrella that installs the packages | scaffolded |
-| 2 | `sesmax-couple` | `sesmax_couple` | flux exchange, regridding, coupled runs | later |
-| 1 | `sesmax-ocean` | `sesmax_ocean` | the ocean models, their scenarios and run configs, checks, metrics and forcing presets | moved from somax (#152, #186) |
-| 1 | `sesmax-testing` | `sesmax_testing` | the toy models (Lorenz systems, 1D and 2D PDEs, linear shallow water) that the tests and tutorials run on; a development dependency, imported by no package at run time | moved from the core (#257) |
-| 1 | `sesmax-experiment` | `sesmax_experiment` | runs of models in chunks or from a run spec, their monitors and checkpoints; names no component | the run loop is moving from somax (#186) |
-| 0 | `sesmax-core` | `sesmax_core` | state and parameter types, term algebra, steppers, forcing and bases, scales, DA adapters, I/O | moved from somax; first release 0.1.0 |
+| 3 | `sesmax-couple` | `sesmax_couple` | flux exchange, regridding, coupled runs | later |
+| 2 | `sesmax-ocean` | `sesmax_ocean` | the ocean models, their scenarios and run configs, checks, metrics and forcing presets | moved from somax (#152, #186) |
+| 2 | `sesmax-testing` | `sesmax_testing` | the toy models (Lorenz systems, 1D and 2D PDEs, linear shallow water) that the tests and tutorials run on; a development dependency, imported by no package at run time | moved from the core (#257) |
+| 2 | `sesmax-experiment` | `sesmax_experiment` | runs of models in chunks or from a run spec, their monitors and checkpoints; names no component | the run loop is moving from somax (#186) |
+| 1 | `sesmax-param` | `sesmax_param` | the terms of a right-hand side whose form is ours to choose: forcing and its reduced-order bases, with parameterizations, priors and model error to follow; imports only the core | started (#261) |
+| 0 | `sesmax-core` | `sesmax_core` | state and parameter types, term algebra, steppers, the forcing slot and covariates, scales, DA adapters, I/O | moved from somax; first release 0.1.0 |
 
 The public API of each package is its top-level `__all__`, plus its public submodules.
 
@@ -66,7 +67,7 @@ find out whether it exists:
 | A spectral derivative, a Helmholtz or Poisson solve | spectraldiffx |
 | A time-stepping loop or a Runge–Kutta scheme | diffrax through `Model.integrate` and `Model.step`; `rollout` for a trajectory; `imex_solver` for a stiff term and `stable_step` for an explicit step bound (`sesmax_core.solvers`, re-exported from `integrix.march`) |
 | `jnp.linalg.inv`, `solve` or a Cholesky on a covariance | lineax, gaussx |
-| An RBF, Fourier, wavelet or EOF basis | the `spatial_from_*` constructors, on `functax.basis` |
+| An RBF, Fourier, wavelet or EOF basis | the `spatial_from_*` constructors (`sesmax_param.basis`), on `functax.basis` |
 | Flattening a state pytree into a vector | `state_to_vector`, `make_ensemble` (`sesmax_core.da`), or `jax.flatten_util.ravel_pytree` where the DA stack is not installed |
 | Summing physics contributions by hand in a `vector_field` | `Term`, its `+` and `*` algebra, `TermModel` |
 | Lifting a forcing field onto a tendency component | `ForcingTerm`, `add_to`, `add_vector_to` |
@@ -108,7 +109,7 @@ Everything composes because it keeps these contracts; the tests in "What enforce
 ### Forcing
 
 - A forcing subclasses `ForcingProtocol` and implements `__call__(t, grid)`, which returns a field. `ForcingTerm(forcing, place=add_to("q"), grid=grid)` lifts it into the term algebra; a forcing never edits a tendency itself.
-- `BasisForcing` is `SpatialBasis.Phi @ (coeffs * TemporalBasis.weights(t))`. `coeffs` is the only control: `control_filter` selects it for an optimiser, and the dictionary, the temporal gate and the prior `std` stay fixed.
+- `BasisForcing` (`sesmax_param.basis`) is `SpatialBasis.Phi @ (coeffs * TemporalBasis.weights(t))`. `coeffs` is the only control: `control_filter` selects it for an optimiser, and the dictionary, the temporal gate and the prior `std` stay fixed.
 - Each `SpatialBasis` carries its per-mode prior standard deviation, from a spectral density for a spectral basis and prescribed for a frame. `whiten` and `regularization` read it.
 
 ### Data-assimilation adapters
@@ -174,7 +175,7 @@ Most rules here are tests, so CI tells you when one breaks. Read a test's docstr
 | `packages/sesmax-core/tests/da/test_missing_extra.py` | Importing `sesmax_core.da` or `sesmax_core.flows` without its extra raises an `ImportError` naming the extra |
 | `packages/sesmax-core/tests/core/test_model.py`, `test_paramax_integration.py` | The model contract; a model with wrapped parameters behaves like one with plain arrays, and gradients land on the stored values |
 | `packages/sesmax-core/tests/core/test_terms.py` | The term algebra, IMEX partitioning and the diffrax terms it builds |
-| `packages/sesmax-core/tests/core/test_forcing.py`, `core/test_basis.py` | Forcing fields, the reduced-order bases, and that a one-column `BasisForcing` reproduces a hand-written wind forcing |
+| `packages/sesmax-core/tests/core/test_forcing.py`, `packages/sesmax-param/tests/test_basis.py` | Forcing fields, the reduced-order bases, and that a one-column `BasisForcing` reproduces a hand-written wind forcing |
 | `packages/sesmax-experiment/tests/test_monitor.py` | The monitor protocol and the built-in monitors, without an integration |
 | `packages/sesmax-core/tests/da/test_filterax.py`, `da/test_vardax.py` | A twin experiment through each DA adapter improves on the background (skipped without `[da]`) |
 | `packages/sesmax-testing/tests/` | The test problems against analytic or published solutions, for example Ghia's cavity and Poiseuille flow in `test_navier_stokes.py` |

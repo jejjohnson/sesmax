@@ -306,13 +306,13 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 
-import sesmax_core as sx
+import sesmax_param as sxp
 
 
-forcing = sx.BasisForcing(
+forcing = sxp.BasisForcing(
     coeffs=jnp.ones(2),
-    spatial=sx.SpatialBasis.from_array(jnp.eye(4)[:, :2]),
-    temporal=sx.ConstantInTime(m=2),
+    spatial=sxp.SpatialBasis.from_array(jnp.eye(4)[:, :2]),
+    temporal=sxp.ConstantInTime(m=2),
     grid_shape=(2, 2),
 )
 
@@ -326,7 +326,7 @@ gradient = jax.grad(loss)(forcing)
 assert float(jnp.abs(gradient.spatial.Phi).sum()) > 0.0
 
 # ✅ Partition first, so only the coefficients are differentiated
-control, fixed = eqx.partition(forcing, sx.control_filter(forcing))
+control, fixed = eqx.partition(forcing, sxp.control_filter(forcing))
 gradient = jax.grad(lambda c: loss(eqx.combine(c, fixed)))(control)
 assert gradient.spatial.Phi is None
 assert jnp.allclose(gradient.coeffs, 2.0)

@@ -50,7 +50,7 @@ plugins:
   - mkdocstrings:
       handlers:
         python:
-          paths: [packages/sesmax-core/src, packages/sesmax-experiment/src, packages/sesmax-ocean/src, packages/sesmax-testing/src]
+          paths: [packages/sesmax-core/src, packages/sesmax-experiment/src, packages/sesmax-ocean/src, packages/sesmax-param/src, packages/sesmax-testing/src]
           options:
             docstring_style: google
             # Docstrings moved from somax document **kwargs without a type and
@@ -82,6 +82,8 @@ nav:
   - Types and models: core.md
   - Terms: terms.md
   - Forcing: forcing.md
+  - "Param: bases": param_basis.md
+  - "Param: forcing": param_forcing.md
   - Scales: scales.md
   - Layered fluids: gfd.md
   - Vertical modes: vertical.md

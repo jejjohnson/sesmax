@@ -49,8 +49,9 @@ dependencies = [
     "pipekit-array @ git+https://github.com/jejjohnson/pipekit.git@pipekit-array-v0.3.0#subdirectory=packages/pipekit-array",
     "pipekit-cycle @ git+https://github.com/jejjohnson/pipekit.git@pipekit-array-v0.3.0#subdirectory=packages/pipekit-cycle",
     "pipekit-jax @ git+https://github.com/jejjohnson/pipekit.git@pipekit-array-v0.3.0#subdirectory=packages/pipekit-jax",
-    # The reference density the wind-stress operators default to; geophysix
-    # owns the physical constants.
+    # The constants gridax's operators read; held at the tag gridax 0.3.4 is
+    # released on. The wind-stress operators that read its reference density
+    # moved to sesmax-param (sesmax#261).
     "geophysix @ git+https://github.com/jejjohnson/geophysix@v0.0.10",
     # The IMEX solver, its step-size controller and the CFL bound
     # (``sesmax_core.solvers`` re-exports them from ``integrix.march``), the

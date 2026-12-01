@@ -1,7 +1,8 @@
 """Raw functional forcing primitives (Layer 0).
 
-Pure, stateless functions that compute the core math of surface wind
-stress, bottom drag, and Rayleigh damping.  They mirror the
+Pure, stateless functions that compute the core math of bottom drag and
+Rayleigh damping (the wind-stress one, ``wind_stress_tendency``, is in
+``sesmax_param.forcing``).  They mirror the
 stencils of :mod:`gridax`: no grid object, no
 interpolation, no ghost ring, and no masking.  The caller supplies every
 field **already at the correct stagger** and is responsible for any
@@ -29,13 +30,10 @@ Example
 -------
 >>> import jax.numpy as jnp
 >>> from gridax.stencils import interior
->>> from sesmax_core.forcing import wind_stress_tendency
->>> u = jnp.zeros((6, 6))
->>> tau_x_on_u = 0.1 * jnp.ones((6, 6))  # already interpolated to U-points
->>> du_raw = wind_stress_tendency(
-...     tau_x_on_u[1:-1, 1:-1], rho0=1025.0, dz_top=50.0
-... )
->>> du_wind = interior(du_raw, u)  # pad back to full grid shape [Ny, Nx]
+>>> from sesmax_core.forcing import linear_drag_tendency
+>>> u = jnp.ones((6, 6))
+>>> du_raw = linear_drag_tendency(u[1:-1, 1:-1], r=0.5)
+>>> du_drag = interior(du_raw, u)  # pad back to full grid shape [Ny, Nx]
 
 References
 ----------
@@ -47,48 +45,6 @@ References
 from __future__ import annotations
 
 from jaxtyping import Array, Float
-
-
-def wind_stress_tendency(
-    tau_on_face: Float[Array, " ..."],
-    rho0: float | Float[Array, " ..."],
-    dz_top: float | Float[Array, " ..."],
-) -> Float[Array, " ..."]:
-    """Momentum tendency from a surface wind stress.
-
-    Converts a dynamic surface stress [N/m^2] (not the kinematic stress
-    ``tau / rho0``) into an acceleration of the top layer:
-
-        du_wind = tau / (rho0 * dz_top)
-
-    Parameters
-    ----------
-    tau_on_face : Float[Array, " ..."]
-        Wind-stress component **already interpolated** to the target face
-        points (U-points for ``tau_x``, V-points for ``tau_y``) [N/m^2].
-    rho0 : float or Float[Array, " ..."]
-        Reference density [kg/m^3].
-    dz_top : float or Float[Array, " ..."]
-        Top-layer thickness at the same face points [m].  Scalar or a
-        field broadcastable to ``tau_on_face``.  Must be non-zero
-        everywhere — replace dry-cell zeros before calling (e.g.
-        ``jnp.where(mask, dz_top, 1.0)``).
-
-    Returns
-    -------
-    Float[Array, " ..."]
-        Wind-stress tendency [m/s^2], same shape as ``tau_on_face``.
-
-    Examples
-    --------
-    >>> import jax.numpy as jnp
-    >>> from sesmax_core.forcing import wind_stress_tendency
-    >>> du = wind_stress_tendency(jnp.array([1025.0]), rho0=1025.0, dz_top=2.0)
-    >>> float(du[0])
-    0.5
-    """
-    # du_wind = tau / (rho0 * dz_top)
-    return tau_on_face / (rho0 * dz_top)
 
 
 def linear_drag_tendency(

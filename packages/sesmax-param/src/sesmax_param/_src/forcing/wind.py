@@ -35,14 +35,14 @@ from gridax import (
 from gridax.stencils import interior
 from jaxtyping import Array, Float
 
-from sesmax_core._src.forcing_ops._base import AbstractForcing
-from sesmax_core._src.forcing_ops._utils import (
+from sesmax_core.forcing import AbstractForcing
+from sesmax_param._src.forcing._utils import (
     interior_or_scalar,
     mask_where,
     on_face_interior,
     safe_denominator,
 )
-from sesmax_core._src.forcing_ops.functional import wind_stress_tendency
+from sesmax_param._src.forcing.functional import wind_stress_tendency
 
 
 class WindStress2D(AbstractForcing):
@@ -74,7 +74,7 @@ class WindStress2D(AbstractForcing):
 
     >>> import jax.numpy as jnp
     >>> from gridax import CartesianCGrid2D
-    >>> from sesmax_core.forcing import WindStress2D
+    >>> from sesmax_param.forcing import WindStress2D
     >>> grid = CartesianCGrid2D.from_interior(8, 8, 1.0e6, 1.0e6)
     >>> y = (jnp.arange(grid.Ny) - 0.5) * grid.spacing("y")
     >>> tau_x = (
@@ -198,7 +198,7 @@ class WindCurl2D(AbstractForcing):
     --------
     >>> import jax.numpy as jnp
     >>> from gridax import CartesianCGrid2D
-    >>> from sesmax_core.forcing import WindCurl2D
+    >>> from sesmax_param.forcing import WindCurl2D
     >>> grid = CartesianCGrid2D.from_interior(32, 32, 5.12e6, 5.12e6)
     >>> y = (jnp.arange(grid.Ny) - 0.5) * grid.spacing(
     ...     "y"
@@ -294,7 +294,7 @@ class WindStress3D(AbstractForcing):
     --------
     >>> import jax.numpy as jnp
     >>> from gridax import CartesianCGrid3D
-    >>> from sesmax_core.forcing import WindStress3D
+    >>> from sesmax_param.forcing import WindStress3D
     >>> grid = CartesianCGrid3D.from_interior(6, 6, 4, 1.0, 1.0, 1.0)
     >>> wind = WindStress3D(grid=grid)
     >>> tau = 0.1 * jnp.ones((grid.Ny, grid.Nx))

@@ -53,6 +53,7 @@ jobs:
           - {dist: sesmax-core, module: sesmax_core}
           - {dist: sesmax-experiment, module: sesmax_experiment}
           - {dist: sesmax-ocean, module: sesmax_ocean}
+          - {dist: sesmax-param, module: sesmax_param}
           - {dist: sesmax-testing, module: sesmax_testing}
     steps:
       - uses: actions/checkout@v7

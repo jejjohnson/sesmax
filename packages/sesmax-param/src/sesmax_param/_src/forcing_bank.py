@@ -1,13 +1,13 @@
 """functax-facing builders for reduced-order forcing.
 
 This is the functax-facing layer that sits on top of the deliberately
-dependency-free core in :mod:`sesmax_core._src.basis`. It evaluates a functax
-spatial basis on a :class:`~sesmax_core._src.domain.domain.Domain` to build a
-:class:`~sesmax_core._src.basis.SpatialBasis` and wraps a functax temporal
-feature as a :class:`~sesmax_core._src.basis.TemporalBasis`. Moved from somax
+dependency-free core in :mod:`sesmax_param._src.basis`. It evaluates a functax
+spatial basis on a :class:`~sesmax_core.domain.Domain` to build a
+:class:`~sesmax_param.basis.SpatialBasis` and wraps a functax temporal
+feature as a :class:`~sesmax_param.basis.TemporalBasis`. Moved from somax
 9cb19b3 without its ocean presets (``ssh_geostrophic``, ``sss_coastal``,
 ``sst_frontal``, ``geostrophic_currents``), which assemble these into
-ready-made :class:`~sesmax_core._src.basis.BasisForcing` for ocean fields
+ready-made :class:`~sesmax_param.basis.BasisForcing` for ocean fields
 and move with the ocean component.
 
 Only the public family modules of ``functax.basis`` are used. The frames
@@ -17,12 +17,12 @@ turns into a per-mode prior std via a spectral / prescribed law; the spectral
 eigenbases (``fourier_basis``, ``graph_laplacian_eigpairs``) return eigenvalues,
 weighted here by the Matérn spectral density; ``eof_basis`` is data-driven and
 returns its own singular spectrum; ``wavelet_basis_2d`` is orthonormal. The
-vector ``divfree_basis`` feeds the :class:`~sesmax_core._src.basis.VectorBasisForcing`
+vector ``divfree_basis`` feeds the :class:`~sesmax_param.basis.VectorBasisForcing`
 seam for incompressible ``(u, v)`` forcing. See somax's
 ``content/notes/forcing_basis.md`` for the full design.
 
 The dictionary is evaluated once, at build time, on the static ``Domain``; a
-:class:`~sesmax_core._src.basis.BasisForcing` built from it keeps ``__call__`` to one
+:class:`~sesmax_param.basis.BasisForcing` built from it keeps ``__call__`` to one
 elementwise gating plus one contraction.
 """
 
@@ -44,12 +44,12 @@ from functax.basis.local import (
 from functax.basis.vector import divfree_basis
 from jaxtyping import Array, Float
 
-from sesmax_core._src.basis import (
+from sesmax_core.domain import Domain
+from sesmax_param._src.basis import (
     SpatialBasis,
     TemporalBasis,
     VectorSpatialBasis,
 )
-from sesmax_core._src.domain.domain import Domain
 
 
 class GaussianWindowsInTime(TemporalBasis):
@@ -58,10 +58,10 @@ class GaussianWindowsInTime(TemporalBasis):
     Wraps functax :func:`~functax.basis.features.gaussian_window_features`: each atom is
     a soft Gaussian window centred at ``centers[a]`` with width ``widths[a]``,
     the localized counterpart to
-    :class:`~sesmax_core._src.basis.FourierInTime`. The centres and widths are
+    :class:`~sesmax_param.basis.FourierInTime`. The centres and widths are
     fixed geometry (not part of the control); they are stored as array leaves
     but excluded from gradients by
-    :func:`~sesmax_core._src.basis.control_filter`.
+    :func:`~sesmax_param.basis.control_filter`.
 
     Attributes:
         centers: Window centres ``tau_a`` of shape ``(m,)``.
@@ -171,7 +171,7 @@ def tile_in_time(
     """Lift a spatial dictionary into a separable space-time frame.
 
     Realises the separable construction ``Phi = Phi_t (x) Phi_s`` through the
-    per-atom :class:`~sesmax_core._src.basis.BasisForcing` interface (whose
+    per-atom :class:`~sesmax_param.basis.BasisForcing` interface (whose
     temporal weights are 1:1 with the dictionary columns): each spatial atom is
     repeated once per temporal window, and each repeat is gated by that window.
     The resulting field is ``eps(x, t) = sum_{p,j} w_{p,j} phi_j(x) chi_p(t)``.
@@ -204,7 +204,7 @@ def tile_in_time(
 
 # --- spectral / data-driven / wavelet builders -------------------------------
 #
-# These consume the functax bases (in geonnax until jejjohnson/geonnax#153)
+# These consume the functax bases
 # (fourier_basis, graph_laplacian_eigpairs, eof_basis, wavelet_basis_2d). They
 # all return a scalar SpatialBasis that drops straight into BasisForcing; the
 # vector divfree_basis and the on-sphere spherical_rbf_basis need a vector

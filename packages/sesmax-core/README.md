@@ -50,13 +50,13 @@ model = LinearSWM2DTermModel(terms=terms, grid=base.grid)
 trajectory = rollout(model, rest, dt=600.0, n_steps=36)
 ```
 
-Most of the numerics belongs to other libraries, and this package only composes them. A model is an [`equinox`](https://github.com/patrick-kidger/equinox) module and time stepping is [`diffrax`](https://github.com/patrick-kidger/diffrax), so `Model.integrate` takes a diffrax solver (an IMEX one when the terms are split). The C-grid stencils are [`gridax`](https://github.com/jejjohnson/gridax), the elliptic inversions put gridax's operators into [`gaussx`](https://github.com/jejjohnson/gaussx) and [`spectraldiffx`](https://github.com/jejjohnson/spectraldiffx) solves, the spatial bases of a forcing are [`geonnax`](https://github.com/jejjohnson/geonnax), constrained parameters are [`paramax`](https://github.com/danielward27/paramax) wrappers, a rollout is a [`pipekit`](https://github.com/jejjohnson/pipekit) scan, and the adapters hand a model to [`filterax`](https://github.com/jejjohnson/filterax) and [`vardax`](https://github.com/jejjohnson/vardax).
+Most of the numerics belongs to other libraries, and this package only composes them. A model is an [`equinox`](https://github.com/patrick-kidger/equinox) module and time stepping is [`diffrax`](https://github.com/patrick-kidger/diffrax), so `Model.integrate` takes a diffrax solver (an IMEX one when the terms are split). The C-grid stencils are [`gridax`](https://github.com/jejjohnson/gridax), the elliptic inversions put gridax's operators into [`gaussx`](https://github.com/jejjohnson/gaussx) and [`spectraldiffx`](https://github.com/jejjohnson/spectraldiffx) solves, the spatial bases of a forcing (in `sesmax-param`) are [`functax`](https://github.com/jejjohnson/functax), constrained parameters are [`paramax`](https://github.com/danielward27/paramax) wrappers, a rollout is a [`pipekit`](https://github.com/jejjohnson/pipekit) scan, and the adapters hand a model to [`filterax`](https://github.com/jejjohnson/filterax) and [`vardax`](https://github.com/jejjohnson/vardax).
 
 ## 🌟 Highlights
 
 - ➕ **Terms that add up**: `Term`s compose with `+`, `-`, `*` and `@`, and every coefficient is a JAX leaf, so `jax.grad` reaches a viscosity or a drag like any other parameter.
 - ⏱️ **IMEX from a label**: mark a term with `implicit`, and `build_diffrax_terms` gives diffrax the explicit and implicit parts for an IMEX solver.
-- 🌬️ **Forcing as a control with a prior**: `BasisForcing` is a fixed space-time dictionary times a few coefficients, each with a prior standard deviation, with eight `spatial_from_*` constructors for the dictionary.
+- 🌬️ **Forcing as a control with a prior**: `ForcingTerm` lifts any forcing field into the tendency, and `BasisForcing` of the package `sesmax-param` is a fixed space-time dictionary times a few coefficients, each with a prior standard deviation, with eight `spatial_from_*` constructors for the dictionary.
 - 🔒 **Parameters that stay physical**: `positive`, `interval` and `frozen` keep a parameter in bounds or out of the gradient, and the model unwraps them before its tendency sees them.
 - 📏 **Rescaling without touching the physics**: `ScaledModel` integrates any model in nondimensional or standardised coordinates, through an affine map which is exact.
 - 🛰️ **One model, several assimilation methods**: the same model drives filterax's ensemble filters and vardax's variational methods, or a forcing inversion through `WindowOperator`.
@@ -69,7 +69,7 @@ Write $`f(\mathbf{x}, t; \boldsymbol{\theta})`$ for the whole sum above. Everyth
 | Use | Equation | Names |
 |---|---|---|
 | Integrate it | $`\mathbf{x}(t_1) = \mathbf{x}(t_0) + \int_{t_0}^{t_1} f(\mathbf{x}, t; \boldsymbol{\theta}) \mathrm{d}t`$ | `Model.integrate`, `Model.step`, `solve_pde` |
-| Force it | $`u(\mathbf{s}, t) = \sum_{m} w_m b_m(t) \phi_m(\mathbf{s})`$ | `BasisForcing`, `ForcingTerm`, `spatial_from_*` |
+| Force it | $`u(\mathbf{s}, t) = \sum_{m} w_m b_m(t) \phi_m(\mathbf{s})`$ | `ForcingTerm`; `BasisForcing`, `spatial_from_*` (`sesmax_param`) |
 | Rescale it | $`\frac{\mathrm{d}\tilde{\mathbf{x}}}{\mathrm{d}\tilde{t}} = \tau \boldsymbol{\sigma}^{-1} \odot f(\boldsymbol{\mu} + \boldsymbol{\sigma} \odot \tilde{\mathbf{x}}, \tau \tilde{t}; \boldsymbol{\theta})`$ | `Scales`, `StateAffine`, `ScaledModel` |
 | Fit it | $`\mathcal{L}(\boldsymbol{\theta}) = \frac{1}{T} \sum_{t \leq T} \ell(\mathbf{x}_t(\boldsymbol{\theta}), \mathbf{x}_t^\text{ref})`$ | `rollout`, `rollout_loss` |
 | Assimilate with it | $`\mathcal{J}(\mathbf{v}) = \frac{1}{2} \Vert \mathbf{v} \Vert^2 + \frac{1}{2} \sum_{t \leq T} \Vert \mathbf{y}_t - \mathbf{H} \mathbf{x}_t(\mathbf{v}) \Vert^2_{\boldsymbol{\Sigma}_\varepsilon^{-1}}`$ | `sesmax_core.da` |
@@ -113,7 +113,8 @@ import jax.numpy as jnp
 import optimistix as optx
 from jaxtyping import Array, Float
 
-from sesmax_core import BasisForcing, ConstantInTime, ForcingTerm, SpatialBasis, add_to
+from sesmax_core import ForcingTerm, add_to
+from sesmax_param import BasisForcing, ConstantInTime, SpatialBasis
 from sesmax_testing import LinearSW2DState, LinearSWM2DTermModel
 from sesmax_core.train import rollout
 
@@ -144,7 +145,7 @@ sq_dist = jnp.sum((cells[:, None] - centres) ** 2, axis=-1)
 # Φ_ij = exp(−½ ‖s_i − s_j‖² / ℓ²), with ℓ = 10⁵ m
 # → (Ny Nx, D_w)
 dictionary = jnp.exp(-0.5 * sq_dist / 1e5**2)
-# today (sesmax-core)
+# today (sesmax-param)
 # w ~ 𝒩(0, σ_w² I), with σ_w = 10⁻⁵ m s⁻¹
 spatial = SpatialBasis.from_array(dictionary, std=1e-5 * jnp.ones(4))
 
@@ -157,7 +158,7 @@ rest = LinearSW2DState(h=zeros, u=zeros, v=zeros)
 # user
 # f(x; w) = base + (Φ w, 0, 0), a source of mass in h
 def build_model(coeffs: Float[Array, " source"]) -> LinearSWM2DTermModel:
-    # today (sesmax-core)
+    # today (sesmax-param)
     forcing = BasisForcing(coeffs, spatial, ConstantInTime(m=4), grid_shape=(18, 18))
     # today (sesmax-core)
     terms = base.terms + ForcingTerm(forcing, place=add_to("h"))
@@ -186,7 +187,7 @@ obs = observe(true_coeffs) + noise
 # user
 # 𝒥(v) = ½ ‖v‖² + ½ ∑ₜ ‖y_t − H x_t(σ_w v)‖² / σ_ε²
 def cost(white: Float[Array, " source"], args: None) -> Float[Array, ""]:
-    # today (sesmax-core)
+    # today (sesmax-param)
     # w = σ_w v
     coeffs = spatial.prior_std() * white
     misfit = (obs - observe(coeffs)) / 3e-3
@@ -196,7 +197,7 @@ def cost(white: Float[Array, " source"], args: None) -> Float[Array, ""]:
 # today (optimistix)
 # v̂ = argmin 𝒥(v), by gradients through the whole window
 solution = optx.minimise(cost, optx.BFGS(rtol=1e-8, atol=1e-8), jnp.zeros(4))
-# today (sesmax-core)
+# today (sesmax-param)
 # ŵ = σ_w v̂
 # → (D_w,)
 estimate = spatial.prior_std() * solution.value
@@ -216,7 +217,7 @@ Every name below is public in the module named beside it. The [capability index]
 |---|---|---|
 | `sesmax_core` | `Model`, `TermModel`, `State`, `Params`, `PhysConsts`, `Diagnostics`, `positive`, `interval`, `frozen`, `trainable_mask`, `solve_pde` | The model contract, the types and the constraints |
 | `sesmax_core.terms` | `Term`, `TermFn`, `Sum`, `Scaled`, `Compose`, `OperatorTerm`, `explicit`, `implicit`, `partition`, `build_diffrax_terms` | The term algebra and the IMEX split |
-| `sesmax_core.forcing` | `BasisForcing`, `ForcingTerm`, `SpatialBasis`, `FourierInTime`, `HatInTime`, `InterpolatedForcing`, `WindStress2D`, `QuadraticDrag2D`, `RayleighDamping2D` and the rest | Reduced-order forcing, tabulated forcing, and wind, drag and relaxation operators |
+| `sesmax_core.forcing` | `ForcingProtocol`, `ForcingTerm`, `add_to`, `InterpolatedForcing`, `Covariates`, `QuadraticDrag2D`, `RayleighDamping2D` and the rest | The slot of a forcing, tabulated forcing and covariates, and drag and relaxation operators; the bases and the wind terms are in `sesmax_param` |
 | `sesmax_core.scales` | `Scales`, `StateAffine`, `ScaledModel` | Nondimensional and standardised models |
 | `sesmax_core.solvers` | `imex_solver`, `imex_stepsize_controller`, `stable_step` | Stiff stepping and the explicit step bound, from integrix |
 | `sesmax_core.train` | `rollout`, `rollout_loss`, `state_mse`, `ModelStep` | One scan over a window, with checkpointing |

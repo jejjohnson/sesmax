@@ -22,6 +22,8 @@ classifiers = [
 # The versions and git references are sesmax-core's, in the same form.
 dependencies = [
     "sesmax-core",
+    # The bases of the forcing presets.
+    "sesmax-param",
     "jax>=0.10.2",
     "jaxtyping>=0.3.9",
     "equinox>=0.13.8",

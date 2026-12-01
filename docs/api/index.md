@@ -6,6 +6,7 @@ Each workspace package is imported by its own name. Everything listed in a packa
 import sesmax_core
 import sesmax_experiment
 import sesmax_ocean
+import sesmax_param
 import sesmax_testing
 ```
 
@@ -17,7 +18,7 @@ The [capability index](capabilities.md) lists every public name on one page, wit
 |---|---|
 | [Types and models](core.md) | `State`, `Params`, `PhysConsts`, `Diagnostics`; `positive`, `interval`, `frozen`, `as_parameter`, `trainable_mask`; `Model`, `TermModel`; `Accumulated`, `AccumulatedState` |
 | [Terms](terms.md) | `Term`, `TermFn`, `Sum`, `Scaled`, `Compose`, `explicit`, `implicit`, `partition`, `build_diffrax_terms`, `OperatorTerm` |
-| [Forcing](forcing.md) | `ForcingProtocol` and the constant, seasonal and interpolated forcings; `AbstractForcing`, `ForcingSum`, `ForcingProduct`, `TimeVaryingForcing`, the wind, drag and Rayleigh operators and their tendency functions, `linear_drag`, `rayleigh_relaxation`; `SpatialBasis`, `TemporalBasis`, `BasisForcing`, `ForcingTerm`, the vector versions; the `spatial_from_*` constructors, `tile_in_time`, `GaussianWindowsInTime`, `HatInTime`, `matern_spectral_density` |
+| [Forcing](forcing.md) | `ForcingProtocol` and the constant and interpolated forcings; `ForcingTerm`, `add_to`, `add_vector_to`; `Covariates`; `AbstractForcing`, `ForcingSum`, `ForcingProduct`, `TimeVaryingForcing`, the drag and Rayleigh operators and their tendency functions, `linear_drag`, `rayleigh_relaxation` |
 | [Scales](scales.md) | `Scales`, `StateAffine`, `ScaledModel` |
 | [Layered fluids](gfd.md) | `StratificationProfile`, `ModalTransform`, `streamfunction_from_vorticity`, `pressure_from_divergence`, `pv_inversion`; `resolve_burger`, `burger_to_g_prime`, `resolve_burger_spherical` |
 | [Vertical modes](vertical.md) | `build_coupling_matrix`, `decompose_vertical_modes`, `layer_to_mode`, `mode_to_layer`, `multilayer`, `barotropic_filter` |
@@ -42,6 +43,13 @@ The [capability index](capabilities.md) lists every public name on one page, wit
 | [Checkpointing](experiment_checkpoint.md) (`[checkpoint]`) | `SimulationCheckpointer` |
 | [Run specs](experiment_sim.md) (`[sim]`) | `RunSpec` and its blocks, `load_yaml`, `dump_yaml`; `simulate`, `spinup`, `restart`, `open_run`, `SimulationResult`, `IntegrationDivergedError`; `build_run`, `timeline_of`; `Checkpointing`, `CheckpointStore`; `MetricWriter`, `JsonLinesWriter`; `check_cfl`, `check_bounded_metric`; `model_op`; the command `sesmax-experiment` |
 | [Components](experiment_components.md) | `components`, `find_model` |
+
+### sesmax-param
+
+| Page | Contents |
+|---|---|
+| [Bases](param_basis.md) | `SpatialBasis`, `TemporalBasis`, `BasisForcing`, `TransformedForcing`, `control_filter`, the vector versions; `ConstantInTime`, `FourierInTime`, `HatInTime`, `GaussianWindowsInTime`; the `spatial_from_*` constructors, `tile_in_time`, `matern_spectral_density` |
+| [Forcing](param_forcing.md) | `WindStress2D`, `WindStress3D`, `WindCurl2D`, `wind_stress_tendency`, `SeasonalWindForcing` |
 
 ### sesmax-ocean
 

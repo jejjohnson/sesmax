@@ -1,6 +1,6 @@
 """Public surface for sesmax-ocean's forcing presets.
 
-Each preset chooses a spatial basis of :mod:`sesmax_core.forcing` and its prior
+Each preset chooses a spatial basis of :mod:`sesmax_param.basis` and its prior
 for one ocean field, and returns a forcing with zero coefficients.
 """
 

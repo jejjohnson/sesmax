@@ -2,7 +2,7 @@
 
 Moved from somax 9cb19b3: the ocean presets of
 ``somax/_src/core/forcing_bank.py``. The constructors they call are in
-:mod:`sesmax_core.forcing`.
+:mod:`sesmax_param.basis`.
 """
 
 from __future__ import annotations
@@ -10,7 +10,8 @@ from __future__ import annotations
 import jax.numpy as jnp
 from jaxtyping import Array, Float
 
-from sesmax_core import (
+from sesmax_core.domain import Domain
+from sesmax_param import (
     BasisForcing,
     ConstantInTime,
     TemporalBasis,
@@ -21,7 +22,6 @@ from sesmax_core import (
     spatial_from_rbf,
     tile_in_time,
 )
-from sesmax_core.domain import Domain
 
 
 def ssh_geostrophic(
@@ -54,7 +54,7 @@ def ssh_geostrophic(
             keeps the forcing constant in time.
 
     Returns:
-        A :class:`~sesmax_core.BasisForcing` with zero initial
+        A :class:`~sesmax_param.BasisForcing` with zero initial
         coefficients, ready to drop into a model RHS via
         :class:`~sesmax_core.ForcingTerm`.
     """
@@ -104,7 +104,7 @@ def sss_coastal(
         windows: Optional ``(centers, widths)`` for the temporal gate.
 
     Returns:
-        A :class:`~sesmax_core.BasisForcing` over the placed atoms.
+        A :class:`~sesmax_param.BasisForcing` over the placed atoms.
     """
     spatial = spatial_from_rbf(domain, centers, widths, kernel=kernel, std=std)
     if windows is None:
@@ -143,7 +143,7 @@ def sst_frontal(
         windows: Optional ``(centers, widths)`` Gaussian temporal gate.
 
     Returns:
-        A :class:`~sesmax_core.BasisForcing`.
+        A :class:`~sesmax_param.BasisForcing`.
     """
     spatial = spatial_from_fourier(
         domain,
@@ -186,7 +186,7 @@ def geostrophic_currents(
         variance: Marginal variance of the prior.
 
     Returns:
-        A :class:`~sesmax_core.VectorBasisForcing` with zero initial
+        A :class:`~sesmax_param.VectorBasisForcing` with zero initial
         coefficients.
     """
     spatial = spatial_from_divfree(

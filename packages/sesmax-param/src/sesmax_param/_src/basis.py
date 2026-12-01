@@ -12,16 +12,16 @@ the grid), ``w`` the coefficients, and ``b(t)`` the per-atom temporal weights.
 
 This module is deliberately **dependency-free**: the spatial dictionary is a
 plain precomputed array (in production it comes from evaluating a functax basis
-on a :class:`~sesmax_core._src.domain.domain.Domain`, but that is the caller's
+on a :class:`~sesmax_core.domain.Domain`, but that is the caller's
 concern), and the temporal bases here (:class:`ConstantInTime`,
 :class:`FourierInTime`) are implemented directly in ``jax.numpy``. See
 ``content/notes/forcing_basis.md`` for the full design.
 
-The seam that lets any :class:`~sesmax_core._src.forcing.ForcingProtocol` enter
-a model right-hand side is :class:`ForcingTerm`: it lifts a forcing *field*
-``(t, grid) -> field`` onto a state component as a *tendency*
-``(t, state, args) -> tendency``, the contract the term algebra
-(:mod:`sesmax_core._src.terms`) evaluates. The existing QG forcing
+The seam that lets any :class:`~sesmax_core.forcing.ForcingProtocol` enter
+a model right-hand side is the core's :class:`~sesmax_core.forcing.ForcingTerm`:
+it lifts a forcing *field* ``(t, grid) -> field`` onto a state component as a
+*tendency* ``(t, state, args) -> tendency``, the contract the term algebra
+(:mod:`sesmax_core.terms`) evaluates. The existing QG forcing
 ``dq = dq + tau0 * wind_forcing`` is the special case of a one-column
 ``BasisForcing`` lifted by ``ForcingTerm(..., place=add_to("q"))``.
 """
@@ -37,10 +37,9 @@ import jax.core
 import jax.numpy as jnp
 import jax.tree_util as jtu
 import numpy as np
-from jaxtyping import Array, Float, PyTree
+from jaxtyping import Array, Float
 
-from sesmax_core._src.forcing import ForcingProtocol
-from sesmax_core._src.terms import Term
+from sesmax_core.forcing import ForcingProtocol
 
 
 class SpatialBasis(eqx.Module):
@@ -127,7 +126,7 @@ class FourierInTime(TemporalBasis):
     """Cosine temporal gate ``b_a(t) = cos(omega_a t + phase_a)``.
 
     A one-mode instance reproduces the temporal part of
-    :class:`~sesmax_core._src.forcing.SeasonalWindForcing`. The frequencies and
+    :class:`~sesmax_param.forcing.SeasonalWindForcing`. The frequencies and
     phases are fixed (not part of the control); they are stored as array leaves
     but excluded from gradients by :func:`control_filter`.
 
@@ -273,62 +272,6 @@ class TransformedForcing(ForcingProtocol):
         return self.inverse(self.base(t, grid))
 
 
-def add_to(
-    component: str,
-    layer: int | None = None,
-) -> Callable[[PyTree, Array], PyTree]:
-    """Build a placement that adds a field onto one named state component.
-
-    Mirrors the QG/SWM convention of writing forcing onto a single tendency
-    component (and optionally a single layer), e.g. ``dq[0] += field``.
-
-    Args:
-        component: Name of the state attribute to add the field to (e.g. ``"q"``).
-        layer: Optional layer index for a stacked component; ``None`` adds to
-            the whole component.
-
-    Returns:
-        A ``place(zeros, field) -> tendency`` callable for :class:`ForcingTerm`.
-    """
-
-    def _place(zeros: PyTree, field: Array) -> PyTree:
-        leaf = getattr(zeros, component)
-        leaf = leaf.at[layer].add(field) if layer is not None else leaf + field
-        return eqx.tree_at(lambda s: getattr(s, component), zeros, leaf)
-
-    return _place
-
-
-class ForcingTerm(Term):
-    """Lift a :class:`ForcingProtocol` field into the term algebra as a tendency.
-
-    Resolves the contract mismatch between a forcing
-    (``(t, grid) -> field``) and a model right-hand-side term
-    (``(t, state, args) -> tendency``). ``place`` writes the field onto the
-    target state component, returning a tendency pytree that is zero everywhere
-    else — the generalisation of QG's ``dq = dq.at[0].add(tau0 * wind_forcing)``.
-
-    Attributes:
-        forcing: The forcing whose field is lifted.
-        place: A ``(zeros_tendency, field) -> tendency`` placement, typically
-            from :func:`add_to`.
-        grid: Optional grid passed to the forcing as its ``grid`` argument, so
-            grid-dependent forcings (those evaluating from ``grid.coords``) work
-            inside the term algebra — the term carries the grid the RHS does not
-            supply. ``None`` (the default) suits forcings that ignore ``grid``
-            (``BasisForcing``, ``ConstantForcing``, ``SeasonalWindForcing``).
-    """
-
-    forcing: ForcingProtocol
-    place: Callable[[PyTree, Array], PyTree] = eqx.field(static=True)
-    grid: eqx.Module | None = None
-
-    def __call__(self, t: float, state: PyTree, args: PyTree | None = None) -> PyTree:
-        field = self.forcing(t, self.grid)
-        zeros = jtu.tree_map(lambda leaf: leaf * 0.0, state)
-        return self.place(zeros, field)
-
-
 def control_filter(forcing: BasisForcing) -> BasisForcing:
     """Boolean filter selecting only ``coeffs`` for gradient updates.
 
@@ -430,36 +373,3 @@ class VectorBasisForcing(ForcingProtocol):
         """Prior penalty ``0.5 * sum (w / sigma)^2`` for the diagonal prior."""
         std = self.spatial.prior_std()
         return 0.5 * jnp.sum((self.coeffs / std) ** 2)
-
-
-def add_vector_to(
-    components: tuple[str, ...],
-    layer: int | None = None,
-) -> Callable[[PyTree, Array], PyTree]:
-    """Build a placement that adds a component-major field onto named components.
-
-    The vector counterpart of :func:`add_to`: ``field[i]`` is written onto
-    ``components[i]`` (e.g. the ``(u, v)`` velocity components), optionally at a
-    single layer. Used as the ``place`` of a :class:`ForcingTerm` wrapping a
-    :class:`VectorBasisForcing`.
-
-    Args:
-        components: State attribute names, one per field component, in order.
-        layer: Optional layer index for stacked components.
-
-    Returns:
-        A ``place(zeros, field) -> tendency`` callable, with ``field`` shaped
-        ``(len(components), *grid)``.
-    """
-
-    def _place(zeros: PyTree, field: Array) -> PyTree:
-        out = zeros
-        for i, comp in enumerate(components):
-            leaf = getattr(out, comp)
-            leaf = (
-                leaf.at[layer].add(field[i]) if layer is not None else leaf + field[i]
-            )
-            out = eqx.tree_at(lambda s, c=comp: getattr(s, c), out, leaf)
-        return out
-
-    return _place
