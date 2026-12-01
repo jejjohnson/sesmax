@@ -144,7 +144,13 @@ class BarotropicQG(Model):
     poisson_bc: str = eqx.field(static=True, default="dst")
     #: The discretisation of the advection J(psi, q), which a manifest records:
     #: Arakawa's (1966) average of three forms, which conserves energy and
-    #: enstrophy in the discrete sum (``gridax.arakawa_jacobian``).
+    #: enstrophy in the discrete sum (``gridax.arakawa_jacobian``). The energy
+    #: it conserves is -1/2 sum(psi q), not ``diagnose().kinetic_energy``,
+    #: which interpolates the velocities to T and so damps the grid-scale
+    #: energy. With beta and free-slip walls the enstrophy sum(q**2) of the
+    #: relative PV is not an invariant (beta exchanges it with the planetary
+    #: part), and the walls make the total PV's enstrophy non-conservative;
+    #: with beta = 0 both energy and enstrophy are conserved.
     jacobian: ClassVar[str] = "arakawa_three_term"
 
     @property
