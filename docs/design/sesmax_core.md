@@ -219,7 +219,7 @@ A blow-up inside a jitted solve is caught where it happens by `guard_finite`, `g
 Four places hold what another library has or will have.
 
 - **The bases** go through `geonnax.basis`; functax has them now, and sesmax#114 moves the core onto it.
-- **`SubsampleObs`** is an observation operator of our own, where vardax has `GridPointObs`, `InterpObs` and `MaskedIdentity` (sesmax#27).
+- **`SubsampleObs`** was an observation operator of our own, where vardax has `GridPointObs`, `InterpObs` and `MaskedIdentity`; it was retired for `vardax.LinearObs` over the observed rows of the identity (sesmax#27).
 - **The toys** move to `sesmax-testing`, with checks built on pipekit-array's `testing` module, which the core does not import today.
 - **Drag, wind stress and relaxation** are parameterizations and forcing terms, and move to `sesmax-param`.
 
@@ -409,7 +409,7 @@ class TransformedModel(Model):
 - **Observables.** A component names the fields its models show, and `sesmax-experiment` builds the reading from the grid and the mask of each. Recommended: a located field, so that the point comes with it. Alternative: a bare array and a point name, which is one more thing to get wrong.
 - **A model in other coordinates.** `ScaledModel` stays as the affine case, which is exact, needs no Jacobian product and also scales time. `TransformedModel` is the general case, for a basis or a learned pair. Its maps are any two callables, so the `.encode` and `.decode` of a filterax codec fit, and filterax's `EncodedDynamics` is the same idea for one step of a filter. Diagnostics are those of the inner model on the decoded state. A model learned in the latent space needs nothing new: it is a `Model`, and its decoder is its `Observable`.
 - **What stays out.** Fitting a basis is vardax's `eof_basis`, and training an encoder, a decoder or a latent model is pipekit-train's with the networks of geonnax. The core holds the slot they fill.
-- **What leaves.** The toys (75 names) to `sesmax-testing`; drag, wind, relaxation, the bases and `BasisForcing` (most of the 48 names of `forcing`) to `sesmax-param`; `SubsampleObs` to vardax's operators. Recommended: move with the spelling kept, so a caller changes one import.
+- **What leaves.** The toys (75 names) to `sesmax-testing`; drag, wind, relaxation, the bases and `BasisForcing` (most of the 48 names of `forcing`) to `sesmax-param`; `SubsampleObs` was retired for `vardax.LinearObs` (sesmax#27). Recommended: move with the spelling kept, so a caller changes one import.
 
 ## Examples
 
@@ -574,7 +574,7 @@ Counted at sesmax `a34e46c`: 15,612 lines of source, 1,026 test functions in 60 
 | `vertical` | `multilayer`, `build_coupling_matrix`, `decompose_vertical_modes`, `layer_to_mode`, `mode_to_layer`, `barotropic_filter` | released |
 | `operators` | `ModelOp`, `OperatorTerm` | released |
 | `component` | `Component`, `Builder`, `BuiltRun`, `Check` | merged, after 0.3.1 |
-| `da`, behind `[da]` | `FilteraxDynamics`, `VardaxForwardModel`, `WindowOperator`, `SubsampleObs`, `state_to_vector`, `make_ensemble` | released |
+| `da`, behind `[da]` | `FilteraxDynamics`, `VardaxForwardModel`, `WindowOperator`, `state_to_vector`, `make_ensemble` (`SubsampleObs` retired for `vardax.LinearObs`, sesmax#27) | released |
 | `io`, behind `[xarray]` | states to and from xarray and Zarr, with scale metadata | released |
 | `flows`, behind `[flows]` | `StateAffineBijection`, `to_flowjax`, `learned_prior` | released |
 | `forcing` | 48 names: fields in time, `BasisForcing`, `ForcingTerm`, eight spatial and four temporal bases, drag, wind stress, relaxation | released; most of it moves to `sesmax-param` |
@@ -616,7 +616,7 @@ Every module in `somax/_src/` at `9cb19b3` has one destination; the imports were
 | `monitor/` | `Monitor`, `BaseMonitor`, the six built-in monitors, `default_monitors` | `sesmax_core.monitor`, then `sesmax_experiment.monitor` | moved again in sesmax#197 |
 | `train/` | `rollout`, `rollout_loss`, `state_mse`, `ModelStep` | `sesmax_core.train` | none |
 | `operators.py` | `SomaxModelOp`; `Burgers2DOp` | `ModelOp` to `sesmax_core.operators`; `Burgers2DOp` to `sesmax_core.testing` | `SomaxModelOp` → `ModelOp` |
-| `da/` | `SomaxDynamics`, `SomaxForwardModel`, `SubsampleObs`, `state_to_vector`, `make_ensemble` | `sesmax_core.da`, behind `[da]` | `SomaxDynamics` → `FilteraxDynamics`, `SomaxForwardModel` → `VardaxForwardModel`; `SubsampleObs` stays until vardax#81 lands |
+| `da/` | `SomaxDynamics`, `SomaxForwardModel`, `SubsampleObs`, `state_to_vector`, `make_ensemble` | `sesmax_core.da`, behind `[da]` | `SomaxDynamics` → `FilteraxDynamics`, `SomaxForwardModel` → `VardaxForwardModel`; `SubsampleObs` retired for `vardax.LinearObs` (sesmax#27) |
 | `core/flows.py` | `StateAffineBijection`, `to_flowjax`, `learned_prior` | `sesmax_core.flows`, behind `[flows]` | none |
 | `io/` | `state_to_dataset`, `dataset_to_state`, Zarr save and load, scale metadata | `sesmax_core.io`, behind `[xarray]` | none |
 | `core/checkpoint.py` | `SimulationCheckpointer` (orbax) | `sesmax_experiment.checkpoint`, behind its `[checkpoint]` | moved in sesmax#197; versioned and resumable since sesmax#207 |
