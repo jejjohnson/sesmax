@@ -5,10 +5,13 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from sesmax_testing._src.checks.adjoint import adjoint
 from sesmax_testing._src.checks.boundary import boundary
 from sesmax_testing._src.checks.case import Case, Report
 from sesmax_testing._src.checks.conservation import conservation
 from sesmax_testing._src.checks.contract import contract
+from sesmax_testing._src.checks.convergence import convergence
+from sesmax_testing._src.checks.gradient import gradient
 from sesmax_testing._src.checks.translation import translation
 
 
@@ -22,8 +25,10 @@ def checks_for(case: Case) -> tuple[Check, ...]:
     """The checks that apply to a case, with their default tolerances.
 
     `conservation` when the case has invariants, `translation` when it has a
-    periodic axis and no mask, and `boundary` and `contract` always. `reference`
-    needs a stored run, so it is never among them.
+    periodic axis and no mask, `boundary`, `contract`, `adjoint` and
+    `gradient` always, and `convergence` when the case has an ``order``.
+    `reference` needs a stored run and `horizon` is a measurement, so neither
+    is among them.
 
     Args:
         case: The case.
@@ -36,7 +41,9 @@ def checks_for(case: Case) -> tuple[Check, ...]:
         checks.append(conservation)
     if case.periodic and case.mask is None:
         checks.append(translation)
-    checks.extend((boundary, contract))
+    checks.extend((boundary, contract, adjoint, gradient))
+    if case.order is not None:
+        checks.append(convergence)
     return tuple(checks)
 
 
