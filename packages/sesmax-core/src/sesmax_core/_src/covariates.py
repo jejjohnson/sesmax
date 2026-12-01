@@ -27,16 +27,21 @@ class Covariates(eqx.Module):
     ``jax.lax.stop_gradient``, so a gradient never reaches a covariate, and
     `trainable_mask` marks every leaf under a ``Covariates`` ``False``, so
     an optimiser leaves them alone. A covariate that is uncertain is not a
-    covariate: promote it to a parameter with a prior.
+    covariate: promote it to a parameter with a prior. `promote` names the
+    entries whose values a gradient reaches; an experiment's problem does
+    that for an entry that a path of its unknowns names.
 
     A term or an observation operator holds the covariates it reads as a
     field of its own, outside its trainable leaves.
 
     Args:
         fields: A mapping from a name to a `ForcingProtocol` or an array.
+        promoted: The names whose values are not cut from the backward pass,
+            because they are estimated; empty by default.
 
     Raises:
         TypeError: If a value is neither a `ForcingProtocol` nor an array.
+        KeyError: If a promoted name is not a covariate.
 
     Examples:
         A wind read between its samples, and a depth that does not change:
@@ -57,8 +62,13 @@ class Covariates(eqx.Module):
     """
 
     fields: dict[str, ForcingProtocol | Array]
+    promoted: tuple[str, ...] = eqx.field(static=True)
 
-    def __init__(self, fields: Mapping[str, ForcingProtocol | ArrayLike]) -> None:
+    def __init__(
+        self,
+        fields: Mapping[str, ForcingProtocol | ArrayLike],
+        promoted: tuple[str, ...] = (),
+    ) -> None:
         checked: dict[str, ForcingProtocol | Array] = {}
         for name, value in fields.items():
             if isinstance(value, ForcingProtocol):
@@ -71,17 +81,46 @@ class Covariates(eqx.Module):
                     "a ForcingProtocol (a record in time) or an array"
                 )
                 raise TypeError(msg)
+        unknown = sorted(set(promoted) - set(checked))
+        if unknown:
+            raise KeyError(f"no covariate {unknown}; there are {sorted(checked)}")
         self.fields = checked
+        self.promoted = tuple(promoted)
 
     @property
     def names(self) -> tuple[str, ...]:
         """The names of the covariates."""
         return tuple(self.fields)
 
+    def promote(self, *names: str) -> Covariates:
+        """The same covariates with ``names`` estimated: a gradient reaches them.
+
+        Args:
+            *names: The entries to promote.
+
+        Returns:
+            A copy whose ``promoted`` holds ``names`` as well.
+
+        Raises:
+            KeyError: If a name is not a covariate.
+
+        Examples:
+            >>> import jax, jax.numpy as jnp
+            >>> from sesmax_core import Covariates
+            >>> known = Covariates({"gain": jnp.array(2.0)})
+            >>> read = lambda c: c("gain", 0.0) ** 2
+            >>> float(jax.grad(read)(known).fields["gain"])
+            0.0
+            >>> float(jax.grad(read)(known.promote("gain")).fields["gain"])
+            4.0
+        """
+        merged = tuple(dict.fromkeys((*self.promoted, *names)))
+        return Covariates(self.fields, promoted=merged)
+
     def __call__(
         self, name: str, t: Float[ArrayLike, ""], grid: Any = None
     ) -> Float[Array, "*field"]:
-        """The covariate ``name`` at time ``t``, cut from the backward pass.
+        """The covariate ``name`` at ``t``, cut from the backward pass unless promoted.
 
         Args:
             name: Which covariate.
@@ -101,6 +140,8 @@ class Covariates(eqx.Module):
         value = self.fields[name]
         if isinstance(value, ForcingProtocol):
             value = value(t, grid)
+        if name in self.promoted:
+            return value
         return jax.lax.stop_gradient(value)
 
     @property
