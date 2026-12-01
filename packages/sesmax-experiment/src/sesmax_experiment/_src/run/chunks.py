@@ -6,7 +6,9 @@ import dataclasses
 from collections.abc import Callable, Sequence
 from typing import Any
 
+import equinox as eqx
 import jax
+from jax.sharding import AxisType, Mesh, NamedSharding, PartitionSpec
 from jaxtyping import PyTree
 from pipekit_cycle import Cycle
 from pipekit_ops import Branch, Operator, Sequential, Sink, Tap
@@ -48,6 +50,8 @@ def run_chunks(
     on_snapshot: Callable[[ChunkFrame], Any] | None = None,
     stages: Sequence[Operator] = (),
     spec: Any = None,
+    members: int | None = None,
+    mesh: Mesh | None = None,
     **integrate_kwargs: Any,
 ) -> ChunkedRun:
     """Run a model in chunks, looking at the state between them.
@@ -63,6 +67,21 @@ def run_chunks(
     :class:`ChunkFrame`, for example a ``Branch`` of a schedule on a ``Sink``, or a
     ``Retry`` around one.
 
+    With ``members`` the state is an ensemble: every field has a leading axis of
+    that many members, and each chunk is one compiled call mapped over it, so the
+    members take the same steps. A stack of states given without ``members`` is
+    taken for one state, and the model's stencils then run along the wrong axis, so
+    an ensemble must say how many members it has. Each member has its own copy of
+    the monitors; a member that fails is held at its last good state while the
+    others go on, and each frame records the share that survive as
+    ``members.survival`` (see :class:`RunMonitors`). With a ``mesh`` the members
+    are split over its devices. Build it with ``AxisType.Auto``, for example
+    ``jax.make_mesh((4,), ("d",), axis_types=(AxisType.Auto,))``: with an
+    ``Explicit`` axis, the default of jax 0.12, a periodic stencil along the split
+    axis, diffrax's buffer of stages and the mapped integration all raise, and with
+    an automatic one the compiler places the operations and the numbers are those
+    of one device.
+
     Args:
         model: The model.
         state0: Its initial state; the boundary conditions are applied to it.
@@ -74,6 +93,11 @@ def run_chunks(
             keeps them in memory and returns them.
         stages: More operators on each frame.
         spec: Handed to the monitors at the start.
+        members: The members on the leading axis of every field, or ``None`` for
+            one state.
+        mesh: A mesh of one automatic axis to split the members over, or
+            ``None`` for the default device. Needs ``members``, a multiple of its
+            devices.
         **integrate_kwargs: Passed to ``Model.integrate`` (``solver``,
             ``stepsize_controller``, …).
 
@@ -81,7 +105,9 @@ def run_chunks(
         The last frame, and the snapshots unless ``on_snapshot`` took them.
 
     Raises:
-        RunStopped: If a monitor stops the run.
+        RunStopped: If a monitor stops the run, or every member has failed.
+        ValueError: If a field has no leading axis of ``members``, or the mesh is
+            not one automatic axis whose devices divide the members.
 
     Examples:
         >>> import jax.numpy as jnp
@@ -103,7 +129,16 @@ def run_chunks(
         25
     """
     t0 = float(timeline.edges[0])
-    state0 = jax.block_until_ready(model.apply_boundary_conditions(state0))
+    if members is None:
+        if mesh is not None:
+            raise ValueError("a mesh splits the members of an ensemble; give members=")
+        state0 = model.apply_boundary_conditions(state0)
+    else:
+        _check_members(state0, members)
+        if mesh is not None:
+            state0 = jax.device_put(state0, _sharding(mesh, members))
+        state0 = eqx.filter_vmap(model.apply_boundary_conditions)(state0)
+    state0 = jax.block_until_ready(state0)
     first = ChunkFrame(
         state=state0,
         info=ChunkInfo(
@@ -118,21 +153,19 @@ def run_chunks(
     kept: list[ChunkFrame] = []
     take = kept.append if on_snapshot is None else on_snapshot
     last = [first]
+    watch = RunMonitors(model, monitors, members=members)
     chunk = Sequential(
         [
-            AdvanceChunk(model, timeline, dt, integrate_kwargs),
+            AdvanceChunk(model, timeline, dt, integrate_kwargs, members=members),
             Tap(lambda frame: last.__setitem__(0, frame), name="last"),
-            RunMonitors(model, monitors),
+            watch,
             Branch(at_snapshots(), Sink(take, name="on_snapshot")),
             *stages,
         ]
     )
-    started: list[Monitor] = []
     ok = False
     try:
-        for monitor in monitors:
-            monitor.on_run_start(model, state0, spec=spec)
-            started.append(monitor)
+        watch.start(state0, spec=spec)
         if first.info.is_snapshot:
             take(first)
         frame, _ = Cycle(step_op=chunk, n_steps=timeline.n_chunks)(first, 0)
@@ -140,6 +173,36 @@ def run_chunks(
     finally:
         # Only the monitors whose start returned are ended, so one whose start
         # raises does not leave an earlier one (a signal handler) installed.
-        for monitor in started:
-            monitor.on_run_end(model, last[0].state, ok=ok)
+        watch.end(last[0].state, ok=ok)
     return ChunkedRun(frame=frame, snapshots=tuple(kept))
+
+
+def _check_members(state: PyTree, members: int) -> None:
+    """Refuse an ensemble whose fields do not all hold ``members`` members."""
+    if members < 1:
+        raise ValueError(f"members must be positive, got {members}")
+    shapes = [x.shape for x in jax.tree.leaves(state)]
+    if not all(shape[:1] == (members,) for shape in shapes):
+        raise ValueError(
+            f"with members={members} every field of the state needs a leading axis "
+            f"of {members} members; the fields have shapes {shapes}"
+        )
+
+
+def _sharding(mesh: Mesh, members: int) -> NamedSharding:
+    """The members split over the one automatic axis of a mesh."""
+    if len(mesh.axis_names) != 1 or mesh.axis_types != (AxisType.Auto,):
+        raise ValueError(
+            f"the mesh must have one axis of type AxisType.Auto, got "
+            f"{dict(zip(mesh.axis_names, mesh.axis_types, strict=True))}: with an "
+            "Explicit axis a periodic stencil, diffrax's stages and the mapped "
+            "integration raise. Build it with jax.make_mesh((n,), ('d',), "
+            "axis_types=(AxisType.Auto,))"
+        )
+    devices = mesh.devices.size
+    if members % devices:
+        raise ValueError(
+            f"{members} members cannot be split evenly over the {devices} devices "
+            "of the mesh"
+        )
+    return NamedSharding(mesh, PartitionSpec(mesh.axis_names[0]))

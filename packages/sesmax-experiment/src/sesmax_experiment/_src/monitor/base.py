@@ -19,9 +19,14 @@ class BaseMonitor:
     :meth:`on_chunk_end`. The default hooks do nothing (and
     :meth:`on_chunk_end` returns an empty :class:`MonitorVerdict`), so a
     one-hook monitor stays minimal.
+
+    In an ensemble run each member gets its own copy of a monitor, asked about its
+    own state. A monitor that reads no state, as a clock does, sets ``per_member``
+    to ``False`` and is asked once per chunk about the whole ensemble.
     """
 
     name: str = "monitor"
+    per_member: bool = True
 
     def on_run_start(self, model: Any, state0: Any, *, spec: Any) -> None:
         """No-op by default."""

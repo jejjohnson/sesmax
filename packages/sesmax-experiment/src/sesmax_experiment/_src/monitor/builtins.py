@@ -296,6 +296,7 @@ class SolverHealthMonitor(BaseMonitor):
     """
 
     name = "solver_health"
+    per_member = False
 
     def on_chunk_end(self, model: Any, state: Any, info: ChunkInfo) -> MonitorVerdict:
         stats = info.stats
@@ -324,6 +325,7 @@ class ThroughputMonitor(BaseMonitor):
     """
 
     name = "throughput"
+    per_member = False
 
     def on_chunk_end(self, model: Any, state: Any, info: ChunkInfo) -> MonitorVerdict:
         if info.wall_seconds <= 0:
@@ -346,6 +348,7 @@ class WatchdogMonitor(BaseMonitor):
     """
 
     name = "watchdog"
+    per_member = False
 
     def __init__(self, max_wall_s: float):
         self.max_wall_s = max_wall_s
@@ -505,6 +508,7 @@ class SignalMonitor(BaseMonitor):
     """
 
     name = "signal"
+    per_member = False
 
     def __init__(
         self, signals: Sequence[signal.Signals] = (signal.SIGTERM, signal.SIGINT)
