@@ -33,6 +33,13 @@ class TestLinearDrag:
         np.testing.assert_allclose(du[0], -1.0, atol=1e-12)
         assert bool((du[1:] == 0).all())
 
+    def test_nan_in_an_undragged_layer_gives_an_exact_zero(self):
+        # The old linear_drag(..., layer=) left land (NaN) above the bottom out.
+        u = jnp.ones((3, 4, 4)).at[0, 1, 1].set(jnp.nan)
+        du, _ = layer_drag(u, u, coef=0.5)
+        np.testing.assert_array_equal(du[:-1], 0.0)
+        np.testing.assert_allclose(du[-1], -0.5, atol=1e-12)
+
     def test_opposes_velocity(self):
         u = jnp.array([[2.0, -3.0]])
         du, _ = layer_drag(u, u, coef=0.25)

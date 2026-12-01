@@ -66,7 +66,14 @@ def solver_stats(solution: dfx.Solution) -> dict[str, Any]:
 def _advance_members(
     model: Model, states: Any, t0: Any, t1: Any, settings: dict[str, Any]
 ) -> dfx.Solution:
-    """One chunk of every member, as one compiled call over the leading axis."""
+    """One chunk of every member, as one compiled call over the leading axis.
+
+    The members are solved with ``throw=False``: a member whose solve fails (an
+    adaptive controller that rejects steps until ``max_steps``) has an unsuccessful
+    ``result``, and the others are kept. A ``guard_*`` in a tendency raises an
+    error that cannot be masked under ``vmap``: it ends the whole ensemble.
+    """
+    settings = {**settings, "throw": False}
 
     def advance(state: Any) -> dfx.Solution:
         return model.integrate(state, t0, t1, saveat=dfx.SaveAt(t1=True), **settings)
@@ -141,6 +148,10 @@ class AdvanceChunk(StatefulOperator):
             )
             last = jtu.tree_map(lambda x: x[:, -1], solution.ys)
         state = jax.block_until_ready(last)
+        stats = solver_stats(solution)
+        if self.members is not None:
+            ok = np.asarray(solution.result == dfx.RESULTS.successful)
+            stats["members_successful"] = tuple(bool(b) for b in ok.reshape(-1))
         info = ChunkInfo(
             index=index,
             n_chunks=self.timeline.n_chunks,
@@ -148,7 +159,7 @@ class AdvanceChunk(StatefulOperator):
             t1=t1,
             wall_seconds=time.perf_counter() - start,
             is_snapshot=index + 1 in self.timeline.snapshots,
-            stats=solver_stats(solution),
+            stats=stats,
         )
         return ChunkFrame(state=state, info=info), index + 1
 
@@ -196,9 +207,12 @@ class RunMonitors(Operator):
 
     With ``members`` each member has its own copy of every monitor whose
     ``per_member`` is true (the default), asked about its own state. A member that
-    fails is masked: its state is held at its last good value and the others go
-    on. The run stops when every member has failed, or when every member left asks
-    for a resumable or complete stop. A monitor with ``per_member = False``, one
+    fails, by a monitor or by a solve whose result is not successful (in
+    ``info.stats["members_successful"]``), is masked: its state is held at its last
+    good value and the others go on. A member's request for a resumable or
+    complete stop is remembered, and the run stops when every member has failed,
+    or when every member left has asked at some chunk; the stop is complete if
+    each one's last request was. A monitor with ``per_member = False``, one
     that reads no state such as ``WatchdogMonitor``, is asked once per chunk about
     the whole ensemble. The frame records the survival fraction, the share of
     members that have not failed, as ``members.survival``; the numbers of the
@@ -230,33 +244,42 @@ class RunMonitors(Operator):
         )
         self._alive = np.ones(members or 0, dtype=bool)
         self._good: Any = None
+        self._started: list[tuple[Monitor, int | None]] = []
+        self._asked: dict[int, _Asked] = {}
 
     def start(self, state0: Any, *, spec: Any = None) -> None:
-        """Start the monitors, each member's with its own state."""
+        """Start the monitors, each member's with its own state.
+
+        Each monitor whose start returns is recorded, so that :meth:`end` ends
+        those alone if a later one raises.
+        """
+        self._started = []
         if self.members is None:
             for monitor in self.monitors:
                 monitor.on_run_start(self.model, state0, spec=spec)
+                self._started.append((monitor, None))
             return
         self._good = state0
         for monitor in self._whole:
             monitor.on_run_start(self.model, state0, spec=spec)
+            self._started.append((monitor, None))
         host = jtu.tree_map(np.asarray, state0)
         for index, monitors in enumerate(self._each):
             for monitor in monitors:
                 monitor.on_run_start(self.model, member(host, index), spec=spec)
+                self._started.append((monitor, index))
 
     def end(self, state: Any, *, ok: bool) -> None:
-        """End the monitors, each member's with its own state."""
-        if self.members is None:
-            for monitor in self.monitors:
-                monitor.on_run_end(self.model, state, ok=ok)
-            return
-        host = jtu.tree_map(np.asarray, state)
-        for index, monitors in enumerate(self._each):
-            for monitor in monitors:
-                monitor.on_run_end(self.model, member(host, index), ok=ok)
-        for monitor in self._whole:
-            monitor.on_run_end(self.model, state, ok=ok)
+        """End the monitors that started, each member's with its own state."""
+        started, self._started = self._started, []
+        host = None if self.members is None else jtu.tree_map(np.asarray, state)
+        # The members' monitors end before the whole run's, as they started after.
+        ordered = [e for e in started if e[1] is not None] + [
+            e for e in started if e[1] is None
+        ]
+        for monitor, index in ordered:
+            seen = state if index is None else member(host, index)
+            monitor.on_run_end(self.model, seen, ok=ok)
 
     def _apply(self, frame: ChunkFrame) -> ChunkFrame:
         if self.members is not None:
@@ -280,16 +303,24 @@ class RunMonitors(Operator):
         whole = _ask(self._whole, self.model, frame.state, frame.info)
         messages = [*frame.messages, *whole.messages]
         host = jtu.tree_map(np.asarray, frame.state)
-        stops: list[_Asked] = []
         failure: str | None = None
+        solved = frame.info.stats.get("members_successful")
         for index in np.flatnonzero(self._alive):
+            if solved is not None and not solved[index]:
+                self._alive[index] = False
+                self._asked.pop(int(index), None)
+                failure = f"member {index} failed: the solver did not succeed"
+                messages.append(f"[members] {failure}")
+                continue
             asked = _ask(self._each[index], self.model, member(host, index), frame.info)
             messages += [f"[member {index}] {text}" for text in asked.messages]
             if asked.reason is None:
                 continue
             if asked.resumable:
-                stops.append(asked)
+                # Remembered: a member that settled stays settled.
+                self._asked[int(index)] = asked
                 continue
+            self._asked.pop(int(index), None)
             self._alive[index] = False
             failure = f"member {index} failed: {asked.reason}"
             messages.append(f"[members] {failure}")
@@ -323,7 +354,9 @@ class RunMonitors(Operator):
                 resumable=whole.resumable,
                 complete=whole.complete,
             )
-        if len(stops) == int(self._alive.sum()):
+        live = [int(i) for i in np.flatnonzero(self._alive)]
+        if all(i in self._asked for i in live):
+            stops = [self._asked[i] for i in live]
             raise RunStopped(
                 f"every member asks to stop; the first: {stops[0].reason}",
                 frame,
