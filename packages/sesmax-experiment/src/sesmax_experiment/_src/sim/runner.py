@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 import shutil
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -52,7 +53,7 @@ from sesmax_experiment._src.sim.progress import (
 )
 from sesmax_experiment._src.sim.record import HealthRecord, JsonLinesWriter
 from sesmax_experiment._src.sim.report import chunk_line
-from sesmax_experiment._src.sim.spec import RunSpec, dump_yaml
+from sesmax_experiment._src.sim.spec import RunSpec, dump_yaml, stepper_kwargs
 from sesmax_experiment._src.sim.units import (
     field_units,
     format_time_seconds,
@@ -248,6 +249,7 @@ def _integrate(
             on_snapshot=seen.snapshot,
             stages=stages,
             spec=spec,
+            **stepper_kwargs(spec.timestepping),
         )
     except RunStopped as stop:
         seen.chunk(stop.frame)
@@ -406,7 +408,11 @@ def _run(
                 t0=t0,
                 t1=t1 if stop is None else stop.frame.info.t1,
                 wall_seconds=wall_seconds,
-                numerics={} if describe is None else describe(model),
+                numerics={
+                    **({} if describe is None else describe(model)),
+                    # What ran, so the spec's block wins over the component's.
+                    **spec.timestepping.stepper(),
+                },
             ),
         )
         logger.info("wrote {}", output_dir)
@@ -576,6 +582,39 @@ def _rest(timeline: Timeline, attrs: Mapping[str, Any]) -> Timeline:
     return rest
 
 
+def _manifest_of(restart_from: Path, store: Path) -> dict[str, Any] | None:
+    """The manifest of the run a store belongs to, or ``None`` if there is none.
+
+    ``restart_from`` may be the run's directory, its directory of checkpoints, a
+    checkpoint or its final state.
+    """
+    for directory in (restart_from, store.parent, store.parent.parent):
+        path = directory / "manifest.json"
+        if path.is_file():
+            return json.loads(path.read_text())
+    return None
+
+
+def _require_stepper(spec: RunSpec, parent: dict[str, Any] | None) -> None:
+    """Refuse to continue a run with another solver or controller.
+
+    A chunk of an adaptive stepper depends on them, so the continued run would not
+    be the run it continues.
+    """
+    if parent is None:
+        return
+    numerics = parent.get("numerics") or {}
+    recorded = {k: numerics[k] for k in ("solver", "controller") if k in numerics}
+    wanted = spec.timestepping.stepper()
+    if recorded != wanted:
+        raise ValueError(
+            f"the run to continue was stepped with {recorded or 'the defaults'} and "
+            f"this spec asks for {wanted or 'the defaults'}; a restart continues a "
+            "run with its own stepper. Change the spec's timestepping block back, "
+            "or start a new run."
+        )
+
+
 def restart(
     spec: RunSpec,
     output_dir: str | Path,
@@ -614,7 +653,8 @@ def restart(
         FileNotFoundError: If there is no store or no complete checkpoint.
         TypeError: If the store holds another kind of state than the model's.
         ValueError: If its units or its grid are not the run's, there is nothing
-            left to run, or the store is inside ``output_dir``.
+            left to run, the store is inside ``output_dir``, or the run it
+            continues was stepped with another solver or controller.
         AssertionFailedError: If the run fails a check of ``spec.assertions``.
         IntegrationDivergedError: If a monitor or a guard halted the run.
     """
@@ -639,6 +679,9 @@ def restart(
     if shapes != wanted:
         raise ValueError(f"{path} has fields of shape {shapes}, the run {wanted}")
     _require_coordinates(built.coordinates, ds.attrs, path)
+    if _attr(ds.attrs, "sim_t") is not None:
+        # The store has a time, so this continues its run.
+        _require_stepper(spec, _manifest_of(Path(restart_from), path))
     whole = timeline_of(spec, diagnostics_per_save=diagnostics_per_save)
     return _run(
         spec,
