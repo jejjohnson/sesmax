@@ -532,6 +532,19 @@ wheels = [
 ]
 
 [[package]]
+name = "diagnostix"
+version = "0.0.9"
+source = { git = "https://github.com/jejjohnson/diagnostix?rev=v0.0.9#138073a1f1e5954c59042759493ee904e0d43554" }
+dependencies = [
+    { name = "geophysix" },
+    { name = "gridax" },
+    { name = "jaxtyping" },
+    { name = "numpy" },
+    { name = "pipekit-array", extra = ["compat", "numpy"] },
+    { name = "pipekit-ops" },
+]
+
+[[package]]
 name = "diffrax"
 version = "0.7.2"
 source = { registry = "https://pypi.org/simple" }
@@ -2956,6 +2969,7 @@ version = "0.0.0"
 source = { editable = "packages/sesmax-experiment" }
 dependencies = [
     { name = "argminax" },
+    { name = "diagnostix" },
     { name = "diffrax" },
     { name = "equinox" },
     { name = "jax" },
@@ -2988,6 +3002,7 @@ sim = [
 requires-dist = [
     { name = "argminax", git = "https://github.com/jejjohnson/argminax?tag=v0.0.4" },
     { name = "cyclopts", marker = "extra == 'sim'", specifier = ">=4.0" },
+    { name = "diagnostix", git = "https://github.com/jejjohnson/diagnostix?rev=v0.0.9" },
     { name = "diffrax", specifier = ">=0.7.2" },
     { name = "equinox", specifier = ">=0.13.8" },
     { name = "jax", specifier = ">=0.10.2" },

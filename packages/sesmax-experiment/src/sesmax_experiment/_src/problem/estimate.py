@@ -33,6 +33,9 @@ class Result(eqx.Module):
         n_evaluations: The number of steps the method took.
         members: The whitened ensemble ``(N_E, D_z)`` of an ensemble method,
             or ``None``; its spread stands in for ``covariance``.
+        innovation: ``d = r(0)``, the stacked misfit at the prior mean, in
+            units of ``sigma_eps`` (zero where masked), or ``None``.
+        analysis_residual: ``r(w_hat)``, the same at the estimate, or ``None``.
     """
 
     estimate: dict[str, PyTree]
@@ -45,20 +48,49 @@ class Result(eqx.Module):
     converged: Bool[Array, ""]
     n_evaluations: int = eqx.field(static=True)
     members: Float[Array, "member control"] | None = None
+    innovation: Float[Array, " stacked"] | None = None
+    analysis_residual: Float[Array, " stacked"] | None = None
 
     def diagnose(self) -> Mapping[str, Float[Array, ""]]:
-        """The cost summaries: start, end, the expected end and their ratio.
+        """The cost summaries, and the consistency of the innovations and spread.
 
-        A ratio near 1 says the priors and the observation error agree with
-        the data. Innovations, chi-squared by observation and spread come with
-        sesmax#274.
+        ``cost_ratio`` near 1 says the priors and the observation error agree
+        with the data. With the innovation ``d`` of the prior mean and the
+        residual ``r_a`` at the estimate, both in units of ``sigma_eps``, the
+        whitened innovation covariance is ``S = I + J_r J_r^T``, and for a
+        linear operator ``S^-1 d = r_a``, so ``chi2 = d^T r_a / N_y`` (the
+        statistic of filterax's ``chi2_normalized``) averages to 1 when the
+        priors and the error are right. It is also Desroziers et al.'s (2005)
+        diagnosis of the observation error in these units, ``E[r_a d^T] = I``.
+        filterax is an optional extra of the package, so the two sums are
+        written here.
+        ``innovation_mean`` and ``innovation_rms`` are over the ``N_y``
+        values that carry weight. ``spread`` is the RMS whitened spread of the
+        estimate, from ``covariance`` or ``members`` (1 is the prior's).
+
+        Returns:
+            ``cost_start``, ``cost_end``, ``expected_cost`` and
+            ``cost_ratio``; ``innovation_mean``, ``innovation_rms`` and
+            ``chi2`` where the result has its residuals; ``spread`` where it
+            has a covariance or members.
         """
-        return {
+        out = {
             "cost_start": self.cost_start,
             "cost_end": self.cost_end,
             "expected_cost": self.expected_cost,
             "cost_ratio": self.cost_end / self.expected_cost,
         }
+        if self.innovation is not None and self.analysis_residual is not None:
+            n_obs = 2.0 * self.expected_cost
+            d = self.innovation
+            out["innovation_mean"] = jnp.sum(d) / n_obs
+            out["innovation_rms"] = jnp.sqrt(jnp.sum(d**2) / n_obs)
+            out["chi2"] = jnp.dot(d, self.analysis_residual) / n_obs
+        if self.covariance is not None:
+            out["spread"] = jnp.sqrt(jnp.mean(jnp.diag(self.covariance)))
+        elif self.members is not None:
+            out["spread"] = jnp.sqrt(jnp.mean(jnp.var(self.members, axis=0, ddof=1)))
+        return out
 
 
 class Method(Protocol):
@@ -145,6 +177,8 @@ def gauss_newton_result(
         expected_cost=jnp.asarray(0.5 * problem.count),
         converged=converged,
         n_evaluations=n_evaluations,
+        innovation=problem.misfit(jnp.zeros(problem.size)),
+        analysis_residual=problem.misfit(white),
     )
 
 

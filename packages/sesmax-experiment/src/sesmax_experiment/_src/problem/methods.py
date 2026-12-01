@@ -124,6 +124,8 @@ class Ensemble(eqx.Module):
             converged=jnp.asarray(out.converged),
             n_evaluations=out.n_iterations,
             members=out.particles,
+            innovation=problem.misfit(start),
+            analysis_residual=problem.misfit(out.mean),
         )
 
 
@@ -222,4 +224,6 @@ class Variational(eqx.Module):
             expected_cost=jnp.asarray(0.5 * problem.count),
             converged=jnp.all(jnp.isfinite(x0)),
             n_evaluations=0,
+            innovation=problem.misfit(jnp.zeros(problem.size)),
+            analysis_residual=problem.misfit(white),
         )

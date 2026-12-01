@@ -76,6 +76,18 @@ On the Lorenz-96 twin of the tests (40 variables, 20 steps of 0.05, 400 observat
 
 The three gradient methods find the same minimum of $\mathcal{J}$, the Gauss–Newton ones in a sixteenth of the steps of BFGS, because they see the least-squares structure of the cost. The ensemble inversion uses no gradient: its estimate stays in the span of its 50 members, and with filterax's default `DataMisfitController` it had not reached a pseudo-time of 1 after its default 50 iterations, so it ends an order of magnitude above the minimum, with a state barely closer to the truth than the background (0.93); its F is within its spread of the truth. For the state alone with F = 8, `Variational(StrongFourDVar)` finds the minimum of `Minimise(BFGS)` (cost 204.65, whitened controls equal to $2 \times 10^{-8}$), and `Variational(WeakFourDVar)` with $\sigma_\eta = 10^{-3}$ is $1.4 \times 10^{-3}$ RMS away from it in the initial state, the part the model error absorbs.
 
+## A twin
+
+A twin is the only place where an estimate can be wrong in a way we can see: the truth is a model of our own, the observations are drawn from it, and the estimate is scored against it. `twin` spins the truth up (`spinup` steps, so that it lies on its attractor), runs it over the window, replaces the values of each set of observations by a draw $y = h(x_\text{truth}) + \varepsilon$ from its own operator, error and mask, estimates, and returns a `TwinResult` with the RMS error of the estimate and of the prior mean by path (`diagnostix.skill.rmse`). The model that makes the truth must not be the one that assimilates it, or the twin shows the method in its best case, so `twin` refuses a truth equal to the problem's model.
+
+```python
+report = sxe.twin(Lorenz96.create(F=8.0), joint, method=method, key=jax.random.key(0), start=truth_state)
+print(report.rmse, report.prior_rmse)
+print(report.result.diagnose())
+```
+
+`Result.diagnose` adds, to the cost summaries, the mean and RMS of the innovation $d = r(0)$, the spread of the estimate, and $\chi^2 = d^\top S^{-1} d / N_y$ with $S = I + J_r J_r^\top$ in whitened units, which averages to 1 when the priors and the observation error are right. For a linear operator $S^{-1} d$ is the residual at the estimate, so $\chi^2 = d^\top r(\hat w) / N_y$ (filterax's `chi2_normalized`); it is also the diagnosis of the observation error by [Desroziers et al. (2005)](https://doi.org/10.1256/qj.05.108) in these units.
+
 ## Read a field along a track
 
 An observation scattered in space and time, such as the sea-surface height an altimeter saw, is a row of `PointObservations`. Its operator is $h = m \circ L \circ o$: the observable $o$ is a field the model can show, which its component names (`Component.observables`, each an `Observable` of `sesmax_core.component`); the reading $L$ is a functax plan from the coordinates of the field's own point and the window's step times to the places and times of the rows, which drops land and renormalises its row; and the instrument $m$ maps the values read to what is measured. A row with `valid` False, outside the window or with no wet tap carries no weight, so a set is padded to a fixed count and a new pass does not compile again. A problem takes one set or several, and their misfits stack.

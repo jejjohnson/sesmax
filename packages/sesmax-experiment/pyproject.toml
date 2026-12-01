@@ -37,6 +37,8 @@ dependencies = [
     # The Gauss-Newton posterior and the degrees of freedom of a Result; the
     # tag vardax (sesmax-core[da]) resolves, so the graph holds one.
     "argminax @ git+https://github.com/jejjohnson/argminax@v0.0.4",
+    # The scores of a twin (diagnostix.skill); the last tag on gridax 0.3.
+    "diagnostix @ git+https://github.com/jejjohnson/diagnostix@v0.0.9",
 ]
 
 [project.optional-dependencies]
