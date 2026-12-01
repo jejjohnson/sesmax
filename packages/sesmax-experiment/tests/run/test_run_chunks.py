@@ -17,11 +17,14 @@ from sesmax_core import Model
 from sesmax_core.solvers import imex_solver, imex_stepsize_controller
 from sesmax_experiment.monitor import (
     BaseMonitor,
+    ChunkInfo,
     MonitorVerdict,
     NonFiniteMonitor,
     default_monitors,
 )
 from sesmax_experiment.run import (
+    ChunkFrame,
+    RunMonitors,
     RunStopped,
     Timeline,
     every_chunks,
@@ -347,3 +350,38 @@ def test_a_stop_is_resumable_if_every_monitor_says_so(flags: tuple[bool, ...]) -
         pickle.dumps(RunStopped("r", caught.value.frame, resumable=True))
     )
     assert copy.resumable and copy.reason == "r"
+
+
+_KINDS = {
+    "complete": {"complete": True},
+    "resumable": {"resumable": True},
+    "failure": {},
+}
+
+
+@pytest.mark.parametrize(
+    ("kinds", "complete", "resumable"),
+    [
+        (("complete",), True, True),
+        (("complete", "complete"), True, True),
+        (("complete", "resumable"), False, True),
+        (("complete", "failure"), False, False),
+    ],
+)
+def test_a_stop_is_complete_if_every_monitor_says_so(
+    kinds: tuple[str, ...], complete: bool, resumable: bool
+) -> None:
+    class Stop(BaseMonitor):
+        def __init__(self, name: str, kind: str) -> None:
+            self.name, self.kind = name, kind
+
+        def on_chunk_end(self, model: Any, state: Any, info: Any) -> MonitorVerdict:
+            return MonitorVerdict(terminate=True, reason=self.name, **_KINDS[self.kind])
+
+    info = ChunkInfo(0, 2, 0.0, 0.1, 0.0, False)
+    stage = RunMonitors(None, [Stop(f"m{i}", kind) for i, kind in enumerate(kinds)])
+    with pytest.raises(RunStopped, match="m0") as caught:
+        stage(ChunkFrame(state=None, info=info))
+    assert (caught.value.complete, caught.value.resumable) == (complete, resumable)
+    copy = pickle.loads(pickle.dumps(caught.value))
+    assert (copy.complete, copy.resumable) == (complete, resumable)

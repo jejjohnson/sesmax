@@ -79,9 +79,10 @@ class SimulationResult:
 
     Args:
         output_dir: The directory.
-        status: ``"finished"``, or ``"stopped"`` if a monitor stopped it resumably.
+        status: ``"finished"``, also when a monitor ended it early as complete, or
+            ``"stopped"`` if a monitor stopped it resumably.
         snapshots_path: The snapshots, or ``None`` if there are none.
-        final_state_path: The final state, or ``None`` if it stopped before the end.
+        final_state_path: The final state, or ``None`` if it stopped resumably.
         metrics_path: The metrics, or ``None`` if there are none.
         checkpoint_path: The newest checkpoint, which a restart reads, or ``None``.
         wallclock_seconds: How long the integration took.
@@ -232,7 +233,10 @@ def _integrate(
     due: Due | None,
     checkpoint: Callable[[ChunkFrame], Any],
 ) -> tuple[Any, RunStopped | None]:
-    """The chunks of a run: its last state, and the stop if it was resumable."""
+    """The chunks of a run: its last state, and the stop if it was resumable.
+
+    A complete stop is returned too: the run ended early, and is finished.
+    """
     stages: list[Operator] = [Tap(seen.chunk)]
     if due is not None:
         stages.append(checkpoint_stage(checkpoint, due, seen.log.warning))
@@ -256,10 +260,11 @@ def _integrate(
         bad = _not_finite(stop.frame.state)
         if bad or not stop.resumable:
             raise _diverged(mode, stop) from stop
-        if stop.frame.info.index + 1 == timeline.n_chunks:
-            # Its time was up as it ended: there is nothing to resume.
+        if stop.complete or stop.frame.info.index + 1 == timeline.n_chunks:
+            # It has reached what it was for, or its time was up as it ended:
+            # there is nothing to resume, and its last state is a snapshot.
             seen.snapshot(stop.frame)
-            return stop.frame.state, None
+            return stop.frame.state, stop if stop.complete else None
         checkpoint(stop.frame)
         return stop.frame.state, stop
     except eqx.EquinoxRuntimeError as exc:
@@ -366,21 +371,26 @@ def _run(
             checkpoint=checkpoint,
         )
         wall_seconds = time.perf_counter() - start
-        status: Status = "finished" if stop is None else "stopped"
+        stopped = stop is not None and not stop.complete
+        end = t1 if stop is None else stop.frame.info.t1
+        status: Status = "stopped" if stopped else "finished"
         if stop is None:
             logger.info("integration finished in {}", format_wallclock(wall_seconds))
+        elif stop.complete:
+            message = f"finished early: {stop.reason}"
+            logger.info(message)
         else:
             message = f"stopped, and can be resumed: {stop}"
             logger.warning(message)
 
         metrics_path = final_state_path = None
         wants_metrics = writes_metrics or (asks_for_metrics(spec) and not only_final)
-        if wants_metrics and stop is None:
+        if wants_metrics and not stopped:
             run = {
                 "wallclock_seconds": wall_seconds,
                 "n_steps": seen.steps,
                 "t0": t0,
-                "t1": t1,
+                "t1": end,
                 "save_interval": spec.timestepping.save_interval,
                 "mode": mode,
             }
@@ -389,10 +399,10 @@ def _run(
             if writes_metrics:
                 metrics_path = write_json(output_dir / "metrics.json", metrics)
         snapshots_path = snapshots.finish() if writes_snapshots else None
-        if stop is None:
+        if not stopped:
             final_state_path = output_dir / "final_state.zarr"
             io.save_dataset(
-                io.state_to_dataset(state, time=t1, attrs=attrs),
+                io.state_to_dataset(state, time=end, attrs=attrs),
                 final_state_path,
                 mode="w",
             )
@@ -406,7 +416,7 @@ def _run(
                 status=status,
                 reason=None if stop is None else stop.reason,
                 t0=t0,
-                t1=t1 if stop is None else stop.frame.info.t1,
+                t1=end,
                 wall_seconds=wall_seconds,
                 numerics={
                     **({} if describe is None else describe(model)),
@@ -451,7 +461,10 @@ def simulate(
     that succeeds leaves ``snapshots.zarr``, ``final_state.zarr``, ``metrics.json``,
     ``resolved.yaml`` and ``manifest.json``; one that fails leaves none of these. One
     that a monitor stops resumably, as ``WatchdogMonitor`` does, leaves a checkpoint
-    in place of ``final_state.zarr`` and ``metrics.json``.
+    in place of ``final_state.zarr`` and ``metrics.json``. One that a monitor ends
+    early as complete, as ``SteadyStateMonitor`` does, is finished: it writes all of
+    them, with its last state as the last snapshot and the reason in
+    ``manifest.json``.
 
     Args:
         spec: The spec, with its debug block merged.

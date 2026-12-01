@@ -20,7 +20,12 @@ from run_specs import lorenz96, shallow_water
 
 from sesmax_core import Model, io
 from sesmax_core.component import AssertionFailedError, BuiltRun, Component
-from sesmax_experiment.monitor import BaseMonitor, MonitorVerdict
+from sesmax_experiment.monitor import (
+    BaseMonitor,
+    MonitorVerdict,
+    NonFiniteMonitor,
+    SteadyStateMonitor,
+)
 from sesmax_experiment.sim import (
     IntegrationDivergedError,
     ModelSpec,
@@ -460,3 +465,47 @@ class TestStepper:
             _adaptive(), tmp_path / "rest", restart_from=tmp_path / "first", monitors=[]
         )
         assert rest.status == "finished"
+
+
+class _Complete(BaseMonitor):
+    """Says the run is complete after every chunk."""
+
+    name = "complete"
+
+    def on_chunk_end(self, model, state, info) -> MonitorVerdict:
+        return MonitorVerdict(terminate=True, reason="done", complete=True)
+
+
+class TestEndEarly:
+    @pytest.mark.slow
+    def test_a_settled_run_ends_early_and_is_finished(self, tmp_path: Path) -> None:
+        """Lorenz-96 with F = 0.5 decays to its fixed point x = F."""
+        spec = lorenz96()
+        spec.model.params["F"] = 0.5
+        spec.timestepping = TimesteppingSpec(
+            t0=0.0, t1=100.0, dt=0.01, save_interval=1.0
+        )
+        monitor = SteadyStateMonitor(rtol=1e-8, patience=3)
+        result = simulate(spec, tmp_path, monitors=[NonFiniteMonitor(), monitor])
+        assert result.status == "finished"
+        manifest = _json(tmp_path / "manifest.json")
+        assert manifest["status"] == "finished"
+        assert "steady_state" in manifest["reason"]
+        assert manifest["t1"] < 100.0
+        assert result.final_state_path is not None and result.metrics_path is not None
+        assert _json(result.metrics_path)["t1"] == manifest["t1"]
+        final = io.load_dataset(result.final_state_path)
+        np.testing.assert_allclose(final["x"][0], 0.5, atol=1e-3)
+        # The last state is the last snapshot, at the time the run ended.
+        ds = io.load_dataset(tmp_path / "snapshots.zarr")
+        assert float(ds["time"][-1]) == manifest["t1"]
+        np.testing.assert_array_equal(ds["x"][-1], final["x"][0])
+
+    @pytest.mark.slow
+    def test_a_state_that_is_not_finite_is_still_a_failure(
+        self, tmp_path: Path
+    ) -> None:
+        among = _component(_NaNAfter(t=0.0))
+        with pytest.raises(IntegrationDivergedError, match="non-finite"):
+            simulate(_toy_spec(), tmp_path, among=among, monitors=[_Complete()])
+        assert not (tmp_path / "final_state.zarr").exists()

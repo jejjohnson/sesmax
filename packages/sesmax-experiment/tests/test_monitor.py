@@ -20,6 +20,7 @@ from sesmax_experiment.monitor import (
     MonitorVerdict,
     NonFiniteMonitor,
     SolverHealthMonitor,
+    SteadyStateMonitor,
     ThroughputMonitor,
     WatchdogMonitor,
     default_monitors,
@@ -247,6 +248,53 @@ class TestWatchdogMonitor:
 def test_default_monitors_membership() -> None:
     names = {m.name for m in default_monitors()}
     assert {"non_finite", "energy_growth", "conservation"} <= names
+    assert "steady_state" not in names
+
+
+class _Energy:
+    """A model whose energy is its state, a number."""
+
+    def diagnose(self, state):
+        return _FakeDiagnostics(invs={"energy": state})
+
+
+class TestSteadyStateMonitor:
+    def _verdicts(self, energies, **kwargs) -> list[MonitorVerdict]:
+        mon = SteadyStateMonitor(**kwargs)
+        mon.on_run_start(_Energy(), energies[0], spec=None)
+        return [mon.on_chunk_end(_Energy(), e, _info()) for e in energies[1:]]
+
+    def test_it_ends_after_exactly_patience_steady_chunks(self) -> None:
+        verdicts = self._verdicts([1.0, 2.0, 2.0, 2.0, 2.0], rtol=1e-3, patience=3)
+        assert [v.terminate for v in verdicts] == [False, False, False, True]
+        last = verdicts[-1]
+        assert last.complete and last.reason is not None
+        assert "3 chunks in a row" in last.reason
+
+    def test_one_chunk_above_rtol_starts_the_count_again(self) -> None:
+        energies = [1.0, 1.0, 1.0, 1.5, 1.5, 1.5]
+        verdicts = self._verdicts(energies, rtol=1e-3, patience=2)
+        assert [v.terminate for v in verdicts] == [False, True, False, False, True]
+
+    def test_it_records_the_relative_change(self) -> None:
+        (verdict,) = self._verdicts([1.0, 2.0])
+        assert verdict.metrics == {"relative_change": 0.5}
+
+    @pytest.mark.parametrize(("prev", "steady"), [(0.0, True), (1.0, False)])
+    def test_a_zero_energy(self, prev: float, steady: bool) -> None:
+        (verdict,) = self._verdicts([prev, 0.0], patience=1)
+        assert verdict.terminate == steady
+
+    def test_a_model_without_the_metric_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="no finite 'enstrophy'"):
+            SteadyStateMonitor(metric="enstrophy").on_run_start(
+                _Energy(), 1.0, spec=None
+            )
+
+    @pytest.mark.parametrize("bad", [{"rtol": 0.0}, {"patience": 0}])
+    def test_its_numbers_are_positive(self, bad: dict) -> None:
+        with pytest.raises(ValueError, match="must be positive"):
+            SteadyStateMonitor(**bad)
 
 
 class _EnergyModel(eqx.Module):
@@ -290,6 +338,17 @@ class TestTracedInputs:
             return jnp.sum(u)
 
         with pytest.raises(TypeError, match=r"monitor 'conservation'"):
+            jax.jit(f)(jnp.ones(3))
+
+    def test_steady_state_raises_on_a_traced_state(self) -> None:
+        mon = SteadyStateMonitor()
+        mon.on_run_start(_EnergyModel(), _FakeState(u=jnp.ones(3)), spec=None)
+
+        def f(u):
+            mon.on_chunk_end(_EnergyModel(), _FakeState(u=u), _info())
+            return jnp.sum(u)
+
+        with pytest.raises(TypeError, match=r"monitor 'steady_state'"):
             jax.jit(f)(jnp.ones(3))
 
     def test_concrete_states_give_the_verdicts_of_before(self) -> None:
