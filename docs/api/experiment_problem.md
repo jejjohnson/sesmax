@@ -88,6 +88,31 @@ print(report.result.diagnose())
 
 `Result.diagnose` adds, to the cost summaries, the mean and RMS of the innovation $d = r(0)$, the spread of the estimate, and $\chi^2 = d^\top S^{-1} d / N_y$ with $S = I + J_r J_r^\top$ in whitened units, which averages to 1 when the priors and the observation error are right. For a linear operator $S^{-1} d$ is the residual at the estimate, so $\chi^2 = d^\top r(\hat w) / N_y$ (filterax's `chi2_normalized`); it is also the diagnosis of the observation error by [Desroziers et al. (2005)](https://doi.org/10.1256/qj.05.108) in these units.
 
+## A fit, an iteration at a time
+
+A minimiser of $\mathcal{J}(w)$ is a loop with a state, $(w_i, s_i) \mapsto (w_{i+1}, s_{i+1})$, where $s_i$ is its memory (a quasi-Newton approximation of the Hessian, a trust-region radius). Given monitors, a record or checkpoints, `Minimise` steps the optimistix solver from the host, so an iteration plays the part of a chunk of a run: the fit monitors of `sesmax_experiment.monitor` are asked with the problem as the model and an `Iterate` as the state, the record gets the line a run writes (through the run's `HealthRecord`, with the cost, the gradient norm and $\mathcal{J} / (N_y / 2)$ beside it), and `FitCheckpointing` writes $(w_i, s_i)$. The control equals that of the one compiled call; without any of them `Minimise` stays that call. A fit continued from its checkpoint is the uninterrupted fit, while a fit continued from $w_i$ alone is another fit, because the memory $s_i$ is lost.
+
+```python
+from sesmax_experiment.monitor import CostMonitor, ExpectedCostMonitor, InnovationMonitor
+from sesmax_experiment.run import every_chunks
+from sesmax_experiment.sim import JsonLinesWriter
+
+checkpointing = sxe.FitCheckpointing(every_chunks(50), Path("fit"))
+method = sxe.Minimise(
+    optx.BFGS(rtol=1e-8, atol=1e-8),
+    monitors=(CostMonitor(), ExpectedCostMonitor(problem.count), InnovationMonitor()),
+    record=JsonLinesWriter(Path("fit.jsonl")),
+    checkpointing=checkpointing,
+)
+result = sxe.estimate(problem, method=method)
+
+# continue from the last checkpoint, with the minimiser's memory
+start = checkpointing.latest(method.initial(problem))
+result = sxe.estimate(problem, method=dataclasses.replace(method, start=start))
+```
+
+A monitor that asks to stop raises `RunStopped`, as in a run, with its reason; when every monitor that asks says the state is good, `resumable` is true and `frame.state` is the iterate to continue from. Monitors read concrete numbers on the host, so a fit monitor given a traced iterate raises `TypeError`.
+
 ## Read a field along a track
 
 An observation scattered in space and time, such as the sea-surface height an altimeter saw, is a row of `PointObservations`. Its operator is $h = m \circ L \circ o$: the observable $o$ is a field the model can show, which its component names (`Component.observables`, each an `Observable` of `sesmax_core.component`); the reading $L$ is a functax plan from the coordinates of the field's own point and the window's step times to the places and times of the rows, which drops land and renormalises its row; and the instrument $m$ maps the values read to what is measured. A row with `valid` False, outside the window or with no wet tap carries no weight, so a set is padded to a fixed count and a new pass does not compile again. A problem takes one set or several, and their misfits stack.

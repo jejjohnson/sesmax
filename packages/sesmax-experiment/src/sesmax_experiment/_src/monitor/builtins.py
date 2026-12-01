@@ -18,6 +18,9 @@ Monitor                      Severity
 ``WatchdogMonitor``          FAIL-HARD
 ``SteadyStateMonitor``       ENDS EARLY, complete
 ``SignalMonitor``            STOPS, resumable
+``CostMonitor``              FAIL-HARD on a non-finite cost (a fit)
+``ExpectedCostMonitor``      MONITOR (a fit)
+``InnovationMonitor``        MONITOR (a fit)
 ============================ ==================
 
 Monitors read the state and the model's diagnostics on the host, between
@@ -39,8 +42,10 @@ import time
 from collections.abc import Sequence
 from typing import Any
 
+import equinox as eqx
 import jax
 import jax.core
+import jax.numpy as jnp
 import numpy as np
 import paramax
 
@@ -539,6 +544,88 @@ class SignalMonitor(BaseMonitor):
         for number, previous in self._previous.items():
             signal.signal(number, previous)
         self._previous = {}
+
+
+class CostMonitor(BaseMonitor):
+    """Watches a fit move: the cost ``J(w_i)`` and the gradient norm of each iteration.
+
+    A fit monitor: ``Minimise`` asks it after each iteration with the problem
+    as the model and an ``Iterate`` as the state. It stops the fit, not
+    resumable, when the cost or the gradient is not finite.
+
+    Severity: FAIL-HARD on a non-finite cost, MONITOR otherwise.
+    """
+
+    name = "cost"
+
+    def on_chunk_end(self, model: Any, state: Any, info: ChunkInfo) -> MonitorVerdict:
+        """The cost and the gradient norm; stop if either is not finite."""
+        _refuse_traced(self, state)
+        cost, norm = float(state.cost), float(state.gradient_norm)
+        metrics = {"cost": cost, "grad_norm": norm}
+        if not (math.isfinite(cost) and math.isfinite(norm)):
+            return MonitorVerdict(
+                metrics=metrics,
+                terminate=True,
+                reason=(
+                    f"the cost or its gradient is not finite at iteration {state.index}"
+                ),
+            )
+        return MonitorVerdict(metrics=metrics)
+
+
+class ExpectedCostMonitor(BaseMonitor):
+    """Compares the cost of a fit with its expectation at the minimum, ``N_y / 2``.
+
+    For a deterministic window with right priors ``E[J_min] = N_y / 2``, so
+    ``J(w_i) / (N_y / 2)`` near 1 at the end says the error model is right.
+
+    Args:
+        n_obs: ``N_y``, the number of values that carry weight.
+
+    Severity: MONITOR.
+    """
+
+    name = "expected_cost"
+
+    def __init__(self, n_obs: int) -> None:
+        self.expected = 0.5 * n_obs
+
+    def on_chunk_end(self, model: Any, state: Any, info: ChunkInfo) -> MonitorVerdict:
+        """``J(w_i) / (N_y / 2)``."""
+        _refuse_traced(self, state)
+        return MonitorVerdict(metrics={"ratio": float(state.cost) / self.expected})
+
+
+class InnovationMonitor(BaseMonitor):
+    """The chi-squared of the innovations of a fit at each iteration.
+
+    With the innovation ``d = r(0)`` of the prior mean and the residual
+    ``r(w_i)``, both in units of ``sigma_eps``, ``chi2 = d^T r(w_i) / N_y``
+    (the statistic of filterax's ``chi2_normalized``) tends to the
+    Desroziers et al. (2005) statistic of the analysis, ``chi2`` of
+    ``Result.diagnose``, which is near 1 when the priors and the error are
+    right. It reads ``d`` at the start of the fit and runs the window once
+    per iteration.
+
+    Severity: MONITOR.
+    """
+
+    name = "innovation"
+
+    def on_run_start(self, model: Any, state0: Any, *, spec: Any) -> None:
+        """Read ``d = r(0)`` and ``N_y`` of the problem."""
+        _refuse_traced(self, state0)
+        self._misfit = eqx.filter_jit(lambda white: model.misfit(white))
+        self._innovation = self._misfit(jnp.zeros_like(state0.white))
+        self._n_obs = model.count
+
+    def on_chunk_end(self, model: Any, state: Any, info: ChunkInfo) -> MonitorVerdict:
+        """``chi2`` at ``w_i``."""
+        _refuse_traced(self, state)
+        residual = self._misfit(state.white)
+        chi2 = float(jnp.dot(self._innovation, residual)) / self._n_obs
+        return MonitorVerdict(metrics={"chi2": chi2})
 
 
 def default_monitors() -> list[BaseMonitor]:

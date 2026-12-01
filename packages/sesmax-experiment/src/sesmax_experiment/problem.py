@@ -25,6 +25,7 @@ from sesmax_experiment._src.problem.estimate import (
     estimate,
     simulate,
 )
+from sesmax_experiment._src.problem.fit import FitCheckpointing, Iterate
 from sesmax_experiment._src.problem.methods import (
     Ensemble,
     LeastSquares,
@@ -46,7 +47,9 @@ from sesmax_param.priors import Gaussian
 
 __all__ = [
     "Ensemble",
+    "FitCheckpointing",
     "Gaussian",
+    "Iterate",
     "LeastSquares",
     "Method",
     "Minimise",

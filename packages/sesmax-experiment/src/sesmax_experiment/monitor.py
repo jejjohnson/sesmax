@@ -10,8 +10,12 @@ throughput, wallclock watchdog, or a custom :class:`BaseMonitor` subclass)
 without editing the runner.
 
 Monitors run host-side *between* JIT-compiled integration chunks, so they may
-hold ordinary Python state. Pair them with :mod:`sesmax_core.guards` (in-JIT
-fail-fast tripwires) for halts that must happen *at* the offending step.
+hold ordinary Python state. A fit watched by ``Minimise`` is a run whose
+chunks are iterations: :class:`CostMonitor`, :class:`ExpectedCostMonitor` and
+:class:`InnovationMonitor` watch it, with the problem as the model and a
+``sesmax_experiment.problem.Iterate`` as the state. Pair them with
+:mod:`sesmax_core.guards` (in-JIT fail-fast tripwires) for halts that must
+happen *at* the offending step.
 
 Example::
 
@@ -46,7 +50,10 @@ from sesmax_experiment._src.monitor import (
     BaseMonitor,
     ChunkInfo,
     ConservationDriftMonitor,
+    CostMonitor,
     EnergyGrowthMonitor,
+    ExpectedCostMonitor,
+    InnovationMonitor,
     Monitor,
     MonitorVerdict,
     NonFiniteMonitor,
@@ -63,7 +70,10 @@ __all__ = [
     "BaseMonitor",
     "ChunkInfo",
     "ConservationDriftMonitor",
+    "CostMonitor",
     "EnergyGrowthMonitor",
+    "ExpectedCostMonitor",
+    "InnovationMonitor",
     "Monitor",
     "MonitorVerdict",
     "NonFiniteMonitor",
