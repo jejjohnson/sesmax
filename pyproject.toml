@@ -46,6 +46,7 @@ sesmax = { workspace = true }
 sesmax-core = { workspace = true }
 sesmax-experiment = { workspace = true }
 sesmax-ocean = { workspace = true }
+sesmax-testing = { workspace = true }
 
 [dependency-groups]
 dev = [
@@ -55,6 +56,7 @@ dev = [
     "sesmax-core[da,flows,xarray]",
     "sesmax-experiment[checkpoint,sim]",
     "sesmax-ocean[data]",
+    "sesmax-testing",
     "pytest>=9.1.1",
     "pytest-cov>=7.1.0",
     "pytest-xdist>=3.8.0",
@@ -151,8 +153,10 @@ testpaths = [
     "packages/sesmax-core/src/sesmax_core",
     "packages/sesmax-experiment/tests",
     "packages/sesmax-ocean/tests",
+    "packages/sesmax-testing/tests",
     "packages/sesmax-experiment/src/sesmax_experiment",
     "packages/sesmax-ocean/src/sesmax_ocean",
+    "packages/sesmax-testing/src/sesmax_testing",
 ]
 # Test tiers (see "Test tiers" in AGENTS.md). CI runs every tier.
 strict_markers = true
@@ -177,6 +181,7 @@ addopts = """\
     --cov=sesmax_core \
     --cov=sesmax_experiment \
     --cov=sesmax_ocean \
+    --cov=sesmax_testing \
     --cov=sesmax \
     --cov-report=term-missing \
     --cov-report=xml:coverage.xml\

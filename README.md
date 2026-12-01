@@ -59,7 +59,7 @@ Most of the numerics belongs to other libraries, and the workspace composes them
 - 🌬️ **Forcings as controls**: `BasisForcing` writes a forcing as a few coefficients, each with a prior standard deviation, and `WindowOperator` inverts for them.
 - 🔁 **Gradients through a window**: `rollout` is one scan over the window, and `rollout_loss` checkpoints it, so `jax.grad` reaches every parameter of the model.
 - 🔒 **Parameters that stay physical**: `positive`, `interval` and `frozen` keep a parameter in bounds or out of the gradient.
-- 🧪 **Test problems included**: the Lorenz systems, the PDEs on the way to Navier–Stokes, and linear and nonlinear shallow water are in `sesmax_core.testing`.
+- 🧪 **Test problems included**: the Lorenz systems, the PDEs on the way to Navier–Stokes, and linear and nonlinear shallow water are in the package `sesmax-testing` (`import sesmax_testing`).
 - 🧱 **Tiers that hold**: a package imports only from the tiers below it, and a test in the workspace fails when one does not.
 
 ## 📐 The model is the prior
@@ -128,7 +128,7 @@ from sesmax_core.da import (
     make_ensemble,
     state_to_vector,
 )
-from sesmax_core.testing import L96State, Lorenz96
+from sesmax_testing import L96State, Lorenz96
 from sesmax_core.train import rollout
 
 

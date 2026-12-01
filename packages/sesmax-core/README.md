@@ -60,7 +60,7 @@ Most of the numerics belongs to other libraries, and this package only composes 
 - 🔒 **Parameters that stay physical**: `positive`, `interval` and `frozen` keep a parameter in bounds or out of the gradient, and the model unwraps them before its tendency sees them.
 - 📏 **Rescaling without touching the physics**: `ScaledModel` integrates any model in nondimensional or standardised coordinates, through an affine map which is exact.
 - 🛰️ **One model, several assimilation methods**: the same model drives filterax's ensemble filters and vardax's variational methods, or a forcing inversion through `WindowOperator`.
-- 🧪 **Test problems included**: Lorenz-63 and Lorenz-96, the PDEs on the way to Navier–Stokes, and linear and nonlinear shallow water are in `sesmax_core.testing`.
+- 🧪 **Test problems included**: Lorenz-63 and Lorenz-96, the PDEs on the way to Navier–Stokes, and linear and nonlinear shallow water are in the package `sesmax-testing` (`import sesmax_testing`).
 
 ## 📐 Five uses of one right-hand side
 
@@ -114,7 +114,7 @@ import optimistix as optx
 from jaxtyping import Array, Float
 
 from sesmax_core import BasisForcing, ConstantInTime, ForcingTerm, SpatialBasis, add_to
-from sesmax_core.testing import LinearSW2DState, LinearSWM2DTermModel
+from sesmax_testing import LinearSW2DState, LinearSWM2DTermModel
 from sesmax_core.train import rollout
 
 
@@ -227,7 +227,6 @@ Every name below is public in the module named beside it. The [capability index]
 | `sesmax_core.operators` | `ModelOp`, `OperatorTerm` | pipekit operators in and out of a model |
 | `sesmax_core.domain` | `Domain`, `TimeDomain` | Spatial and time domains |
 | `sesmax_core.io`, `sesmax_core.flows` | `state_to_dataset`, `save_dataset`; `to_flowjax`, `learned_prior` | Need `[xarray]` and `[flows]` |
-| `sesmax_core.testing` | `Lorenz63`, `Lorenz96`, `Burgers2D`, `IncompressibleNS2D`, `LinearSWM2DTermModel`, `NonlinearShallowWater1D` and the rest | Toy models for tests, tutorials and examples |
 
 ## 📓 Tutorials
 

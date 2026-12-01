@@ -10,8 +10,8 @@ import numpy as np
 import pytest
 
 from sesmax_core import ScaledModel, Scales
-from sesmax_core.testing import LinearShallowWater2D, LinearSW2DState
 from sesmax_core.train import rollout
+from sesmax_testing import LinearShallowWater2D, LinearSW2DState
 
 
 @pytest.fixture

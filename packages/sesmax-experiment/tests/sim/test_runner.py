@@ -19,7 +19,6 @@ from run_specs import lorenz96, shallow_water
 
 from sesmax_core import Model, io
 from sesmax_core.component import AssertionFailedError, BuiltRun, Component
-from sesmax_core.testing import L96State, Lorenz96
 from sesmax_experiment.monitor import BaseMonitor, MonitorVerdict
 from sesmax_experiment.sim import (
     IntegrationDivergedError,
@@ -34,6 +33,7 @@ from sesmax_experiment.sim import (
     spinup,
     timeline_of,
 )
+from sesmax_testing import L96State, Lorenz96
 
 
 def _json(path: Path) -> dict:

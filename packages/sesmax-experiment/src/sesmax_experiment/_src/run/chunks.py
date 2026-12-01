@@ -85,7 +85,7 @@ def run_chunks(
 
     Examples:
         >>> import jax.numpy as jnp
-        >>> from sesmax_core.testing import L96State, Lorenz96
+        >>> from sesmax_testing import L96State, Lorenz96
         >>> from sesmax_experiment.monitor import NonFiniteMonitor
         >>> from sesmax_experiment.run import Timeline, run_chunks
         >>> model = Lorenz96.create(F=8.0)

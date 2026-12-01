@@ -23,7 +23,7 @@ from sesmax_core._src.types import State
 # ocean models move. Only their fields matter here. Two classes of the
 # somax suite run on toy-model states (TestFieldNamesAreOnlyAHint,
 # TestTransportedScalarsKeepTheirAmplitude); they import those from
-# sesmax_core.testing.
+# sesmax_testing.
 
 
 class BarotropicQGState(State):
@@ -672,7 +672,7 @@ class TestFieldNamesAreOnlyAHint:
 
     def test_linear_shallow_water_height_is_not_offset(self):
         """A resting linear state is zero, and must map to zero."""
-        from sesmax_core._src.testing.swm.linear_2d import LinearSW2DState
+        from sesmax_testing._src.toys.swm.linear_2d import LinearSW2DState
 
         transform = StateAffine.from_scales(LinearSW2DState, self.scales())
         assert float(transform.loc.h) == 0.0
@@ -683,7 +683,7 @@ class TestFieldNamesAreOnlyAHint:
         assert float(transform.loc.h) == pytest.approx(self.scales().H)
 
     def test_a_resting_linear_state_maps_to_zero(self):
-        from sesmax_core._src.testing.swm.linear_2d import LinearSW2DState
+        from sesmax_testing._src.toys.swm.linear_2d import LinearSW2DState
 
         transform = StateAffine.from_scales(LinearSW2DState, self.scales())
         rest = LinearSW2DState(
@@ -693,7 +693,7 @@ class TestFieldNamesAreOnlyAHint:
 
     def test_navier_stokes_vorticity_is_recognised(self):
         """``omega`` is this family's spelling; it must not warn."""
-        from sesmax_core._src.testing.pde2d.navier_stokes import NSVorticityState
+        from sesmax_testing._src.toys.pde2d.navier_stokes import NSVorticityState
 
         with warnings.catch_warnings():
             warnings.simplefilter("error")
@@ -702,7 +702,7 @@ class TestFieldNamesAreOnlyAHint:
 
     def test_collocated_velocities_use_the_t_point_mask(self):
         """Burgers keeps u and v at T-points: a dry T-cell is excluded."""
-        from sesmax_core._src.testing.pde2d.burgers import Burgers2DState
+        from sesmax_testing._src.toys.pde2d.burgers import Burgers2DState
 
         wet = np.ones((6, 6), dtype=bool)
         wet[2:4, 2:4] = False
@@ -719,7 +719,7 @@ class TestFieldNamesAreOnlyAHint:
 
     def test_metadata_does_not_become_a_state_field(self):
         """The ClassVar is metadata, not a leaf."""
-        from sesmax_core._src.testing.pde2d.burgers import Burgers2DState
+        from sesmax_testing._src.toys.pde2d.burgers import Burgers2DState
 
         transform = StateAffine.from_scales(Burgers2DState, self.scales())
         assert len(jax.tree_util.tree_leaves(transform.loc)) == 2
@@ -735,10 +735,10 @@ class TestTransportedScalarsKeepTheirAmplitude:
     """
 
     SCALAR_STATES = (
-        "sesmax_core._src.testing.pde1d.linear_convection.LinearConvection1DState",
-        "sesmax_core._src.testing.pde1d.diffusion.Diffusion1DState",
-        "sesmax_core._src.testing.pde2d.linear_convection.LinearConvection2DState",
-        "sesmax_core._src.testing.pde2d.diffusion.Diffusion2DState",
+        "sesmax_testing._src.toys.pde1d.linear_convection.LinearConvection1DState",
+        "sesmax_testing._src.toys.pde1d.diffusion.Diffusion1DState",
+        "sesmax_testing._src.toys.pde2d.linear_convection.LinearConvection2DState",
+        "sesmax_testing._src.toys.pde2d.diffusion.Diffusion2DState",
     )
 
     @staticmethod
@@ -765,7 +765,7 @@ class TestTransportedScalarsKeepTheirAmplitude:
 
     def test_burgers_velocities_are_still_velocities(self):
         """The contrast: there ``u`` really is the transported velocity."""
-        from sesmax_core._src.testing.pde2d.burgers import Burgers2DState
+        from sesmax_testing._src.toys.pde2d.burgers import Burgers2DState
 
         scales = Scales.advective(L=1e6, U=10.0, f0=1e-4, H=1000.0)
         transform = StateAffine.from_scales(Burgers2DState, scales)

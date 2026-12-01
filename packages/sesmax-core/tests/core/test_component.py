@@ -8,7 +8,7 @@ import jax.numpy as jnp
 import pytest
 
 from sesmax_core.component import BuiltRun, Component
-from sesmax_core.testing import L96State, Lorenz96
+from sesmax_testing import L96State, Lorenz96
 
 
 def _build(spec) -> BuiltRun:

@@ -15,14 +15,6 @@ from pipekit_ops import Branch, Retry, Sink, Tap, Try
 
 from sesmax_core import Model
 from sesmax_core.solvers import imex_solver, imex_stepsize_controller
-from sesmax_core.testing import (
-    Burgers2DState,
-    Burgers2DTermModel,
-    L96State,
-    LinearShallowWater2D,
-    LinearSW2DState,
-    Lorenz96,
-)
 from sesmax_experiment.monitor import (
     BaseMonitor,
     MonitorVerdict,
@@ -34,6 +26,14 @@ from sesmax_experiment.run import (
     Timeline,
     every_chunks,
     run_chunks,
+)
+from sesmax_testing import (
+    Burgers2DState,
+    Burgers2DTermModel,
+    L96State,
+    LinearShallowWater2D,
+    LinearSW2DState,
+    Lorenz96,
 )
 
 

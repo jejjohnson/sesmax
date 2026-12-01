@@ -22,9 +22,9 @@ import optimistix as optx
 import pytest
 
 import sesmax_core
-from sesmax_core._src.testing.pde2d.burgers import Burgers2DState
-from sesmax_core._src.testing.pde2d.burgers_terms import Burgers2DTermModel
 from sesmax_core.solvers import imex_solver, imex_stepsize_controller, stable_step
+from sesmax_testing._src.toys.pde2d.burgers import Burgers2DState
+from sesmax_testing._src.toys.pde2d.burgers_terms import Burgers2DTermModel
 
 
 def _imex_burgers(n: int) -> tuple[Burgers2DTermModel, Burgers2DState]:

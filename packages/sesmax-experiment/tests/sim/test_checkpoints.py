@@ -16,7 +16,6 @@ import pytest
 from run_specs import shallow_water
 
 from sesmax_core import io
-from sesmax_core.testing import L96State
 from sesmax_experiment.monitor import (
     BaseMonitor,
     MonitorVerdict,
@@ -31,6 +30,7 @@ from sesmax_experiment.sim import (
     restart,
     simulate,
 )
+from sesmax_testing import L96State
 
 
 EVERY_CHUNK = Checkpointing(every_chunks(1))

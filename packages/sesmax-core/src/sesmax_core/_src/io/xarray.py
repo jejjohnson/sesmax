@@ -280,11 +280,11 @@ def dataset_to_state(
 # Where somax's state modules (as somax 9cb19b3 records them in
 # ``state_module``) live in sesmax, in the order the rewrite applies them.
 _SOMAX_MODULE_RULES: tuple[tuple[str, str], ...] = (
-    ("somax._src.models.lorenz", "sesmax_core._src.testing.lorenz"),
-    ("somax._src.models.pde", "sesmax_core._src.testing.pde"),
-    ("somax._src.models.swm.linear_1d", "sesmax_core._src.testing.swm.linear_1d"),
-    ("somax._src.models.swm.nonlinear_1d", "sesmax_core._src.testing.swm.nonlinear_1d"),
-    ("somax._src.models.swm.linear_2d", "sesmax_core._src.testing.swm.linear_2d"),
+    ("somax._src.models.lorenz", "sesmax_testing._src.toys.lorenz"),
+    ("somax._src.models.pde", "sesmax_testing._src.toys.pde"),
+    ("somax._src.models.swm.linear_1d", "sesmax_testing._src.toys.swm.linear_1d"),
+    ("somax._src.models.swm.nonlinear_1d", "sesmax_testing._src.toys.swm.nonlinear_1d"),
+    ("somax._src.models.swm.linear_2d", "sesmax_testing._src.toys.swm.linear_2d"),
     ("somax._src.core.", "sesmax_core._src."),
 )
 

@@ -211,14 +211,14 @@ class TestTermModelFactoriesAcceptConstrainedValues:
     """
 
     def test_burgers_term_model_create(self):
-        from sesmax_core._src.testing.pde2d.burgers_terms import Burgers2DTermModel
+        from sesmax_testing._src.toys.pde2d.burgers_terms import Burgers2DTermModel
 
         model = Burgers2DTermModel.create(nx=16, ny=16, nu=positive(0.05))
         assert model is not None
 
     def test_burgers_term_model_from_model(self):
-        from sesmax_core._src.testing.pde2d.burgers import Burgers2D
-        from sesmax_core._src.testing.pde2d.burgers_terms import Burgers2DTermModel
+        from sesmax_testing._src.toys.pde2d.burgers import Burgers2D
+        from sesmax_testing._src.toys.pde2d.burgers_terms import Burgers2DTermModel
 
         plain = Burgers2D.create(nx=16, ny=16, nu=positive(0.05))
         assert Burgers2DTermModel.from_model(plain) is not None
@@ -226,14 +226,14 @@ class TestTermModelFactoriesAcceptConstrainedValues:
     def test_the_imex_split_survives_a_wrapper(self):
         import diffrax as dfx
 
-        from sesmax_core._src.testing.pde2d.burgers_terms import Burgers2DTermModel
+        from sesmax_testing._src.toys.pde2d.burgers_terms import Burgers2DTermModel
 
         model = Burgers2DTermModel.create(nx=16, ny=16, nu=positive(0.05), imex=True)
         assert isinstance(model.build_terms(), dfx.MultiTerm)
 
     def test_linear_swm_term_model_from_model(self):
-        from sesmax_core._src.testing.swm.linear_2d import LinearShallowWater2D
-        from sesmax_core._src.testing.swm.linear_swm_terms import LinearSWM2DTermModel
+        from sesmax_testing._src.toys.swm.linear_2d import LinearShallowWater2D
+        from sesmax_testing._src.toys.swm.linear_swm_terms import LinearSWM2DTermModel
 
         plain = LinearShallowWater2D.create(
             nx=16, ny=16, lateral_viscosity=positive(10.0)

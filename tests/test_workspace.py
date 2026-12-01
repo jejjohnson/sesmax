@@ -18,6 +18,7 @@ import sesmax
 import sesmax_core
 import sesmax_experiment
 import sesmax_ocean
+import sesmax_testing
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,16 +35,33 @@ FORBIDDEN: dict[str, set[str]] = {
         "sesmax_ocean",
         "sesmax_atmos",
         "sesmax_experiment",
+        "sesmax_testing",
         "somax",
     },
     "sesmax_ocean": {
         "sesmax",
         "sesmax_atmos",
         "sesmax_experiment",
+        "sesmax_testing",
         "somax",
         "finitevolx",
     },
-    "sesmax_experiment": {"sesmax", "sesmax_ocean", "sesmax_atmos", "somax"},
+    "sesmax_experiment": {
+        "sesmax",
+        "sesmax_ocean",
+        "sesmax_atmos",
+        "sesmax_testing",
+        "somax",
+    },
+    # The toys build on the core alone; no package imports them at run time.
+    "sesmax_testing": {
+        "sesmax",
+        "sesmax_ocean",
+        "sesmax_atmos",
+        "sesmax_experiment",
+        "somax",
+        "finitevolx",
+    },
 }
 
 
@@ -109,7 +127,7 @@ def test_umbrella_holds_no_code() -> None:
 
 
 @pytest.mark.parametrize(
-    "module", [sesmax, sesmax_core, sesmax_experiment, sesmax_ocean]
+    "module", [sesmax, sesmax_core, sesmax_experiment, sesmax_ocean, sesmax_testing]
 )
 def test_version_matches_pyproject(module: object) -> None:
     """``__version__`` and ``pyproject.toml`` move together (release-please)."""

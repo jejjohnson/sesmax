@@ -1,0 +1,59 @@
+[project]
+name = "sesmax-testing"
+version = "0.0.0"
+description = "Toy models for testing sesmax: the Lorenz systems, 1D and 2D PDE test problems and linear shallow water."
+authors = [
+    {name = "J. Emmanuel Johnson", email = "jemanjohnson34@gmail.com"},
+]
+license = { file = "LICENSE" }
+readme = "README.md"
+keywords = ["jax", "equinox", "test problems", "lorenz", "navier-stokes"]
+requires-python = ">=3.12"
+classifiers = [
+    "Topic :: Scientific/Engineering",
+    "Topic :: Software Development :: Testing",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Natural Language :: English",
+    "License :: OSI Approved :: MIT License",
+    "Intended Audience :: Science/Research",
+    "Development Status :: 2 - Pre-Alpha",
+]
+# No package imports sesmax-testing at run time: it is a development
+# dependency of the others. The git pins are sesmax-core's.
+dependencies = [
+    "sesmax-core",
+    "jax>=0.10.2",
+    "jaxtyping>=0.3.9",
+    "equinox>=0.13.8",
+    "einops>=0.8.2",
+    # The Helmholtz solve of the Navier-Stokes toy.
+    "spectraldiffx @ git+https://github.com/jejjohnson/spectraldiffx.git@0.1.2",
+    # The stencils, masks and diagnostics of the PDE and shallow-water toys.
+    "gridax[jax,pipekit] @ git+https://github.com/jejjohnson/gridax@gridax-v0.3.4#subdirectory=packages/gridax",
+    # The gravity of the linear shallow-water toys.
+    "geophysix @ git+https://github.com/jejjohnson/geophysix@v0.0.10",
+]
+
+# The toys as a component, so a run spec can name them.
+[project.entry-points."sesmax.components"]
+testing = "sesmax_testing._src.toys.component:COMPONENT"
+
+[project.urls]
+Repository = "https://github.com/jejjohnson/sesmax"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/sesmax_testing"]
+
+[tool.uv.sources]
+# The same git tags as sesmax-core's sources, so uv sees one form per package.
+spectraldiffx = { git = "https://github.com/jejjohnson/spectraldiffx.git", tag = "0.1.2" }
+geophysix = { git = "https://github.com/jejjohnson/geophysix", tag = "v0.0.10" }
+gridax = { git = "https://github.com/jejjohnson/gridax", tag = "gridax-v0.3.4", subdirectory = "packages/gridax" }

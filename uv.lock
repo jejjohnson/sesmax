@@ -19,6 +19,7 @@ members = [
     "sesmax-core",
     "sesmax-experiment",
     "sesmax-ocean",
+    "sesmax-testing",
     "sesmax-workspace",
 ]
 overrides = [
@@ -3039,6 +3040,33 @@ requires-dist = [
 provides-extras = ["data"]
 
 [[package]]
+name = "sesmax-testing"
+version = "0.0.0"
+source = { editable = "packages/sesmax-testing" }
+dependencies = [
+    { name = "einops" },
+    { name = "equinox" },
+    { name = "geophysix" },
+    { name = "gridax", extra = ["jax", "pipekit"] },
+    { name = "jax" },
+    { name = "jaxtyping" },
+    { name = "sesmax-core" },
+    { name = "spectraldiffx" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "einops", specifier = ">=0.8.2" },
+    { name = "equinox", specifier = ">=0.13.8" },
+    { name = "geophysix", git = "https://github.com/jejjohnson/geophysix?tag=v0.0.10" },
+    { name = "gridax", extras = ["jax", "pipekit"], git = "https://github.com/jejjohnson/gridax?subdirectory=packages%2Fgridax&tag=gridax-v0.3.4" },
+    { name = "jax", specifier = ">=0.10.2" },
+    { name = "jaxtyping", specifier = ">=0.3.9" },
+    { name = "sesmax-core", editable = "packages/sesmax-core" },
+    { name = "spectraldiffx", git = "https://github.com/jejjohnson/spectraldiffx.git?tag=0.1.2" },
+]
+
+[[package]]
 name = "sesmax-workspace"
 version = "0.0.0"
 source = { editable = "." }
@@ -3053,6 +3081,7 @@ dev = [
     { name = "sesmax-core", extra = ["da", "flows", "xarray"] },
     { name = "sesmax-experiment", extra = ["checkpoint", "sim"] },
     { name = "sesmax-ocean", extra = ["data"] },
+    { name = "sesmax-testing" },
 ]
 docs = [
     { name = "ipykernel" },
@@ -3084,6 +3113,7 @@ dev = [
     { name = "sesmax-core", extras = ["da", "flows", "xarray"], editable = "packages/sesmax-core" },
     { name = "sesmax-experiment", extras = ["checkpoint", "sim"], editable = "packages/sesmax-experiment" },
     { name = "sesmax-ocean", extras = ["data"], editable = "packages/sesmax-ocean" },
+    { name = "sesmax-testing", editable = "packages/sesmax-testing" },
 ]
 docs = [
     { name = "ipykernel", specifier = ">=7.3.0" },

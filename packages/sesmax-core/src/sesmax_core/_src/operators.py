@@ -17,7 +17,7 @@ the gap:
   It is a stepping stage / ForwardModel / Cycle driver, but — holding a
   non-primitive ``eqx.Module`` — is **not** serial-round-trippable
   (``forbid_in_yaml = True``).
-- Flat-recipe subclasses (e.g. ``Burgers2DOp`` in ``sesmax_core.testing``)
+- Flat-recipe subclasses (e.g. ``Burgers2DOp`` in ``sesmax_testing``)
   instead carry the
   model's *flat primitive construction recipe* (``nx``, ``nu``, ``dt``,
   …). Because every config value is a primitive,
@@ -31,7 +31,7 @@ pipekit (``op | op``, graphs) and drive ``pipekit_cycle.Cycle``. All
 satisfy ``ForwardModel`` via :meth:`step` / ``dt`` / ``state_signature``.
 
 Moved from somax 9cb19b3 without ``Burgers2DOp`` (a toy, in
-``sesmax_core.testing``) and without ``from_registry``, which builds a
+``sesmax_testing``) and without ``from_registry``, which builds a
 model from the ``somax-sim`` registry and returns with the run loop.
 
 This module imports pipekit at module load. It's kept out of ``sesmax_core``'s
@@ -62,7 +62,7 @@ class ModelOp(Operator):
     general form is **not** faithfully round-trippable through
     ``pipekit_ops.saving`` — it sets ``forbid_in_yaml = True`` and an empty
     auto-config. Subclasses whose construction is a *flat primitive
-    recipe* (``Burgers2DOp`` in ``sesmax_core.testing``) re-enable the
+    recipe* (``Burgers2DOp`` in ``sesmax_testing``) re-enable the
     round-trip by rebuilding the model from those primitives.
 
     Args:

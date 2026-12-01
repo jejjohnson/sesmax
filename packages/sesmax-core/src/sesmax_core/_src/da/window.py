@@ -51,7 +51,7 @@ class WindowOperator(eqx.Module):
         A parameter as the control, with two times of three observations:
 
         >>> import jax.numpy as jnp
-        >>> from sesmax_core.testing import L96State, Lorenz96
+        >>> from sesmax_testing import L96State, Lorenz96
         >>> window = WindowOperator(
         ...     build_model=lambda control: Lorenz96.create(F=control[0]),
         ...     initial_state=L96State(x=jnp.linspace(-2.0, 2.0, 12)),
