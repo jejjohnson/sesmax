@@ -114,6 +114,7 @@ nav:
   - Ocean resolution checks: ocean_resolution.md
   - Ocean model checks: ocean_checks.md
   - Ocean metrics: ocean_eval.md
+  - Ocean observables: ocean_observables.md
   - Ocean priors: ocean_priors.md
   - Ocean forcing presets: ocean_forcing.md
   - Test problems: testing.md
