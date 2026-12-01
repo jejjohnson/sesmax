@@ -10,8 +10,10 @@ solve one problem. :func:`estimate` runs a :class:`Method` such as
 window at the prior means. Observations scattered in space and time are
 :class:`PointObservations`, read through ``h = m ∘ L ∘ o`` by
 :func:`observation_operator` from an observable a component registers.
-:func:`priors` merges the defaults that ``sesmax_param`` and the components
-declare. ``Gaussian`` is re-exported from ``sesmax_param``.
+:func:`twin` makes a truth, observations of it and an estimate, and scores
+the estimate against the truth. :func:`priors` merges the defaults that
+``sesmax_param`` and the components declare. ``Gaussian`` is re-exported from
+``sesmax_param``.
 """
 
 from __future__ import annotations
@@ -38,6 +40,7 @@ from sesmax_experiment._src.problem.problem import (
     Window,
     priors,
 )
+from sesmax_experiment._src.problem.twin import TwinResult, twin
 from sesmax_param.priors import Gaussian
 
 
@@ -51,10 +54,12 @@ __all__ = [
     "PointObservations",
     "Problem",
     "Result",
+    "TwinResult",
     "Variational",
     "Window",
     "estimate",
     "observation_operator",
     "priors",
     "simulate",
+    "twin",
 ]

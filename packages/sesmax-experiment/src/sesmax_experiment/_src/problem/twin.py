@@ -1,0 +1,154 @@
+"""Twin experiments: a truth, observations of it, an estimate and its error."""
+
+from __future__ import annotations
+
+import dataclasses
+from typing import Any
+
+import equinox as eqx
+import jax
+import jax.numpy as jnp
+from diagnostix.skill import rmse
+from jax.flatten_util import ravel_pytree
+from jaxtyping import Array, Float, PRNGKeyArray, PyTree
+
+from sesmax_core.train import rollout
+from sesmax_experiment._src.problem.estimate import Method, Result, estimate
+from sesmax_experiment._src.problem.observations import (
+    PointObservations,
+    observation_operator,
+)
+from sesmax_experiment._src.problem.problem import STATE, Observations, Problem
+
+
+class TwinResult(eqx.Module):
+    """An estimate next to the truth it was made from.
+
+    Attributes:
+        result: The estimate.
+        truth: The true value of each unknown, by path, in the coordinates of
+            the estimate (a leaf that carries a prior in its stored ones).
+        rmse: The RMS error of the estimate, by path.
+        prior_rmse: The RMS error of the prior mean, by path.
+        observations: The synthetic observations the estimate was made from.
+    """
+
+    result: Result
+    truth: dict[str, PyTree]
+    rmse: dict[str, Float[Array, ""]]
+    prior_rmse: dict[str, Float[Array, ""]]
+    observations: Any
+
+
+def _draw(
+    obs: Observations | PointObservations,
+    model: Any,
+    problem: Problem,
+    trajectory: PyTree,
+    key: PRNGKeyArray,
+) -> Observations | PointObservations:
+    """``y = h(x_truth) + eps``, with ``eps ~ N(0, sigma_eps^2)`` diagonal."""
+    if isinstance(obs, Observations):
+        seen = jax.vmap(obs.operator)(trajectory)
+    else:
+        reading = observation_operator(obs, model, problem.window)
+        seen = reading(trajectory)
+        # a row with no weight reads NaN; it stays without weight
+        seen = jnp.where(reading.weight(problem.state), seen, 0.0)
+    noise = jnp.broadcast_to(obs.std, seen.shape) * jax.random.normal(key, seen.shape)
+    return dataclasses.replace(obs, values=seen + noise)
+
+
+def _rms(a: PyTree, b: PyTree) -> Float[Array, ""]:
+    return rmse(ravel_pytree(a)[0], ravel_pytree(b)[0])
+
+
+def twin(
+    truth: Any,
+    problem: Problem,
+    *,
+    method: Method,
+    key: PRNGKeyArray,
+    start: PyTree | None = None,
+    spinup: int = 0,
+) -> TwinResult:
+    """Truth from a model, observations from the truth, an estimate, its error.
+
+    The truth starts at ``start`` (``problem.state`` by default), is spun up
+    by ``spinup`` steps of the window's ``dt`` with ``truth`` so that it lies
+    on its attractor, and is run over the window. When the state is an
+    unknown, ``start`` or a ``spinup`` is required: a truth that starts at
+    the background would make the state part of the twin a best case. Each
+    set of the problem's observations is replaced by a draw
+    ``y = h(x_truth) + eps`` from its own operator, error and mask, with
+    ``key``, and ``method`` estimates the unknowns of the problem from them.
+    The model that makes the truth must not be the one that assimilates it,
+    or the twin shows the method in its best case.
+
+    Args:
+        truth: The model that makes the truth, such as
+            ``Lorenz96.create(F=8.0)`` when the problem's model has F = 7.
+        problem: The problem; its observations give the operators, errors
+            and masks, and their values are replaced.
+        method: How the problem is solved.
+        key: The key of the noise draws.
+        start: The truth's state before the spin-up; ``problem.state`` by
+            default.
+        spinup: Steps of ``dt`` to spin the truth up before the window. The
+            spin-up starts at ``t0`` and its time is not carried, so it suits
+            an autonomous model.
+
+    Returns:
+        The estimate, the truth and the RMS errors of the estimate and of the
+        prior mean by path.
+
+    Raises:
+        ValueError: If ``truth`` is the problem's model, the problem has no
+            observations, or the state is an unknown and neither ``start``
+            nor a ``spinup`` is given.
+    """
+    # False for another structure, else a boolean array of the leaves
+    if bool(eqx.tree_equal(truth, problem.model)):
+        raise ValueError(
+            "twin needs a truth model that is not the assimilating one: the "
+            "twin would show the method in its best case."
+        )
+    sets = problem.observation_sets()
+    if not sets:
+        raise ValueError("twin needs a problem with observations to draw.")
+    estimated = problem.resolved_unknowns()
+    if (
+        start is None
+        and not spinup
+        and any(path == STATE or path.startswith(f"{STATE}.") for path in estimated)
+    ):
+        raise ValueError(
+            "twin needs start= or spinup= > 0 when the state is an unknown: a "
+            "truth that starts at the background, problem.state, would show "
+            "the state's estimate in its best case."
+        )
+    window = problem.window
+    x0 = problem.state if start is None else start
+    if spinup:
+        spun = rollout(truth, x0, dt=window.dt, n_steps=spinup, t0=window.t0)
+        x0 = jax.tree.map(lambda leaf: leaf[-1], spun)
+    trajectory = rollout(truth, x0, dt=window.dt, n_steps=window.n_steps, t0=window.t0)
+    keys = jax.random.split(key, len(sets))
+    drawn = tuple(
+        _draw(obs, truth, problem, trajectory, k)
+        for obs, k in zip(sets, keys, strict=True)
+    )
+    observations = drawn[0] if len(drawn) == 1 else drawn
+    observed = dataclasses.replace(problem, observations=observations)
+    result = estimate(observed, method=method)
+
+    true_problem = dataclasses.replace(problem, model=truth, state=x0)
+    prior = problem.decode(jnp.zeros(problem.size))
+    truth_by_path = {path: true_problem._target(path) for path in prior}
+    return TwinResult(
+        result=result,
+        truth=truth_by_path,
+        rmse={p: _rms(result.estimate[p], v) for p, v in truth_by_path.items()},
+        prior_rmse={p: _rms(prior[p], v) for p, v in truth_by_path.items()},
+        observations=observations,
+    )
