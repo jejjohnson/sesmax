@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import dataclasses
 import json
+from typing import Any
 
+import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -19,6 +21,7 @@ import pytest
 from lorenz96_twin import N_Y, WINDOW, twin
 
 from sesmax_core.train import rollout
+from sesmax_experiment._src.problem.fit import stepped_minimise
 from sesmax_experiment._src.sim.record import HealthRecord
 from sesmax_experiment.monitor import (
     BaseMonitor,
@@ -286,3 +289,35 @@ def test_a_run_and_an_estimate_write_the_same_record(tmp_path):
     assert shared <= set(run[0]) and shared <= set(fit[0])
     assert [line["step"] for line in fit] == list(range(1, len(fit) + 1))
     assert "cost.cost" in fit[-1] and "nonfinite.ok" in run[-1]
+
+
+class _Toy(eqx.Module):
+    """A duck-typed problem of three controls with a given cost."""
+
+    fn: Any
+    size: int = 3
+    count: int = 3
+
+    def cost(self, white):
+        return self.fn(white)
+
+
+class TestANonFiniteFit:
+    def test_a_non_finite_control_stops_the_fit_as_failed(self):
+        """The gradient of sqrt|w| at 0 is NaN, so gradient descent steps to NaN.
+
+        ``optx.minimise`` stops with ``RESULTS.nonfinite`` after 3 steps here;
+        before the check the stepped loop went on to ``max_steps``.
+        """
+        toy = _Toy(lambda w: jnp.sum((w - 1.0) ** 2) + jnp.sum(jnp.sqrt(jnp.abs(w))))
+        solver = optx.GradientDescent(learning_rate=0.1, rtol=1e-8, atol=1e-8)
+        iterate, converged = stepped_minimise(toy, solver, max_steps=50)
+        assert not bool(converged)
+        assert iterate.index < 5
+        assert not bool(jnp.all(jnp.isfinite(iterate.white)))
+
+    def test_a_non_finite_cost_at_the_start_takes_no_step(self):
+        toy = _Toy(lambda w: jnp.sum(jnp.log(w - 1.0)))
+        iterate, converged = stepped_minimise(toy, SOLVER, max_steps=50)
+        assert not bool(converged)
+        assert iterate.index == 0

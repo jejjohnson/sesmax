@@ -118,6 +118,13 @@ class TestTwin:
         with pytest.raises(ValueError, match="not the assimilating one"):
             twin(Lorenz96.create(F=7.0), joint, method=BFGS, key=jax.random.key(0))
 
+    def test_a_truth_at_the_background_is_refused_when_the_state_is_unknown(
+        self, setup
+    ):
+        _, joint = setup
+        with pytest.raises(ValueError, match="start= or spinup="):
+            twin(Lorenz96.create(F=8.0), joint, method=BFGS, key=jax.random.key(0))
+
 
 @pytest.mark.slow
 class TestDiagnose:
