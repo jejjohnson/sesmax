@@ -64,7 +64,8 @@ class Window(eqx.Module):
 
     Raises:
         ValueError: If neither or both of ``n_steps`` and ``ts`` are given,
-            or the times are not increasing and after ``t0``.
+            or the times are not increasing and after ``t0``, or the first
+            is within ``ON_GRID`` steps of ``t0``.
     """
 
     dt: float = eqx.field(static=True)
@@ -83,6 +84,13 @@ class Window(eqx.Module):
                 raise ValueError(
                     "A Window's ts must be increasing and after t0; "
                     f"got t0={self.t0} and ts={self.ts}."
+                )
+            # a time within ON_GRID steps of t0 would round to step 0, the state at t0
+            if self.ts[0] - self.t0 <= ON_GRID * self.dt:
+                raise ValueError(
+                    "A Window's first save time must be more than ON_GRID steps "
+                    f"after t0, or it is the state at t0; got t0={self.t0}, "
+                    f"dt={self.dt} and ts[0]={self.ts[0]}."
                 )
 
     @property
@@ -240,6 +248,24 @@ def _set(root: Any, parts: list[str], value: Any) -> Any:
     return root
 
 
+def _reject_whole_covariates(path: str, root: Any, parts: list[str]) -> None:
+    """Raise if a path ends at a ``Covariates`` or at its ``fields``.
+
+    Only a path through ``fields.<name>`` promotes that covariate (see
+    ``_set``); a path to the whole set would be a control that the model
+    never reads, with a gradient of exactly zero.
+    """
+    for i in range(len(parts) + 1):
+        if not isinstance(_get(root, parts[:i]), Covariates):
+            continue
+        if i == len(parts) or parts[i:] == ["fields"]:
+            raise ValueError(
+                f"The unknown {path!r} names a whole Covariates, which is never "
+                "promoted, so its control would get no gradient. Name one "
+                "covariate: append '.fields.<name>' to the path to the Covariates."
+            )
+
+
 def _reject_transforms(path: str, target: Any) -> None:
     """Raise if an unknown holds a constrained leaf such as ``positive(8.0)``.
 
@@ -346,11 +372,13 @@ class Problem(eqx.Module):
     def _target(self, path: str) -> Any:
         parts = _parts(path)
         if parts[0] == STATE:
-            node = _get(self.state, parts[1:])
+            root, parts = self.state, parts[1:]
         elif parts[0] == OBSERVATIONS:
-            node = _get(self.observations, parts[1:])
+            root, parts = self.observations, parts[1:]
         else:
-            node = _get(self.model, parts)
+            root = self.model
+        _reject_whole_covariates(path, root, parts)
+        node = _get(root, parts)
         target = node.stored if isinstance(node, WithPrior) else node
         _reject_transforms(path, target)
         return target
