@@ -17,8 +17,9 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.tree_util as jtu
+import numpy as np
 import paramax
-from jaxtyping import Array, ArrayLike, Float, PyTree
+from jaxtyping import Array, ArrayLike, Bool, Float, Int, PyTree
 
 
 def _as_arrays(tree: Any) -> Any:
@@ -62,6 +63,81 @@ class Gaussian(eqx.Module):
         return jnp.sum(-0.5 * white**2 - log_norm * jnp.ones_like(white))
 
 
+class MaskedGaussian(eqx.Module):
+    """N(mu, sigma^2) on the active cells of a field, which is zero elsewhere.
+
+    The control holds one value per active cell, ``omega`` of shape
+    ``(D_active,)``, and ``unwhiten`` scatters ``mu + sigma omega`` onto the
+    grid, so a gradient on an inactive cell is never computed. ``mean`` and
+    ``std`` of ``prior`` broadcast against the whole field and are read at
+    the active cells. It is an entry of an experiment's unknowns
+    (``{"forcing.flux": MaskedGaussian(mask=source_cells, prior=prior)}``)
+    or the prior of a leaf (``with_prior(field, MaskedGaussian(...))``).
+
+    Attributes:
+        mask: Where the field is unknown, a boolean array of its shape.
+        prior: The prior on the active cells.
+        indices: The flat indices of the active cells, shape
+            ``(D_active,)``, found once from ``mask``.
+
+    Examples:
+        >>> import jax.numpy as jnp
+        >>> active = jnp.array([[True, False], [False, True]])
+        >>> masked = MaskedGaussian(active, Gaussian(1.0, 0.5))
+        >>> masked.size
+        2
+        >>> masked.unwhiten(jnp.array([2.0, -2.0])).tolist()
+        [[2.0, 0.0], [0.0, 0.0]]
+        >>> masked.whiten(jnp.array([[2.0, 9.0], [9.0, 0.0]])).tolist()
+        [2.0, -2.0]
+    """
+
+    mask: Bool[Array, "*shape"]
+    prior: Gaussian
+    indices: Int[Array, " active"]
+
+    def __init__(self, mask: ArrayLike, prior: Gaussian) -> None:
+        self.mask = jnp.asarray(mask, dtype=bool)
+        self.prior = prior
+        self.indices = jnp.asarray(np.flatnonzero(np.asarray(mask, dtype=bool)))
+
+    @property
+    def size(self) -> int:
+        """``D_active``, the number of active cells and of controls."""
+        return int(self.indices.shape[0])
+
+    def _active(self, tree: Any) -> Float[Array, " active"]:
+        return jnp.broadcast_to(jnp.asarray(tree), self.mask.shape).reshape(-1)[
+            self.indices
+        ]
+
+    @property
+    def mean(self) -> Float[Array, " active"]:
+        """``mu`` at the active cells."""
+        return self._active(self.prior.mean)
+
+    @property
+    def std(self) -> Float[Array, " active"]:
+        """``sigma`` at the active cells."""
+        return self._active(self.prior.std)
+
+    def unwhiten(self, white: ArrayLike) -> Float[Array, "*shape"]:
+        """The field: ``mu + sigma w`` at the active cells, zero elsewhere."""
+        active = self.mean + self.std * jnp.asarray(white)
+        flat = jnp.zeros(self.mask.size, active.dtype).at[self.indices].set(active)
+        return flat.reshape(self.mask.shape)
+
+    def whiten(self, value: ArrayLike) -> Float[Array, " active"]:
+        """``w = (z - mu) / sigma`` at the active cells; the rest is ignored."""
+        return (self._active(value) - self.mean) / self.std
+
+    def log_prob(self, value: ArrayLike) -> Float[Array, ""]:
+        """``log N(z; mu, sigma^2)``, summed over the active cells."""
+        white = self.whiten(value)
+        log_norm = jnp.log(self.std) + 0.5 * jnp.log(2.0 * jnp.pi)
+        return jnp.sum(-0.5 * white**2 - log_norm)
+
+
 class WithPrior(paramax.AbstractUnwrappable[Array]):
     """A leaf and the prior on its stored value.
 
@@ -84,7 +160,7 @@ class WithPrior(paramax.AbstractUnwrappable[Array]):
     transform: Callable[[Array], Array] | None = eqx.field(static=True, default=None)
 
     @property
-    def prior(self) -> Gaussian:
+    def prior(self) -> Gaussian | MaskedGaussian:
         """The prior on the stored value."""
         return self.wrapped_prior.tree
 
@@ -95,7 +171,7 @@ class WithPrior(paramax.AbstractUnwrappable[Array]):
         return self.transform(self.stored)
 
 
-def with_prior(value: ArrayLike, prior: Gaussian) -> WithPrior:
+def with_prior(value: ArrayLike, prior: Gaussian | MaskedGaussian) -> WithPrior:
     """A leaf with a prior; a leaf without one is fixed.
 
     Args:
@@ -173,7 +249,7 @@ def path_name(path: tuple[Any, ...]) -> str:
     return ".".join(_key_name(key) for key in path)
 
 
-def priors(model: PyTree) -> dict[str, Gaussian]:
+def priors(model: PyTree) -> dict[str, Gaussian | MaskedGaussian]:
     """The prior of every leaf of a model that carries one, by path.
 
     Walks the pytree with ``jax.tree_util``; each :class:`WithPrior` gives one
@@ -184,8 +260,9 @@ def priors(model: PyTree) -> dict[str, Gaussian]:
         model: A model, a term or any pytree.
 
     Returns:
-        A dict from a dotted path to the :class:`Gaussian` on that leaf's
-        stored value, in the order of the pytree.
+        A dict from a dotted path to the prior (a :class:`Gaussian` or a
+        :class:`MaskedGaussian`) on that leaf's stored value, in the order of
+        the pytree.
 
     Examples:
         >>> import equinox as eqx

@@ -13,7 +13,8 @@ window at the prior means. Observations scattered in space and time are
 :func:`twin` makes a truth, observations of it and an estimate, and scores
 the estimate against the truth. :func:`priors` merges the defaults that
 ``sesmax_param`` and the components declare. ``Gaussian`` is re-exported from
-``sesmax_param``.
+``sesmax_param``, and so is :class:`MaskedGaussian`, an unknown on the active
+cells of a field that is zero elsewhere.
 """
 
 from __future__ import annotations
@@ -42,7 +43,7 @@ from sesmax_experiment._src.problem.problem import (
     priors,
 )
 from sesmax_experiment._src.problem.twin import TwinResult, twin
-from sesmax_param.priors import Gaussian
+from sesmax_param.priors import Gaussian, MaskedGaussian
 
 
 __all__ = [
@@ -51,6 +52,7 @@ __all__ = [
     "Gaussian",
     "Iterate",
     "LeastSquares",
+    "MaskedGaussian",
     "Method",
     "Minimise",
     "Observations",

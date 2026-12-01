@@ -15,6 +15,7 @@ from sesmax_core.train import rollout
 from sesmax_param import (
     Gaussian,
     LinearDrag,
+    MaskedGaussian,
     WithPrior,
     lognormal,
     priors,
@@ -149,3 +150,25 @@ def test_priors_round_trip_through_a_fit_on_lorenz96():
     # The Gauss-Newton posterior standard deviation of F here is 0.037 (the
     # estimate with this seed is 7.946); allow three of them about the truth.
     assert abs(float(estimate) - 8.0) < 3 * 0.037
+
+
+class TestMaskedGaussian:
+    """A prior on the active cells of a field, zero elsewhere (sesmax#324)."""
+
+    MASK = jnp.array([[True, False, True], [False, False, True]])
+
+    def test_scatter_and_gather_round_trip(self):
+        masked = MaskedGaussian(self.MASK, Gaussian(jnp.arange(6.0).reshape(2, 3), 2.0))
+        assert masked.size == 3
+        white = jnp.array([1.0, -1.0, 0.5])
+        field = masked.unwhiten(white)
+        assert field.shape == (2, 3)
+        assert jnp.all(field[~self.MASK] == 0.0)
+        np.testing.assert_allclose(field[self.MASK], jnp.array([2.0, 0.0, 6.0]))
+        np.testing.assert_allclose(masked.whiten(field), white)
+
+    def test_log_prob_is_the_gaussian_of_the_active_cells(self):
+        masked = MaskedGaussian(self.MASK, Gaussian(1.0, 0.5))
+        field = jnp.full((2, 3), 1.5)
+        expected = Gaussian(1.0, 0.5).log_prob(jnp.full(3, 1.5))
+        np.testing.assert_allclose(masked.log_prob(field), expected, rtol=1e-6)
