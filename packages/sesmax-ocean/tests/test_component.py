@@ -70,6 +70,10 @@ def test_the_numerics_are_for_a_manifest(name: str) -> None:
     assert numerics["lateral_viscosity"] == pytest.approx(500.0)
     if "swm" in name or name.startswith("reparam"):
         assert numerics["scheme"].startswith("Upwind(order=1)")
+    if name in ("barotropic_qg", "multilayer_qg"):
+        assert numerics["jacobian"] == "arakawa_three_term"
+    else:
+        assert "jacobian" not in numerics
     json.dumps(numerics)
 
 
