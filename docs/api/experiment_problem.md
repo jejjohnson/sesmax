@@ -40,6 +40,42 @@ result = sxe.estimate(joint, method=sxe.Minimise(optx.BFGS(rtol=1e-8, atol=1e-8)
 print(result.estimate["params.F"], result.dof_signal)
 ```
 
+## Compare methods on the same problem
+
+One problem goes to every method, so a difference in the answer is a difference in the method. `LeastSquares` takes the residual $(w, r)$ of `Problem.residual` with optimistix's `LevenbergMarquardt` or argminax's `GaussNewtonCG`; both need forward-mode products through the window, so the problem gets `adjoint=diffrax.DirectAdjoint()`. `Ensemble` hands the problem to a filterax process such as `filterax.EKI`, which moves members drawn from the whitened prior to fit $G(w) = -r(w)$ to zero, so the prior enters once, through the draw, and for a linear $r$ the members at pseudo-time 1 are the posterior; the members come back in `Result.members` and there is no covariance. `Variational` hands a problem whose one unknown is the initial state to vardax's `StrongFourDVar` or `WeakFourDVar` (with `model_err_cov_op`), through `sesmax_core.da.VardaxForwardModel`; it needs `sesmax-experiment[da]`.
+
+```python
+import diffrax as dfx
+import filterax as fx
+import vardax as vdx
+from argminax.solve import GaussNewtonCG
+
+forward = dataclasses.replace(joint, adjoint=dfx.DirectAdjoint())
+for problem, method in (
+    (joint, sxe.Minimise(optx.BFGS(rtol=1e-8, atol=1e-8))),
+    (forward, sxe.LeastSquares(optx.LevenbergMarquardt(rtol=1e-8, atol=1e-8))),
+    (forward, sxe.LeastSquares(GaussNewtonCG(rtol=1e-8, atol=1e-8))),
+    (joint, sxe.Ensemble(fx.EKI, n_members=50)),
+):
+    result = sxe.estimate(problem, method=method)
+
+# the state alone: 4D-Var, with a model error of standard deviation 1e-3 per step
+state_only = dataclasses.replace(joint, model=Lorenz96.create(F=8.0), unknowns={"state": sxe.Gaussian(background, 1.0)})
+eta = lx.DiagonalLinearOperator(jnp.full(40, 1e-3**2))
+result = sxe.estimate(state_only, method=sxe.Variational(vdx.WeakFourDVar, {"model_err_cov_op": eta, "minimiser": optx.BFGS(rtol=1e-8, atol=1e-8), "max_steps": 10_000}))
+```
+
+On the Lorenz-96 twin of the tests (40 variables, 20 steps of 0.05, 400 observations of standard deviation 0.5, truth F = 8, prior F ~ N(7, 1), seed 0, float64), measured on one CPU:
+
+| Method | Steps | Cost at the end | F | State error at the start (RMS) |
+| --- | --- | --- | --- | --- |
+| `Minimise(BFGS)` | 308 | 199.98 | 7.649 ± 0.108 | 0.330 |
+| `LeastSquares(LevenbergMarquardt)` | 19 | 199.98 | 7.649 ± 0.108 | 0.330 |
+| `LeastSquares(GaussNewtonCG)` | 18 | 199.98 | 7.649 ± 0.108 | 0.330 |
+| `Ensemble(EKI, n_members=50)` | 50 | 2164 | 7.77 ± 0.42 | 0.876 |
+
+The three gradient methods find the same minimum of $\mathcal{J}$, the Gauss–Newton ones in a sixteenth of the steps of BFGS, because they see the least-squares structure of the cost. The ensemble inversion uses no gradient: on this nonlinear window, with filterax's default `DataMisfitController`, it had not reached a pseudo-time of 1 after its default 50 iterations, so it ends ten times above the minimum (2164 against 199.98), with a state barely closer to the truth than the background (0.93); its F is within its spread of the truth. For the state alone with F = 8, `Variational(StrongFourDVar)` finds the minimum of `Minimise(BFGS)` (cost 204.65, whitened controls equal to $2 \times 10^{-8}$), and `Variational(WeakFourDVar)` with $\sigma_\eta = 10^{-3}$ is $1.4 \times 10^{-3}$ RMS away from it in the initial state, the part the model error absorbs.
+
 ## Read a field along a track
 
 An observation scattered in space and time, such as the sea-surface height an altimeter saw, is a row of `PointObservations`. Its operator is $h = m \circ L \circ o$: the observable $o$ is a field the model can show, which its component names (`Component.observables`, each an `Observable` of `sesmax_core.component`); the reading $L$ is a functax plan from the coordinates of the field's own point and the window's step times to the places and times of the rows, which drops land and renormalises its row; and the instrument $m$ maps the values read to what is measured. A row with `valid` False, outside the window or with no wet tap carries no weight, so a set is padded to a fixed count and a new pass does not compile again. A problem takes one set or several, and their misfits stack.

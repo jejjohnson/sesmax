@@ -5,7 +5,8 @@ A :class:`Problem` holds a model, the state a window starts from, the
 its prior (``{"state": Gaussian(background, 1.0), "params.F": Gaussian(7.0,
 1.0)}``). Four kinds of work differ only in the unknowns, and several methods
 solve one problem. :func:`estimate` runs a :class:`Method` such as
-:class:`Minimise` and returns a :class:`Result`; :func:`simulate` runs the
+:class:`Minimise`, :class:`LeastSquares`, :class:`Ensemble` or
+:class:`Variational` and returns a :class:`Result`; :func:`simulate` runs the
 window at the prior means. Observations scattered in space and time are
 :class:`PointObservations`, read through ``h = m ∘ L ∘ o`` by
 :func:`observation_operator` from an observable a component registers.
@@ -22,6 +23,11 @@ from sesmax_experiment._src.problem.estimate import (
     estimate,
     simulate,
 )
+from sesmax_experiment._src.problem.methods import (
+    Ensemble,
+    LeastSquares,
+    Variational,
+)
 from sesmax_experiment._src.problem.observations import (
     PointObservations,
     observation_operator,
@@ -36,13 +42,16 @@ from sesmax_param.priors import Gaussian
 
 
 __all__ = [
+    "Ensemble",
     "Gaussian",
+    "LeastSquares",
     "Method",
     "Minimise",
     "Observations",
     "PointObservations",
     "Problem",
     "Result",
+    "Variational",
     "Window",
     "estimate",
     "observation_operator",

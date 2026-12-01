@@ -31,6 +31,8 @@ class Result(eqx.Module):
             the priors and the error are right.
         converged: Whether the method reports success.
         n_evaluations: The number of steps the method took.
+        members: The whitened ensemble ``(N_E, D_z)`` of an ensemble method,
+            or ``None``; its spread stands in for ``covariance``.
     """
 
     estimate: dict[str, PyTree]
@@ -42,6 +44,7 @@ class Result(eqx.Module):
     expected_cost: Float[Array, ""]
     converged: Bool[Array, ""]
     n_evaluations: int = eqx.field(static=True)
+    members: Float[Array, "member control"] | None = None
 
     def diagnose(self) -> Mapping[str, Float[Array, ""]]:
         """The cost summaries: start, end, the expected end and their ratio.
@@ -109,19 +112,40 @@ class Minimise(eqx.Module):
             max_steps=self.max_steps,
             throw=False,
         )
-        white = solution.value
-        covariance, dof = _posterior(problem, white) if self.posterior else (None, None)
-        return Result(
-            estimate=problem.decode(white),
-            white=white,
-            covariance=covariance,
-            dof_signal=dof,
-            cost_start=problem.cost(start),
-            cost_end=problem.cost(white),
-            expected_cost=jnp.asarray(0.5 * problem.count),
+        return gauss_newton_result(
+            problem,
+            solution.value,
             converged=solution.result == optx.RESULTS.successful,
             n_evaluations=int(solution.stats["num_steps"]),
+            posterior=self.posterior,
         )
+
+
+def gauss_newton_result(
+    problem: Problem,
+    white: Float[Array, " control"],
+    *,
+    converged: Bool[Array, ""],
+    n_evaluations: int,
+    posterior: bool,
+) -> Result:
+    """The ``Result`` of a gradient method at its minimum ``white``.
+
+    The covariance and ``d_s`` are the whitened Gauss-Newton posterior at the
+    minimum, unless ``posterior`` is ``False``.
+    """
+    covariance, dof = _posterior(problem, white) if posterior else (None, None)
+    return Result(
+        estimate=problem.decode(white),
+        white=white,
+        covariance=covariance,
+        dof_signal=dof,
+        cost_start=problem.cost(jnp.zeros(problem.size)),
+        cost_end=problem.cost(white),
+        expected_cost=jnp.asarray(0.5 * problem.count),
+        converged=converged,
+        n_evaluations=n_evaluations,
+    )
 
 
 def simulate(problem: Problem, *, at: Float[Array, " control"] | None = None) -> Any:
