@@ -82,15 +82,15 @@ class SphericalQGParams(Params):
 
 
 class SphericalQGPhysConsts(PhysConsts):
-    """Frozen physical constants for the spherical QG model.
+    """Physical constants for the spherical QG model.
 
     Args:
         omega: Planet angular velocity (rad/s).
         radius: Planet radius (m).
     """
 
-    omega: float = eqx.field(static=True, default=SPHERE.rotation_rate)
-    radius: float = eqx.field(static=True, default=SPHERE.semi_major)
+    omega: Array = eqx.field(converter=jnp.asarray, default=SPHERE.rotation_rate)
+    radius: Array = eqx.field(converter=jnp.asarray, default=SPHERE.semi_major)
 
 
 class SphericalQGDiagnostics(Diagnostics):
@@ -144,11 +144,12 @@ class SphericalQG(Model):
 
     Args:
         params: Differentiable parameters.
-        consts: Frozen physical constants.
+        consts: Physical constants, array leaves that ``jax.grad`` reaches.
         grid: Spherical Arakawa C-grid.
         ops: gridax's operations on the grid and the mask.
         mask: Optional land/ocean mask (``None`` = all-ocean).
-        f_field: Precomputed Coriolis field at T-points.
+        sin_lat: ``sin(lat)`` at T-points; ``2 Omega`` times it is the Coriolis
+            field.
         wind_forcing: Normalised wind-stress-curl pattern.
         scheme: Scheme of the advective face values.
         cg_tol: Convergence tolerance for the PV inversion, used for
@@ -159,15 +160,20 @@ class SphericalQG(Model):
     """
 
     params: SphericalQGParams
-    consts: SphericalQGPhysConsts = eqx.field(static=True)
+    consts: SphericalQGPhysConsts
     grid: SphericalCGrid2D
     ops: GridOps
     mask: Mask2D | None
-    f_field: Float[Array, "Ny Nx"]
+    sin_lat: Float[Array, "Ny Nx"]
     wind_forcing: Float[Array, "Ny Nx"]
     scheme: Scheme = eqx.field(static=True, default=UPWIND)
     cg_tol: float = eqx.field(static=True, default=1e-6)
     cg_max_steps: int = eqx.field(static=True, default=500)
+
+    @property
+    def f_field(self) -> Float[Array, "Ny Nx"]:
+        """The Coriolis field ``2 Omega sin(lat)`` at T-points, from ``consts``."""
+        return 2.0 * self.consts.omega * self.sin_lat
 
     def _masked(self, field: Float[Array, "Ny Nx"]) -> Float[Array, "Ny Nx"]:
         """``field`` zeroed on land at T-points."""
@@ -499,7 +505,7 @@ class SphericalQG(Model):
         consts = SphericalQGPhysConsts(omega=omega, radius=radius)
 
         lat_T = latitudes(grid)
-        f_field = 2.0 * omega * jnp.sin(lat_T)
+        sin_lat = jnp.sin(lat_T)
         if wind_forcing is not None:
             wind_forcing = jnp.asarray(wind_forcing)
         elif wind_profile == "none":
@@ -513,7 +519,7 @@ class SphericalQG(Model):
             grid=grid,
             ops=GridOps(grid, mask),
             mask=mask,
-            f_field=f_field,
+            sin_lat=sin_lat,
             wind_forcing=wind_forcing,
             scheme=scheme,
             cg_tol=cg_tol,

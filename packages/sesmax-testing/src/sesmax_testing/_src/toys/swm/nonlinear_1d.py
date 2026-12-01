@@ -51,7 +51,7 @@ class NonlinearSW1DParams(Params):
 
 
 class NonlinearSW1DPhysConsts(PhysConsts):
-    """Frozen physical constants for the 1D nonlinear shallow water model.
+    """Physical constants for the 1D nonlinear shallow water model.
 
     Args:
         gravity: Gravitational acceleration g.
@@ -59,9 +59,9 @@ class NonlinearSW1DPhysConsts(PhysConsts):
         H0: Mean layer depth (for diagnostics only).
     """
 
-    gravity: float = eqx.field(static=True, default=9.81)
-    f0: float = eqx.field(static=True, default=1e-4)
-    H0: float = eqx.field(static=True, default=100.0)
+    gravity: Array = eqx.field(converter=jnp.asarray, default=9.81)
+    f0: Array = eqx.field(converter=jnp.asarray, default=1e-4)
+    H0: Array = eqx.field(converter=jnp.asarray, default=100.0)
 
 
 class NonlinearSW1DDiagnostics(Diagnostics):
@@ -87,7 +87,7 @@ class NonlinearShallowWater1D(Model):
 
     Args:
         params: Differentiable parameters (viscosity, drag).
-        consts: Frozen physical constants (g, f₀, H₀).
+        consts: Physical constants (g, f₀, H₀), array leaves.
         grid: 1D Arakawa C-grid.
         ops: gridax's operations on the grid and the mask.
         mask: Optional 1-D Arakawa C-grid mask (``None`` = all-ocean).
@@ -95,7 +95,7 @@ class NonlinearShallowWater1D(Model):
     """
 
     params: NonlinearSW1DParams
-    consts: NonlinearSW1DPhysConsts = eqx.field(static=True)
+    consts: NonlinearSW1DPhysConsts
     grid: CartesianCGrid1D
     ops: GridOps
     mask: Mask1D | None

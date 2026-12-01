@@ -99,7 +99,7 @@ class LinearSW2DParams(Params):
 
 
 class LinearSW2DPhysConsts(PhysConsts):
-    """Frozen physical constants for the 2D linear shallow water model.
+    """Physical constants for the 2D linear shallow water model.
 
     Args:
         gravity: Gravitational acceleration g.
@@ -108,10 +108,10 @@ class LinearSW2DPhysConsts(PhysConsts):
         H0: Mean layer depth.
     """
 
-    gravity: float = eqx.field(static=True, default=9.81)
-    f0: float = eqx.field(static=True, default=1e-4)
-    beta: float = eqx.field(static=True, default=0.0)
-    H0: float = eqx.field(static=True, default=100.0)
+    gravity: Array = eqx.field(converter=jnp.asarray, default=9.81)
+    f0: Array = eqx.field(converter=jnp.asarray, default=1e-4)
+    beta: Array = eqx.field(converter=jnp.asarray, default=0.0)
+    H0: Array = eqx.field(converter=jnp.asarray, default=100.0)
 
 
 class LinearSW2DDiagnostics(Diagnostics):
@@ -139,21 +139,27 @@ class LinearShallowWater2D(Model):
 
     Args:
         params: Differentiable parameters (viscosity, drag).
-        consts: Frozen physical constants (g, f₀, β, H₀).
+        consts: Physical constants (g, f₀, β, H₀), array leaves.
         grid: 2D Arakawa C-grid.
         ops: gridax's operations on the grid and the mask.
         mask: Optional Arakawa C-grid mask (``None`` = all-ocean).
-        f_field: Precomputed Coriolis parameter field f(y).
+        y_offset: ``y - y0`` at the T-points, from the middle of the domain.
         bc_type: Boundary condition type (``"periodic"`` or ``"wall"``).
     """
 
     params: LinearSW2DParams
-    consts: LinearSW2DPhysConsts = eqx.field(static=True)
+    consts: LinearSW2DPhysConsts
     grid: CartesianCGrid2D
     ops: GridOps
     mask: Mask2D | None
-    f_field: Float[Array, "Ny Nx"]
+    y_offset: Float[Array, "Ny Nx"]
     bc_type: str = eqx.field(static=True, default="periodic")
+
+    @property
+    def f_field(self) -> Float[Array, "Ny Nx"]:
+        """The Coriolis field ``f0 + beta (y - y0)`` at T-points, from ``consts``."""
+        consts = self.consts
+        return beta_plane(self.y_offset, f0=consts.f0, beta=consts.beta, y0=0.0)
 
     def vector_field(
         self, t: float, state: PyTree, args: PyTree | None = None
@@ -260,7 +266,7 @@ class LinearShallowWater2D(Model):
         y = jnp.arange(grid.Ny) * grid.spacing("y")
         y0 = Ly / 2.0
         Y = jnp.broadcast_to(y[:, None], (grid.Ny, grid.Nx))
-        f_field = beta_plane(Y, f0=f0, beta=beta, y0=y0)
+        y_offset = Y - y0
 
         return LinearShallowWater2D(
             params=params,
@@ -268,6 +274,6 @@ class LinearShallowWater2D(Model):
             grid=grid,
             ops=ops,
             mask=mask,
-            f_field=f_field,
+            y_offset=y_offset,
             bc_type=bc,
         )

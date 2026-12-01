@@ -77,7 +77,7 @@ class NonlinearSW2DParams(Params):
 
 
 class NonlinearSW2DPhysConsts(PhysConsts):
-    """Frozen physical constants for the 2D nonlinear shallow water model.
+    """Physical constants for the 2D nonlinear shallow water model.
 
     Args:
         gravity: Gravitational acceleration g.
@@ -86,10 +86,10 @@ class NonlinearSW2DPhysConsts(PhysConsts):
         H0: Mean layer depth.
     """
 
-    gravity: float = eqx.field(static=True, default=9.81)
-    f0: float = eqx.field(static=True, default=1e-4)
-    beta: float = eqx.field(static=True, default=0.0)
-    H0: float = eqx.field(static=True, default=100.0)
+    gravity: Array = eqx.field(converter=jnp.asarray, default=9.81)
+    f0: Array = eqx.field(converter=jnp.asarray, default=1e-4)
+    beta: Array = eqx.field(converter=jnp.asarray, default=0.0)
+    H0: Array = eqx.field(converter=jnp.asarray, default=100.0)
 
 
 class NonlinearSW2DDiagnostics(Diagnostics):
@@ -140,11 +140,11 @@ class NonlinearShallowWater2D(Model):
 
     Args:
         params: Differentiable parameters.
-        consts: Frozen physical constants.
+        consts: Physical constants, array leaves that ``jax.grad`` reaches.
         grid: 2D Arakawa C-grid.
         ops: gridax's operations on the grid and the mask.
         mask: Optional Arakawa C-grid mask (``None`` = all-ocean).
-        f_field: Precomputed Coriolis field f(y).
+        y_offset: ``y - y0`` at the T-points, from the middle of the domain.
         free_slip: The potential vorticity on the walls and coasts.
         wind_stress_x: Precomputed x-wind stress pattern (normalised).
         wind_stress_y: Precomputed y-wind stress pattern (normalised).
@@ -153,16 +153,23 @@ class NonlinearShallowWater2D(Model):
     """
 
     params: NonlinearSW2DParams
-    consts: NonlinearSW2DPhysConsts = eqx.field(static=True)
+    consts: NonlinearSW2DPhysConsts
     grid: CartesianCGrid2D
     ops: GridOps
     mask: Mask2D | None
-    f_field: Float[Array, "Ny Nx"]
+    y_offset: Float[Array, "Ny Nx"]
     free_slip: FreeSlip
     wind_stress_x: Float[Array, "Ny Nx"]
     wind_stress_y: Float[Array, "Ny Nx"]
     bc_type: str = eqx.field(static=True, default="periodic")
     scheme: Scheme = eqx.field(static=True, default=UPWIND)
+
+    @property
+    def f_field(self) -> Float[Array, "Ny Nx"]:
+        """The Coriolis field ``f0 + beta (y - y0)`` at T-points, from ``consts``."""
+        return beta_plane(
+            self.y_offset, f0=self.consts.f0, beta=self.consts.beta, y0=0.0
+        )
 
     def _wrap(self, field: Any, at: str) -> Any:
         """``field`` with its ghosts filled on the periodic faces."""
@@ -170,8 +177,9 @@ class NonlinearShallowWater2D(Model):
 
     def _potential_vorticity(self, u: Any, v: Any, h: Any) -> Any:
         """``(zeta + f) / h`` at X-points, with ``f / h`` on walls and coasts."""
-        q = self.ops.sw_potential_vorticity(u, v, h, placed(self.f_field, h, "T"))
-        q = each(lambda array: self.free_slip(array, values(h)), q)
+        f = self.f_field
+        q = self.ops.sw_potential_vorticity(u, v, h, placed(f, h, "T"))
+        q = each(lambda array: self.free_slip(array, values(h), f), q)
         return self._wrap(q, "X")
 
     def _laplacian(self, velocity: Any, at: str) -> Any:
@@ -420,8 +428,8 @@ class NonlinearShallowWater2D(Model):
         :class:`~sesmax_ocean.swm.MultilayerShallowWater2D`, whose ``g_prime``
         holds one reduced gravity per interface.
 
-        ``g_prime`` is a static constant of the model (``consts.gravity``), as
-        ``g`` is, so ``jax.grad`` does not reach it.
+        ``g_prime`` is held as ``consts.gravity``, an array leaf, so ``jax.grad``
+        reaches it as it reaches ``g``.
 
         Args:
             g_prime: Reduced gravity :math:`g' = g \Delta\rho / \rho_0` across
@@ -510,7 +518,8 @@ class NonlinearShallowWater2D(Model):
         y = jnp.arange(grid.Ny) * grid.spacing("y")
         y0 = Ly / 2.0
         Y = jnp.broadcast_to(y[:, None], (grid.Ny, grid.Nx))
-        f_field = beta_plane(Y, f0=f0, beta=beta, y0=y0)
+        y_offset = Y - y0
+        f_field = beta_plane(y_offset, f0=f0, beta=beta, y0=0.0)
 
         # Wind stress pattern (normalised)
         if wind_profile == "single":
@@ -526,7 +535,7 @@ class NonlinearShallowWater2D(Model):
             grid=grid,
             ops=GridOps(grid, mask),
             mask=mask,
-            f_field=f_field,
+            y_offset=y_offset,
             free_slip=FreeSlip.build(
                 grid,
                 mask,

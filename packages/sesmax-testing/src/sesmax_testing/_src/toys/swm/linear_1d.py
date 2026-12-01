@@ -50,7 +50,7 @@ class LinearSW1DParams(Params):
 
 
 class LinearSW1DPhysConsts(PhysConsts):
-    """Frozen physical constants for the 1D linear shallow water model.
+    """Physical constants for the 1D linear shallow water model.
 
     Args:
         gravity: Gravitational acceleration g.
@@ -58,9 +58,9 @@ class LinearSW1DPhysConsts(PhysConsts):
         H0: Mean layer depth.
     """
 
-    gravity: float = eqx.field(static=True, default=9.81)
-    f0: float = eqx.field(static=True, default=1e-4)
-    H0: float = eqx.field(static=True, default=100.0)
+    gravity: Array = eqx.field(converter=jnp.asarray, default=9.81)
+    f0: Array = eqx.field(converter=jnp.asarray, default=1e-4)
+    H0: Array = eqx.field(converter=jnp.asarray, default=100.0)
 
 
 class LinearSW1DDiagnostics(Diagnostics):
@@ -89,14 +89,14 @@ class LinearShallowWater1D(Model):
 
     Args:
         params: Differentiable parameters (viscosity, drag).
-        consts: Frozen physical constants (g, f₀, H₀).
+        consts: Physical constants (g, f₀, H₀), array leaves.
         grid: 1D Arakawa C-grid.
         ops: gridax's operations on the grid and the mask.
         mask: Optional 1-D Arakawa C-grid mask (``None`` = all-ocean).
     """
 
     params: LinearSW1DParams
-    consts: LinearSW1DPhysConsts = eqx.field(static=True)
+    consts: LinearSW1DPhysConsts
     grid: CartesianCGrid1D
     ops: GridOps
     mask: Mask1D | None

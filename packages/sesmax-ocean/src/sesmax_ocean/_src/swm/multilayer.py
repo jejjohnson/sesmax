@@ -82,7 +82,7 @@ class MultilayerSW2DParams(Params):
 
 
 class MultilayerSW2DPhysConsts(PhysConsts):
-    """Frozen physical constants for the multilayer 2D shallow water model.
+    """Physical constants for the multilayer 2D shallow water model.
 
     Args:
         gravity: Gravitational acceleration g.
@@ -91,9 +91,9 @@ class MultilayerSW2DPhysConsts(PhysConsts):
         n_layers: Number of vertical layers.
     """
 
-    gravity: float = eqx.field(static=True, default=9.81)
-    f0: float = eqx.field(static=True, default=1e-4)
-    beta: float = eqx.field(static=True, default=0.0)
+    gravity: Array = eqx.field(converter=jnp.asarray, default=9.81)
+    f0: Array = eqx.field(converter=jnp.asarray, default=1e-4)
+    beta: Array = eqx.field(converter=jnp.asarray, default=0.0)
     n_layers: int = eqx.field(static=True, default=2)
 
 
@@ -160,14 +160,13 @@ class MultilayerShallowWater2D(Model):
 
     Args:
         params: Differentiable parameters.
-        consts: Frozen physical constants.
+        consts: Physical constants, array leaves that ``jax.grad`` reaches.
         grid: 2D Arakawa C-grid.
         ops: gridax's operations on the grid and the mask.
         mask: Optional Arakawa C-grid mask (``None`` = all-ocean).
         strat: Stratification profile (layer depths and reduced gravities).
         modal: Precomputed modal transform.
-        f_field: Precomputed Coriolis field f(y) at T-points.
-        f_field_ml: Coriolis field broadcast to ``(nl, Ny, Nx)``.
+        y_offset: ``y - y0`` at the T-points, from the middle of the domain.
         free_slip: The potential vorticity on the walls and coasts.
         wind_stress_x: Precomputed x-wind stress pattern (normalised).
         wind_stress_y: Precomputed y-wind stress pattern (normalised).
@@ -176,19 +175,32 @@ class MultilayerShallowWater2D(Model):
     """
 
     params: MultilayerSW2DParams
-    consts: MultilayerSW2DPhysConsts = eqx.field(static=True)
+    consts: MultilayerSW2DPhysConsts
     grid: CartesianCGrid2D
     ops: GridOps
     mask: Mask2D | None
     strat: StratificationProfile
     modal: ModalTransform
-    f_field: Float[Array, "Ny Nx"]
+    y_offset: Float[Array, "Ny Nx"]
     free_slip: FreeSlip
-    f_field_ml: Float[Array, "nl Ny Nx"]
     wind_stress_x: Float[Array, "Ny Nx"]
     wind_stress_y: Float[Array, "Ny Nx"]
     bc_type: str = eqx.field(static=True, default="periodic")
     scheme: Scheme = eqx.field(static=True, default=UPWIND)
+
+    @property
+    def f_field(self) -> Float[Array, "Ny Nx"]:
+        """The Coriolis field ``f0 + beta (y - y0)`` at T-points, from ``consts``."""
+        return beta_plane(
+            self.y_offset, f0=self.consts.f0, beta=self.consts.beta, y0=0.0
+        )
+
+    @property
+    def f_field_ml(self) -> Float[Array, "nl Ny Nx"]:
+        """The Coriolis field broadcast to ``(nl, Ny, Nx)``."""
+        return jnp.broadcast_to(
+            self.f_field[None], (self.consts.n_layers, *self.y_offset.shape)
+        )
 
     def _wrap(self, field: Any, at: str) -> Any:
         """``field`` with its ghosts filled on the periodic faces."""
@@ -196,8 +208,9 @@ class MultilayerShallowWater2D(Model):
 
     def _potential_vorticity(self, u: Any, v: Any, h: Any) -> Any:
         """``(zeta + f) / h`` at X-points, with ``f / h`` on walls and coasts."""
+        f = self.f_field
         q = self.ops.sw_potential_vorticity(u, v, h, placed(self.f_field_ml, h, "T"))
-        q = each(lambda array: self.free_slip(array, values(h)), q)
+        q = each(lambda array: self.free_slip(array, values(h), f), q)
         return self._wrap(q, "X")
 
     def _laplacian(self, velocity: Any, at: str) -> Any:
@@ -531,8 +544,8 @@ class MultilayerShallowWater2D(Model):
         y = jnp.arange(grid.Ny) * grid.spacing("y")
         y0 = Ly / 2.0
         Y = jnp.broadcast_to(y[:, None], (grid.Ny, grid.Nx))
-        f_field = beta_plane(Y, f0=f0, beta=beta, y0=y0)
-        f_field_ml = jnp.broadcast_to(f_field[None], (nl, grid.Ny, grid.Nx)).copy()
+        y_offset = Y - y0
+        f_field = beta_plane(y_offset, f0=f0, beta=beta, y0=0.0)
 
         # Wind stress pattern (normalised)
         if wind_profile == "single":
@@ -549,7 +562,7 @@ class MultilayerShallowWater2D(Model):
             mask=mask,
             strat=strat,
             modal=modal,
-            f_field=f_field,
+            y_offset=y_offset,
             free_slip=FreeSlip.build(
                 grid,
                 mask,
@@ -557,7 +570,6 @@ class MultilayerShallowWater2D(Model):
                 f_field,
                 walls=WALLS[bc],
             ),
-            f_field_ml=f_field_ml,
             wind_stress_x=wind_stress_x,
             wind_stress_y=wind_stress_y,
             bc_type=bc,

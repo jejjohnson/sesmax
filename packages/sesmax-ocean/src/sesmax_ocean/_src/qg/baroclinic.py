@@ -80,7 +80,7 @@ class BaroclinicQGParams(Params):
 
 
 class BaroclinicQGPhysConsts(PhysConsts):
-    """Frozen physical constants for the multilayer QG model.
+    """Physical constants for the multilayer QG model.
 
     Args:
         f0: Reference Coriolis parameter (1/s).
@@ -88,8 +88,8 @@ class BaroclinicQGPhysConsts(PhysConsts):
         n_layers: Number of layers.
     """
 
-    f0: float = eqx.field(static=True, default=1e-4)
-    beta: float = eqx.field(static=True, default=1.6e-11)
+    f0: Array = eqx.field(converter=jnp.asarray, default=1e-4)
+    beta: Array = eqx.field(converter=jnp.asarray, default=1.6e-11)
     n_layers: int = eqx.field(static=True, default=2)
 
 
@@ -151,29 +151,37 @@ class BaroclinicQG(Model):
 
     Args:
         params: Differentiable parameters.
-        consts: Frozen physical constants.
+        consts: Physical constants, array leaves that ``jax.grad`` reaches.
         grid: 2D Arakawa C-grid.
         ops: gridax's operations on the grid and the mask.
         mask: Optional Arakawa C-grid mask (``None`` = all-ocean).
         modal: Precomputed modal transform.
         strat: Stratification profile.
-        beta_y: Precomputed beta*(y - y0) field.
+        y_offset: ``y - y0`` at the T-points, from the middle of the domain.
         wind_forcing: Normalised wind stress curl pattern.
-        helmholtz_lambdas: f0^2 * eigenvalues per mode, shape ``(nl,)``.
         poisson_bc: Spectral solver BC type for PV inversion.
     """
 
     params: BaroclinicQGParams
-    consts: BaroclinicQGPhysConsts = eqx.field(static=True)
+    consts: BaroclinicQGPhysConsts
     grid: CartesianCGrid2D
     ops: GridOps
     mask: Mask2D | None
     modal: ModalTransform
     strat: StratificationProfile
-    beta_y: Float[Array, "Ny Nx"]
+    y_offset: Float[Array, "Ny Nx"]
     wind_forcing: Float[Array, "Ny Nx"]
-    helmholtz_lambdas: Array
     poisson_bc: str = eqx.field(static=True, default="dst")
+
+    @property
+    def beta_y(self) -> Float[Array, "Ny Nx"]:
+        """The planetary vorticity ``beta (y - y0)``, read from ``consts.beta``."""
+        return self.consts.beta * self.y_offset
+
+    @property
+    def helmholtz_lambdas(self) -> Array:
+        """``f0^2`` times the modal eigenvalues, shape ``(nl,)``, from ``consts``."""
+        return self.consts.f0**2 * self.modal.eigenvalues
 
     def _invert_pv(self, q: Float[Array, "nl Ny Nx"]) -> Float[Array, "nl Ny Nx"]:
         r"""Recover streamfunction from layer PV anomaly.
@@ -470,9 +478,8 @@ class BaroclinicQG(Model):
 
         nl = strat.nl
 
-        # Modal transform and Helmholtz parameters
+        # Modal transform (consts.f0 squared scales its eigenvalues)
         modal = ModalTransform.from_stratification(strat, f0)
-        helmholtz_lambdas = f0**2 * modal.eigenvalues
 
         params = BaroclinicQGParams(
             lateral_viscosity=as_parameter(lateral_viscosity),
@@ -481,11 +488,11 @@ class BaroclinicQG(Model):
         )
         consts = BaroclinicQGPhysConsts(f0=f0, beta=beta, n_layers=nl)
 
-        # Precompute beta*y field
+        # y - y0, which consts.beta multiplies
         y = jnp.arange(grid.Ny) * grid.spacing("y")
         y0 = Ly / 2.0
         Y = jnp.broadcast_to(y[:, None], (grid.Ny, grid.Nx))
-        beta_y = beta * (Y - y0)
+        y_offset = Y - y0
 
         # Wind forcing profile (normalised curl of wind stress)
         if wind_profile == "single":
@@ -502,8 +509,7 @@ class BaroclinicQG(Model):
             mask=mask,
             modal=modal,
             strat=strat,
-            beta_y=beta_y,
+            y_offset=y_offset,
             wind_forcing=wind_forcing,
-            helmholtz_lambdas=helmholtz_lambdas,
             poisson_bc=poisson_bc,
         )
