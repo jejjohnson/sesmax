@@ -8,10 +8,12 @@ a linear decay with a closed-form trajectory.
 
 from __future__ import annotations
 
+import diffrax
 import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
+import optimistix as optx
 import pytest
 from jaxtyping import Array, PyTree
 
@@ -122,3 +124,145 @@ def test_model_step_is_a_pipekit_operator_over_time_and_state(model, state0):
     assert float(t1) == pytest.approx(DT)
     np.testing.assert_allclose(s1.x, model.step(state0, DT).x, rtol=1e-6)
     assert eqx.is_array(s1.x)
+
+
+# ---------------------------------------------------------------------------
+# The adjoint of a rollout (#269)
+# ---------------------------------------------------------------------------
+
+
+class DirectAdjoint:
+    """A spec, matched by its class name as integrix's resolver does."""
+
+
+def _final_x(model, state0, rate, adjoint):
+    tuned = eqx.tree_at(lambda m: m.params.rate, model, rate)
+    traj = rollout(tuned, state0, dt=DT, n_steps=4, adjoint=adjoint)
+    return traj.x[-1]
+
+
+def test_the_default_adjoint_has_no_forward_mode(model, state0):
+    """Pins why ``adjoint`` exists: diffrax's default refuses a JVP."""
+    with pytest.raises(TypeError):
+        jax.jvp(
+            lambda r: _final_x(model, state0, r, None),
+            (jnp.asarray(0.5),),
+            (jnp.asarray(1.0),),
+        )
+
+
+@pytest.mark.parametrize("adjoint", [diffrax.DirectAdjoint(), DirectAdjoint()])
+def test_a_direct_adjoint_gives_the_forward_derivative(model, state0, adjoint):
+    """d x(t) / d r = -t x(t) for dx/dt = -r x, up to the stepper's error."""
+    rate = jnp.asarray(0.5)
+    x, dx = jax.jvp(
+        lambda r: _final_x(model, state0, r, adjoint), (rate,), (jnp.asarray(1.0),)
+    )
+    t = 4 * DT
+    np.testing.assert_allclose(dx, -t * x, rtol=1e-4)
+
+
+def test_a_spec_and_a_diffrax_adjoint_give_the_same_rollout(model, state0):
+    a = rollout(model, state0, dt=DT, n_steps=5, adjoint=DirectAdjoint())
+    b = rollout(model, state0, dt=DT, n_steps=5, adjoint=diffrax.DirectAdjoint())
+    np.testing.assert_array_equal(a.x, b.x)
+
+
+def test_no_adjoint_gives_the_rollout_of_before(model, state0):
+    """``adjoint=None`` passes nothing to ``step``: bitwise the loop."""
+    traj = rollout(model, state0, dt=DT, n_steps=5, adjoint=None)
+    state = state0
+    for k in range(5):
+        state = model.step(state, DT, t0=k * DT)
+        np.testing.assert_array_equal(traj.x[k], state.x)
+
+
+@pytest.mark.slow
+def test_rollout_loss_forwards_the_adjoint(model, state0):
+    ref = rollout(model, state0, dt=DT, n_steps=3)
+    wrong = eqx.tree_at(lambda m: m.params.rate, model, jnp.asarray(0.7))
+
+    def grad(adjoint):
+        return eqx.filter_grad(
+            lambda m: rollout_loss(m, state0, ref, dt=DT, adjoint=adjoint)
+        )(wrong).params.rate
+
+    np.testing.assert_allclose(grad(diffrax.DirectAdjoint()), grad(None), rtol=1e-10)
+    # Forward mode reaches the loss only through the adjoint it was given.
+    jax.jvp(
+        lambda r: rollout_loss(
+            eqx.tree_at(lambda m: m.params.rate, model, r),
+            state0,
+            ref,
+            dt=DT,
+            checkpoint=False,
+            adjoint=diffrax.DirectAdjoint(),
+        ),
+        (jnp.asarray(0.7),),
+        (jnp.asarray(1.0),),
+    )
+
+
+def test_model_step_records_its_adjoint(model):
+    step = ModelStep(model=model, dt=DT, adjoint=diffrax.DirectAdjoint())
+    assert step.get_config()["adjoint"] == "DirectAdjoint"
+    assert ModelStep(model=model, dt=DT).get_config()["adjoint"] is None
+
+
+@pytest.mark.slow
+def test_levenberg_marquardt_fits_a_rate_through_a_rollout(model, state0):
+    """Gauss-Newton needs forward mode; with ``DirectAdjoint`` it recovers the rate."""
+    obs = rollout(model, state0, dt=DT, n_steps=6).x
+
+    def residual(rate, adjoint):
+        return (_traj_x(model, state0, rate, adjoint) - obs).ravel()
+
+    solver = optx.LevenbergMarquardt(rtol=1e-10, atol=1e-10)
+    sol = optx.least_squares(
+        residual, solver, jnp.asarray(0.2), args=diffrax.DirectAdjoint(), max_steps=50
+    )
+    np.testing.assert_allclose(sol.value, 0.5, rtol=1e-6)
+    with pytest.raises(TypeError):
+        optx.least_squares(residual, solver, jnp.asarray(0.2), args=None, max_steps=50)
+
+
+def _traj_x(model, state0, rate, adjoint):
+    tuned = eqx.tree_at(lambda m: m.params.rate, model, rate)
+    return rollout(tuned, state0, dt=DT, n_steps=6, adjoint=adjoint).x
+
+
+@pytest.mark.slow
+def test_the_implicit_gradient_of_a_bilevel_problem_runs_through_a_rollout(
+    model, state0
+):
+    """An outer loss of an inner minimiser, by the implicit function theorem.
+
+    Inner: x̂₀(λ) = argmin ½‖x(t; x₀) - y‖² + ½λ‖x₀‖².
+    Outer: L(λ) = ½‖x̂₀(λ) - x₀ᵗʳᵘᵉ‖².
+    The implicit gradient differentiates the inner gradient once more, which
+    is forward mode through the rollout.
+    """
+    y = rollout(model, state0, dt=DT, n_steps=4).x[-1]
+
+    def inner(x0, lam):
+        x = rollout(
+            model, Scalar(x=x0), dt=DT, n_steps=4, adjoint=diffrax.DirectAdjoint()
+        ).x[-1]
+        return 0.5 * jnp.sum((x - y) ** 2) + 0.5 * lam * jnp.sum(x0**2)
+
+    def outer(lam):
+        sol = optx.minimise(
+            inner,
+            optx.BFGS(rtol=1e-12, atol=1e-12),
+            jnp.zeros_like(state0.x),
+            args=lam,
+            adjoint=optx.ImplicitAdjoint(),
+            max_steps=200,
+        )
+        return 0.5 * jnp.sum((sol.value - state0.x) ** 2)
+
+    lam = jnp.asarray(0.3)
+    g = jax.grad(outer)(lam)
+    h = 1e-4
+    fd = (outer(lam + h) - outer(lam - h)) / (2 * h)
+    np.testing.assert_allclose(g, fd, rtol=1e-3)
