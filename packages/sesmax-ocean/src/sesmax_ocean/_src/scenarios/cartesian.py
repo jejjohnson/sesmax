@@ -10,6 +10,7 @@ from typing import Any
 
 import equinox as eqx
 import jax.numpy as jnp
+import numpy as np
 from gridax import Mask2D
 from jaxtyping import Array, Float
 
@@ -275,12 +276,45 @@ def _reparam_multilayer_qg(
 def _barotropic_qg(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, State]:
     name = "barotropic_qg"
     no_layers(name, spec)
-    starts_from(name, scenario, "at_rest")
+    kind = starts_from(name, scenario, "at_rest", "random_vorticity")
     model = BarotropicQG.create(
         **_box(name, scenario), **model_params(name, spec, _FRICTION)
     )
     model = _with_wind(name, model, scenario, _CURL_WIND)
+    if kind == "random_vorticity":
+        return model, BarotropicQGState(q=_random_vorticity(name, scenario, model))
     return model, _no_vorticity(model)
+
+
+def _random_vorticity(
+    name: str, scenario: Scenario, model: Any
+) -> Float[Array, "Ny Nx"]:
+    """A vorticity of random phases with a ring spectrum, zero on the walls.
+
+    The field is a sine series ``sum a_mn sin(m pi x / Lx) sin(n pi y / Ly)``,
+    which vanishes on the walls at the corners ``0`` and ``N``. Each ``a_mn`` is
+    a standard normal draw of the generator ``seed`` times the envelope
+    ``exp(-(K - k_peak)**2 / (2 k_width**2))`` of the mode number
+    ``K = sqrt(m**2 + n**2)``, and the field is scaled to the root mean square
+    ``amplitude`` (1/s) over the interior.
+    """
+    number = initial_params(
+        name,
+        scenario,
+        {"amplitude": 1.0e-5, "k_peak": 6.0, "k_width": 2.0, "seed": 0.0},
+    )
+    nx, ny = model.grid.Nx - 2, model.grid.Ny - 2
+    rng = np.random.default_rng(int(number["seed"]))
+    m, n = np.arange(1, nx), np.arange(1, ny)
+    K = np.hypot(m[None, :], n[:, None])
+    envelope = np.exp(-0.5 * ((K - number["k_peak"]) / number["k_width"]) ** 2)
+    coefficients = envelope * rng.standard_normal(K.shape)
+    # sin(m pi i / nx) on the points i = 0, ..., nx + 1 of the array.
+    sin_x = np.sin(np.pi * np.outer(m, np.arange(nx + 2)) / nx)
+    sin_y = np.sin(np.pi * np.outer(n, np.arange(ny + 2)) / ny)
+    q = sin_y.T @ coefficients @ sin_x
+    rms = np.sqrt(np.mean(q[1:-1, 1:-1] ** 2))
+    return jnp.asarray(number["amplitude"] * q / rms)
 
 
 def _no_vorticity(model: BarotropicQG) -> BarotropicQGState:

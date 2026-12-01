@@ -21,7 +21,9 @@ def _double_gyre(**blocks: Any) -> Scenario:
 
 
 def test_the_scenarios_are_somax_s() -> None:
+    """somax's, and decaying turbulence, which is sesmax's own."""
     assert {name: entry.geometry_kind for name, entry in SCENARIOS.items()} == {
+        "decaying_turbulence": "rectangular",
         "double_gyre": "rectangular",
         "global_ocean": "spherical_cap",
         "gulf_stream": "real_basin",

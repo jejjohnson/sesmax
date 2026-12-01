@@ -126,7 +126,7 @@ The Navier–Stokes equations are therefore in the package twice, as its top and
 
 | The question is about | Use | Because | It cannot show |
 | --- | --- | --- | --- |
-| a method, on a flow with a cascade | `BarotropicQG` with $\beta = 0$ | the cheapest chaotic flow on a grid | anything of an ocean |
+| a method, on a flow with a cascade | `BarotropicQG` with $\beta = 0$, the scenario `decaying_turbulence` (config `decaying_turbulence_bt_qg.yaml`) | the cheapest chaotic flow on a grid | anything of an ocean |
 | gyres, a western boundary current, Rossby waves | `BarotropicQG` | one scalar, one Poisson solve per evaluation | eddies from baroclinic instability |
 | mapping sea-surface height between altimeter tracks | 1.5-layer quasi-geostrophy, when sesmax#233 lands; `BaroclinicQG` until then | the height is the state, and the first deformation radius sets its scale | waves, and the flow below the thermocline |
 | mesoscale eddies and their energy | `BaroclinicQG` | baroclinic instability needs two layers or more | fronts, large changes of thickness |
@@ -609,7 +609,7 @@ Counted at sesmax `a34e46c`: 6,992 lines of source, 497 test functions in 37 fil
 | a QG prior against DUACS, as a benchmark | open | sesmax#236 |
 | the spectral models | open | sesmax#215 to sesmax#221 |
 | a 1.5-layer quasi-geostrophic model in sea-surface height, and a linear shallow-water model of internal tides | open | sesmax#233 |
-| two-dimensional Navier–Stokes, as `BarotropicQG` with `beta=0` | runs today; a scenario of decaying turbulence is proposed | `sesmax_ocean.qg` |
+| two-dimensional Navier–Stokes, as `BarotropicQG` with `beta=0` | runs today, with the scenario `decaying_turbulence` | `sesmax_ocean.qg` |
 | the linear shallow-water models, `IncompressibleNS2D` | merged, as toys | `sesmax_core.testing` |
 | a release | not yet | release-please, with the umbrella |
 | archiving somax | open | sesmax#194 |

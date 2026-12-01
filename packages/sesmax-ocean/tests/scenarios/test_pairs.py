@@ -28,6 +28,7 @@ PLANE = {
 }
 SPHERE = {"spherical_qg", "spherical_swm"}
 PAIRS = {
+    "decaying_turbulence": {"barotropic_qg"},
     "double_gyre": PLANE,
     "global_ocean": set(),
     "gulf_stream": PLANE,

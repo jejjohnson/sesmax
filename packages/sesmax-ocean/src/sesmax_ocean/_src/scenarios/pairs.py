@@ -32,6 +32,14 @@ INCOMPATIBLE: frozenset[tuple[str, str]] = frozenset(
 )
 
 
+#: Scenarios that run on some models only, and those models. Decaying turbulence is
+#: the barotropic vorticity equation with beta = 0; the other models on a plane have
+#: no random-vorticity start.
+ONLY: dict[str, frozenset[str]] = {
+    "decaying_turbulence": frozenset({"barotropic_qg"}),
+}
+
+
 class IncompatiblePairError(ValueError):
     """A scenario and a model that do not go together."""
 
@@ -55,6 +63,8 @@ def why_not(scenario: ScenarioEntry, model: ModelEntry) -> str | None:
     """
     if (scenario.name, model.name) in INCOMPATIBLE:
         return "the domain reaches a pole, where the model has a wall"
+    if scenario.name in ONLY and model.name not in ONLY[scenario.name]:
+        return f"the scenario runs on {sorted(ONLY[scenario.name])} only"
     needed = "spherical" if scenario.geometry_kind == "spherical_cap" else "cartesian"
     if model.coordinates != needed:
         return (

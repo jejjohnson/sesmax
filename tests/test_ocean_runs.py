@@ -37,7 +37,13 @@ def test_a_config_builds(path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "name", ["doublegyre_bt_qg", "doublegyre_bt_qg_nondim", "swm_jet"]
+    "name",
+    [
+        "decaying_turbulence_bt_qg",
+        "doublegyre_bt_qg",
+        "doublegyre_bt_qg_nondim",
+        "swm_jet",
+    ],
 )
 def test_a_config_runs(name: str, tmp_path: Path) -> None:
     """Ten steps on its debug grid, with the checks it asks for."""
