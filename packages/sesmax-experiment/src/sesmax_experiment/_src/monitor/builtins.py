@@ -17,6 +17,7 @@ Monitor                      Severity
 ``ThroughputMonitor``        MONITOR
 ``WatchdogMonitor``          FAIL-HARD
 ``SteadyStateMonitor``       ENDS EARLY, complete
+``SignalMonitor``            STOPS, resumable
 ============================ ==================
 
 Monitors read the state and the model's diagnostics on the host, between
@@ -33,7 +34,9 @@ from __future__ import annotations
 
 import dataclasses
 import math
+import signal
 import time
+from collections.abc import Sequence
 from typing import Any
 
 import jax
@@ -465,6 +468,73 @@ class SteadyStateMonitor(BaseMonitor):
                 f"{self.patience} chunks in a row"
             ),
         )
+
+
+class SignalMonitor(BaseMonitor):
+    """Stop the run, resumably, at the next edge after a signal.
+
+    A scheduler that takes a node back sends a signal, not a wall-time budget. The
+    handlers installed at the start of the run only note the signal, and the next
+    chunk edge stops the run with a resumable verdict, so a stop is at most one
+    chunk late. The state is good, so ``sesmax_experiment.sim`` writes a checkpoint
+    and ``sesmax-experiment`` exits with 75; the rest of the run, from that
+    checkpoint, takes the steps of the uninterrupted one.
+
+    The handlers that were there before are put back at the end of the run. A
+    handler can only be installed from the main thread of the interpreter, so a
+    run elsewhere raises ``ValueError`` at its start. ``sesmax-experiment``
+    installs this monitor on every run; ``simulate`` called from Python does not,
+    unless it is given one.
+
+    Args:
+        signals: The signals that stop the run.
+
+    Examples:
+        >>> import os, signal
+        >>> from sesmax_experiment.monitor import ChunkInfo, SignalMonitor
+        >>> monitor = SignalMonitor()
+        >>> monitor.on_run_start(None, None, spec=None)
+        >>> info = ChunkInfo(0, 10, 0.0, 1.0, 0.0, False)
+        >>> monitor.on_chunk_end(None, None, info).terminate
+        False
+        >>> os.kill(os.getpid(), signal.SIGTERM)
+        >>> verdict = monitor.on_chunk_end(None, None, info)
+        >>> verdict.terminate, verdict.resumable, verdict.reason
+        (True, True, 'received SIGTERM')
+        >>> monitor.on_run_end(None, None, ok=False)
+    """
+
+    name = "signal"
+
+    def __init__(
+        self, signals: Sequence[signal.Signals] = (signal.SIGTERM, signal.SIGINT)
+    ) -> None:
+        self.signals = tuple(signals)
+        self._received: int | None = None
+        self._previous: dict[int, Any] = {}
+
+    def _note(self, number: int, frame: Any) -> None:
+        if self._received is None:
+            self._received = number
+
+    def on_run_start(self, model: Any, state0: Any, *, spec: Any) -> None:
+        self._received = None
+        for number in self.signals:
+            self._previous[number] = signal.signal(number, self._note)
+
+    def on_chunk_end(self, model: Any, state: Any, info: ChunkInfo) -> MonitorVerdict:
+        if self._received is None:
+            return MonitorVerdict()
+        return MonitorVerdict(
+            terminate=True,
+            reason=f"received {signal.Signals(self._received).name}",
+            resumable=True,
+        )
+
+    def on_run_end(self, model: Any, final_state: Any, *, ok: bool) -> None:
+        for number, previous in self._previous.items():
+            signal.signal(number, previous)
+        self._previous = {}
 
 
 def default_monitors() -> list[BaseMonitor]:

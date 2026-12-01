@@ -10,7 +10,12 @@ from cyclopts import App, Parameter
 from loguru import logger
 
 from sesmax_experiment._src.components import components
-from sesmax_experiment._src.monitor import Monitor, WatchdogMonitor, default_monitors
+from sesmax_experiment._src.monitor import (
+    Monitor,
+    SignalMonitor,
+    WatchdogMonitor,
+    default_monitors,
+)
 from sesmax_experiment._src.run.schedules import every_chunks, every_wall_seconds
 from sesmax_experiment._src.sim import runner
 from sesmax_experiment._src.sim.checkpoints import Checkpointing
@@ -19,7 +24,11 @@ from sesmax_experiment._src.sim.spec import RunSpec, load_yaml
 
 app = App(
     name="sesmax-experiment",
-    help="Run sesmax models from a YAML spec: fresh runs, spinups, restarts.",
+    help=(
+        "Run sesmax models from a YAML spec: fresh runs, spinups, restarts. "
+        "SIGTERM or SIGINT stops a run at the next chunk edge, with a checkpoint "
+        "to restart from and exit code 75."
+    ),
     version_flags=["--version", "-V"],
 )
 
@@ -79,10 +88,11 @@ def _load(config: Path, *, debug: bool) -> RunSpec:
 
 
 def _monitors(max_wall_seconds: float | None) -> list[Monitor]:
-    """The default monitors, and one that watches the wall time."""
+    """The default monitors, one that watches the wall time, and the signals."""
     monitors: list[Monitor] = [*default_monitors()]
     if max_wall_seconds is not None:
         monitors.append(WatchdogMonitor(max_wall_s=max_wall_seconds))
+    monitors.append(SignalMonitor())
     return monitors
 
 
