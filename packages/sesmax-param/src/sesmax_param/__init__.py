@@ -12,6 +12,9 @@ out of ``sesmax_core`` (sesmax#261) and the parameterizations:
 - :mod:`sesmax_param.parameterizations`: the terms that read the state, as
   :class:`Parameterization` subclasses: linear and quadratic drag, Rayleigh
   relaxation, and harmonic and biharmonic diffusion (sesmax#262).
+- :mod:`sesmax_param.priors`: priors on leaves (:func:`with_prior`,
+  :func:`lognormal`) and :func:`priors`, which reads them by path
+  (sesmax#263).
 
 The slot they plug into stays in the core: ``Term`` and its algebra,
 ``ForcingProtocol``, ``ForcingTerm``, ``add_to`` and ``add_vector_to``.
@@ -57,6 +60,14 @@ from sesmax_param.parameterizations import (
     QuadraticDrag,
     RayleighRelaxation,
 )
+from sesmax_param.priors import (
+    Gaussian,
+    WithPrior,
+    lognormal,
+    path_name,
+    priors,
+    with_prior,
+)
 
 
 __version__ = "0.0.0"  # x-release-please-version
@@ -66,6 +77,7 @@ __all__ = [
     "BiharmonicDiffusion",
     "ConstantInTime",
     "FourierInTime",
+    "Gaussian",
     "GaussianWindowsInTime",
     "HarmonicDiffusion",
     "HatInTime",
@@ -82,9 +94,13 @@ __all__ = [
     "WindCurl2D",
     "WindStress2D",
     "WindStress3D",
+    "WithPrior",
     "__version__",
     "control_filter",
+    "lognormal",
     "matern_spectral_density",
+    "path_name",
+    "priors",
     "spatial_from_divfree",
     "spatial_from_eof",
     "spatial_from_fourier",
@@ -95,4 +111,5 @@ __all__ = [
     "spatial_from_wavelet",
     "tile_in_time",
     "wind_stress_tendency",
+    "with_prior",
 ]
