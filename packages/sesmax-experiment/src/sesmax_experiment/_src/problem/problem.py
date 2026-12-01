@@ -9,6 +9,8 @@ import diffrax as dfx
 import equinox as eqx
 import jax
 import jax.numpy as jnp
+import jax.tree_util as jtu
+import paramax
 from jax.flatten_util import ravel_pytree
 from jaxtyping import Array, Bool, Float, PyTree
 
@@ -94,6 +96,25 @@ def _set(root: Any, parts: list[str], value: Any) -> Any:
     return eqx.tree_at(lambda r: _get(r, parts), root, value)
 
 
+def _reject_transforms(path: str, target: Any) -> None:
+    """Raise if an unknown holds a constrained leaf such as ``positive(8.0)``.
+
+    A ``paramax.Parameterize`` keeps its transform (``softplus``) as a leaf,
+    which cannot be a control, and a prior on the constrained value would
+    not say what the stored value is.
+    """
+    leaves = jtu.tree_leaves(
+        target, is_leaf=lambda leaf: isinstance(leaf, paramax.Parameterize)
+    )
+    if any(isinstance(leaf, paramax.Parameterize) for leaf in leaves):
+        raise ValueError(
+            f"The unknown {path!r} holds a constrained leaf (a paramax "
+            "Parameterize, such as positive(...)). Put the prior on the "
+            "unconstrained value: store the leaf with sesmax_param.with_prior "
+            "instead of positive, or name the unconstrained leaf in the path."
+        )
+
+
 def priors(model: Any, state: PyTree) -> dict[str, Gaussian]:
     """All the priors the packages below declare for a model and a background.
 
@@ -167,7 +188,9 @@ class Problem(eqx.Module):
             node = _get(self.state, parts[1:])
         else:
             node = _get(self.model, parts)
-        return node.stored if isinstance(node, WithPrior) else node
+        target = node.stored if isinstance(node, WithPrior) else node
+        _reject_transforms(path, target)
+        return target
 
     def _layout(self) -> list[tuple[str, Gaussian, Array, Array, Callable]]:
         layout = []
