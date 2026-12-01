@@ -43,12 +43,14 @@ def _located(read: Callable[[PyTree], Array], loc: str) -> Callable[[PyTree], CF
 
 def _quasi_geostrophic(model: Model) -> dict[str, Callable[[PyTree], CField]]:
     """``η = f ψ₁ / g`` at T, and ``u = -∂ᵧψ₁``, ``v = ∂ₓψ₁`` where computed."""
+    # A prior on a leaf (sesmax_param.with_prior) wraps it, so the constants are
+    # read from the unwrapped model.
     unwrapped = paramax.unwrap(model)
     layered = isinstance(model, BaroclinicQG)
     # The barotropic and spherical models are rigid-lid and carry no gravity: the
     # height is the one a free surface at standard gravity would have.
-    g = model.strat.g_prime[0] if layered else STANDARD.standard_gravity
-    f = model.f_field if isinstance(model, SphericalQG) else model.consts.f0
+    g = unwrapped.strat.g_prime[0] if layered else STANDARD.standard_gravity
+    f = unwrapped.f_field if isinstance(model, SphericalQG) else unwrapped.consts.f0
 
     def top(field: Array) -> Array:
         return field[0] if layered else field
@@ -86,11 +88,13 @@ def _quasi_geostrophic(model: Model) -> dict[str, Callable[[PyTree], CField]]:
 def _shallow_water(model: Model) -> dict[str, Callable[[PyTree], CField]]:
     """``η = Σₖ hₖ - Σₖ Hₖ`` at T, and the top layer's ``u`` at U and ``v`` at V."""
     layered = isinstance(model, MultilayerShallowWater2D | ReparameterizedQG)
+    # A prior on a leaf wraps it, so the rest depth is read unwrapped.
+    unwrapped = paramax.unwrap(model)
     if layered:
-        swm = model.swm if isinstance(model, ReparameterizedQG) else model
+        swm = unwrapped.swm if isinstance(model, ReparameterizedQG) else unwrapped
         rest = swm.strat.H.sum()
     else:
-        rest = model.consts.H0
+        rest = unwrapped.consts.H0
 
     def ssh(state: PyTree) -> Array:
         h = values(state.h)
