@@ -15,11 +15,11 @@ Each distribution lives in `packages/<dist>/` with its own `pyproject.toml`, `sr
 | Tier | Distribution | Import | Holds | Status |
 |---|---|---|---|---|
 | — | `sesmax` | `sesmax` | code-free umbrella that installs the packages | scaffolded |
-| 2 | `sesmax-couple` | `sesmax_couple` | flux exchange, regridding, coupled runs | later |
-| 1 | `sesmax-ocean` | `sesmax_ocean` | the ocean models, their scenarios and run configs, checks, metrics and forcing presets | moved from somax (#152, #186) |
-| 1 | `sesmax-testing` | `sesmax_testing` | the toy models (Lorenz systems, 1D and 2D PDEs, linear shallow water) that the tests and tutorials run on; a development dependency, imported by no package at run time | moved from the core (#257) |
+| 3 | `sesmax-couple` | `sesmax_couple` | flux exchange, regridding, coupled runs | later |
+| 2 | `sesmax-ocean` | `sesmax_ocean` | the ocean models, their scenarios and run configs, checks, metrics and forcing presets | moved from somax (#152, #186) |
+| 2 | `sesmax-testing` | `sesmax_testing` | the toy models (Lorenz systems, 1D and 2D PDEs, linear shallow water) that the tests and tutorials run on; a development dependency, imported by no package at run time | moved from the core (#257) |
+| 2 | `sesmax-experiment` | `sesmax_experiment` | runs of models in chunks or from a run spec, their monitors and checkpoints; names no component | the run loop is moving from somax (#186) |
 | 1 | `sesmax-param` | `sesmax_param` | the terms of a right-hand side whose form is ours to choose: forcing and its reduced-order bases, the parameterizations (drag, relaxation, diffusion) and priors on leaves, with model error to follow; imports only the core | started (#261, #262, #263) |
-| 1 | `sesmax-experiment` | `sesmax_experiment` | runs of models in chunks or from a run spec, their monitors and checkpoints; names no component | the run loop is moving from somax (#186) |
 | 0 | `sesmax-core` | `sesmax_core` | state and parameter types, term algebra, steppers, the forcing slot and covariates, scales, DA adapters, I/O | moved from somax; first release 0.1.0 |
 
 The public API of each package is its top-level `__all__`, plus its public submodules.
