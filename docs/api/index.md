@@ -66,6 +66,7 @@ The [capability index](capabilities.md) lists every public name on one page, wit
 | [Model checks](ocean_checks.md) | `check_pv_inversion`, `check_static_stability` |
 | [Resolution checks](ocean_resolution.md) | `check_munk_width`, `check_stommel_width`, `check_deformation_radius`, `check_equatorial_deformation_radius`, `AssertionFailedError` |
 | [Metrics](ocean_eval.md) | `rms_divergence`, `total_enstrophy`, `kinetic_energy`, `geostrophic_imbalance`, `qg_balance_residual`, `compute_eval_metrics` |
+| [Observables](ocean_observables.md) | `ocean_observables` |
 | [Priors](ocean_priors.md) | `ocean_priors` |
 | [Forcing presets](ocean_forcing.md) | `ssh_geostrophic`, `sss_coastal`, `sst_frontal`, `geostrophic_currents` |
 
