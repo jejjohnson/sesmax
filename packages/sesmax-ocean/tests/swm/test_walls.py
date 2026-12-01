@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 from gridax import CField
 
+import sesmax_testing as sxt
 from sesmax_ocean.swm import (
     MultilayerShallowWater2D,
     MultilayerSW2DState,
@@ -50,3 +52,23 @@ def test_no_flow_through_the_walls(name: str, located: bool) -> None:
     # The face beyond the wall is a ghost, the odd image of the one inside.
     np.testing.assert_array_equal(u[..., -1], -u[..., -3])
     np.testing.assert_array_equal(v[..., -1, :], -v[..., -3, :])
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", list(MODELS))
+def test_a_run_between_walls_keeps_its_boundary_conditions(name: str) -> None:
+    """20 steps from a random state: the wall faces and the ghosts hold (#183, #185)."""
+    model_class, state_class, layers = MODELS[name]
+    shape = (*layers, 26, 34)
+    rng = np.random.default_rng(0)
+    with jax.enable_x64(True):
+        model = model_class.create(nx=32, ny=24, Lx=1e6, Ly=8e5, bc="wall")
+        depth = 500.0 if name == "nonlinear" else model.strat.H[:, None, None]
+        state = state_class(
+            h=depth + jnp.asarray(rng.normal(size=shape)),
+            u=0.1 * jnp.asarray(rng.normal(size=shape)),
+            v=0.1 * jnp.asarray(rng.normal(size=shape)),
+        )
+    case = sxt.Case(name=name, model=model, state=state, dt=60.0, n_steps=20)
+    for report in sxt.boundary(case):
+        report.raise_if_failed()

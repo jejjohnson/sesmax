@@ -1,17 +1,22 @@
 """Guards on the public API surface of ``sesmax_testing``.
 
-The toys are exported from the top level and nowhere else: the package has no
-public submodule. A name that leaves ``__all__`` or stops importing fails here.
+The toys are exported from the top level and nowhere else. The checks have one
+public submodule, ``checks``, and are exported from the top level too. A name that
+leaves ``__all__`` or stops importing fails here.
 """
 
 from __future__ import annotations
 
+import importlib
 import pkgutil
 from pathlib import Path
 
 import pytest
 
 import sesmax_testing
+
+
+SUBMODULES = ["checks"]
 
 
 def test_version_is_a_dotted_string() -> None:
@@ -31,16 +36,25 @@ def test_every_exported_name_is_importable(name: str) -> None:
 
 def test_the_toys_keep_their_names() -> None:
     """75 names moved from ``sesmax_core.testing``, spelled as before (#257)."""
-    assert len(set(sesmax_testing.__all__) - {"__version__"}) == 75
+    checks = set(importlib.import_module("sesmax_testing.checks").__all__)
+    assert len(set(sesmax_testing.__all__) - {"__version__"} - checks) == 75
 
 
-def test_no_public_submodules() -> None:
+def test_submodules_are_exactly_the_public_ones() -> None:
     found = {
         info.name
         for info in pkgutil.iter_modules(sesmax_testing.__path__)
         if not info.name.startswith("_")
     }
-    assert found == set()
+    assert found == set(SUBMODULES)
+
+
+@pytest.mark.parametrize("name", SUBMODULES)
+def test_submodule_all_is_sorted_and_exported(name: str) -> None:
+    module = importlib.import_module(f"sesmax_testing.{name}")
+    assert module.__all__ == sorted(module.__all__)
+    for exported in module.__all__:
+        assert getattr(sesmax_testing, exported) is getattr(module, exported)
 
 
 def test_package_is_typed() -> None:
