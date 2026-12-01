@@ -6,6 +6,7 @@ tests of checkpoints are in ``test_checkpoints.py``.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 from pathlib import Path
@@ -403,3 +404,59 @@ class TestTimeline:
         )
         np.testing.assert_array_equal(timeline.edges, [0.0, 3.0, 6.0, 8.0, 10.0])
         assert sorted(timeline.snapshots) == [0, 2, 4]
+
+
+class _StopAfterFirst(BaseMonitor):
+    """Stops a run resumably after its first chunk."""
+
+    name = "stop_after_first"
+
+    def on_chunk_end(self, model, state, info) -> MonitorVerdict:
+        due = info.index == 0
+        return MonitorVerdict(
+            terminate=due, reason="enough" if due else None, resumable=True
+        )
+
+
+PID = {"kind": "pid", "rtol": 1e-6, "atol": 1e-9}
+
+
+def _adaptive(**controller) -> RunSpec:
+    spec = lorenz96()
+    spec.timestepping = dataclasses.replace(
+        spec.timestepping, solver="tsit5", controller=PID | controller
+    )
+    return spec
+
+
+class TestStepper:
+    @pytest.mark.slow
+    def test_the_spec_s_stepper_runs_and_is_recorded(self, tmp_path: Path) -> None:
+        result = simulate(_adaptive(), tmp_path)
+        assert result.status == "finished"
+        numerics = _json(tmp_path / "manifest.json")["numerics"]
+        assert numerics["solver"] == "tsit5"
+        assert numerics["controller"] == PID
+        # An adaptive step is not the fixed one: 40 steps of 0.01 to t = 0.4.
+        assert result.n_steps != 40
+
+    def test_a_spec_without_it_records_nothing(self, tmp_path: Path) -> None:
+        simulate(lorenz96(), tmp_path)
+        numerics = _json(tmp_path / "manifest.json")["numerics"]
+        assert "solver" not in numerics and "controller" not in numerics
+
+    @pytest.mark.slow
+    def test_a_restart_keeps_the_stepper(self, tmp_path: Path) -> None:
+        first = simulate(_adaptive(), tmp_path / "first", monitors=[_StopAfterFirst()])
+        assert first.status == "stopped"
+        with pytest.raises(ValueError, match="continues a run with its own stepper"):
+            restart(
+                _adaptive(rtol=1e-5),
+                tmp_path / "other",
+                restart_from=tmp_path / "first",
+                monitors=[],
+            )
+        rest = restart(
+            _adaptive(), tmp_path / "rest", restart_from=tmp_path / "first", monitors=[]
+        )
+        assert rest.status == "finished"

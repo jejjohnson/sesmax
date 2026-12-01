@@ -14,6 +14,23 @@ import copy
 from dataclasses import dataclass, field
 from typing import Any
 
+import diffrax as dfx
+
+
+#: The solvers a spec may name, diffrax's explicit Runge-Kutta methods.
+_SOLVERS: dict[str, type[dfx.AbstractSolver]] = {
+    "bosh3": dfx.Bosh3,
+    "dopri5": dfx.Dopri5,
+    "dopri8": dfx.Dopri8,
+    "euler": dfx.Euler,
+    "heun": dfx.Heun,
+    "midpoint": dfx.Midpoint,
+    "ralston": dfx.Ralston,
+    "tsit5": dfx.Tsit5,
+}
+#: The step-size controllers a spec may name, with the keys each needs.
+_CONTROLLERS = {"pid": ("rtol", "atol")}
+
 
 @dataclass
 class ScenarioSpec:
@@ -70,6 +87,24 @@ class TimesteppingSpec:
     All times are in seconds. ``save_interval`` controls the spacing of
     diffrax ``saveat`` snapshots written to ``snapshots.zarr``.
 
+    In YAML the block may also name the stepper, which changes the numbers of a
+    run and is recorded in the ``numerics`` of its manifest:
+
+    ```yaml
+    timestepping:
+      t0: 0.0
+      t1: 4.0
+      dt: 0.01
+      save_interval: 1.0
+      solver: tsit5
+      controller: {kind: pid, rtol: 1.0e-6, atol: 1.0e-9}
+    ```
+
+    Without a controller each chunk takes equal steps of ``dt``. With one, ``dt``
+    is the requested first step of each chunk, not the actual step: a chunk starts
+    its controller afresh from the state, so where the chunks fall is part of the
+    numerics.
+
     Args:
         t0: Integration start time (typically ``0.0``).
         t1: Integration end time.
@@ -77,12 +112,34 @@ class TimesteppingSpec:
             step.
         save_interval: Spacing between saved snapshots in seconds. If
             equal to ``t1 - t0``, only the endpoints are saved.
+        solver: The name of a diffrax explicit Runge-Kutta solver (``bosh3``,
+            ``dopri5``, ``dopri8``, ``euler``, ``heun``, ``midpoint``,
+            ``ralston``, ``tsit5``), or ``None`` for the model's own.
+        controller: A step-size controller, ``{"kind": "pid", "rtol": ...,
+            "atol": ...}`` for diffrax's ``PIDController``, or ``None`` for a
+            fixed step.
     """
 
     t0: float
     t1: float
     dt: float
     save_interval: float
+    solver: str | None = None
+    controller: dict[str, Any] | None = None
+
+    def stepper(self) -> dict[str, Any]:
+        """The solver and the controller as they are recorded in a manifest.
+
+        Returns:
+            ``{"solver": ..., "controller": ...}`` with the keys that are set, so
+            a spec without them records nothing.
+        """
+        out: dict[str, Any] = {}
+        if self.solver is not None:
+            out["solver"] = self.solver
+        if self.controller is not None:
+            out["controller"] = dict(self.controller)
+        return out
 
 
 @dataclass
@@ -187,6 +244,7 @@ class RunSpec:
                 f"timestepping.save_interval ({ts.save_interval}) cannot exceed "
                 f"the integration window ({ts.t1 - ts.t0})"
             )
+        _validate_stepper(ts)
 
         # Existence in the registries is checked at dispatch time
         # (importing either registry here would create a circular import).
@@ -251,6 +309,10 @@ class RunSpec:
             save_interval=self.debug.timestepping.get(
                 "save_interval", self.timestepping.save_interval
             ),
+            solver=self.debug.timestepping.get("solver", self.timestepping.solver),
+            controller=copy.deepcopy(
+                self.debug.timestepping.get("controller", self.timestepping.controller)
+            ),
         )
 
         return RunSpec(
@@ -292,6 +354,8 @@ class RunSpec:
                 "t1": self.timestepping.t1,
                 "dt": self.timestepping.dt,
                 "save_interval": self.timestepping.save_interval,
+                # Only when set, so the hash of a spec without them is as before.
+                **copy.deepcopy(self.timestepping.stepper()),
             },
             "output": {
                 "write_snapshots": self.output.write_snapshots,
@@ -340,6 +404,12 @@ class RunSpec:
             t1=float(ts_data["t1"]),
             dt=float(ts_data["dt"]),
             save_interval=float(ts_data["save_interval"]),
+            solver=ts_data.get("solver"),
+            controller=(
+                None
+                if ts_data.get("controller") is None
+                else dict(ts_data["controller"])
+            ),
         )
         out_data = data.get("output", {})
         output = OutputSpec(
@@ -365,6 +435,59 @@ class RunSpec:
             debug=debug,
             assertions=assertions,
         )
+
+
+def _validate_stepper(ts: TimesteppingSpec) -> None:
+    """Refuse a solver or a controller the run could not build."""
+    if ts.solver is not None and ts.solver not in _SOLVERS:
+        raise ValueError(
+            f"timestepping.solver {ts.solver!r} is not one of {sorted(_SOLVERS)}"
+        )
+    if ts.controller is None:
+        return
+    if not isinstance(ts.controller, dict):
+        raise ValueError(
+            "timestepping.controller must be a mapping, got "
+            f"{type(ts.controller).__name__}"
+        )
+    kind = ts.controller.get("kind")
+    if kind not in _CONTROLLERS:
+        raise ValueError(
+            f"timestepping.controller.kind {kind!r} is not one of "
+            f"{sorted(_CONTROLLERS)}"
+        )
+    wanted = {"kind", *_CONTROLLERS[kind]}
+    if set(ts.controller) != wanted:
+        raise ValueError(
+            f"timestepping.controller of kind {kind!r} takes the keys "
+            f"{sorted(wanted)}, got {sorted(ts.controller)}"
+        )
+    for key in _CONTROLLERS[kind]:
+        value = ts.controller[key]
+        if isinstance(value, bool) or not isinstance(value, int | float) or value <= 0:
+            raise ValueError(
+                f"timestepping.controller.{key} must be a positive number, got "
+                f"{value!r}"
+            )
+
+
+def stepper_kwargs(ts: TimesteppingSpec) -> dict[str, Any]:
+    """The keywords of ``Model.integrate`` that a timestepping block names.
+
+    Args:
+        ts: A validated block.
+
+    Returns:
+        ``solver`` and ``stepsize_controller`` as diffrax objects, each only if
+        the block names it.
+    """
+    out: dict[str, Any] = {}
+    if ts.solver is not None:
+        out["solver"] = _SOLVERS[ts.solver]()
+    if ts.controller is not None:
+        settings = {k: float(v) for k, v in ts.controller.items() if k != "kind"}
+        out["stepsize_controller"] = dfx.PIDController(**settings)
+    return out
 
 
 def _merge_block_dict(

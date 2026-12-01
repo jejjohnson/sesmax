@@ -270,3 +270,57 @@ class TestSerialization:
         )
         with pytest.raises(ValueError, match=r"t1.*must be > timestepping\.t0"):
             load_yaml(str(path))
+
+
+# ----------------------------------------------------------------------
+# The stepper
+# ----------------------------------------------------------------------
+
+PID = {"kind": "pid", "rtol": 1e-6, "atol": 1e-9}
+
+
+def _stepped(**block) -> RunSpec:
+    return _make_spec(
+        timestepping=TimesteppingSpec(
+            t0=0.0, t1=10.0, dt=1.0, save_interval=5.0, **block
+        )
+    )
+
+
+class TestStepper:
+    def test_it_is_absent_by_default(self) -> None:
+        assert set(_make_spec().to_dict()["timestepping"]) == {
+            "t0",
+            "t1",
+            "dt",
+            "save_interval",
+        }
+
+    def test_it_survives_a_round_trip(self, tmp_path: Path) -> None:
+        spec = _stepped(solver="tsit5", controller=PID)
+        spec.validate()
+        dump_yaml(spec, str(tmp_path / "config.yaml"))
+        loaded = load_yaml(str(tmp_path / "config.yaml"))
+        assert loaded.timestepping.solver == "tsit5"
+        assert loaded.timestepping.controller == PID
+        assert loaded.to_dict() == spec.to_dict()
+
+    def test_it_is_in_the_debug_merge(self) -> None:
+        spec = _stepped(solver="tsit5", controller=PID)
+        spec.debug = DebugSpec(timestepping={"t1": 2.0, "solver": "dopri5"})
+        merged = spec.with_debug_applied().timestepping
+        assert (merged.solver, merged.controller) == ("dopri5", PID)
+
+    @pytest.mark.parametrize(
+        ("block", "match"),
+        [
+            ({"solver": "rk99"}, "solver 'rk99' is not one of"),
+            ({"controller": {"kind": "magic"}}, "kind 'magic' is not one of"),
+            ({"controller": {"kind": "pid", "rtol": 1e-6}}, "takes the keys"),
+            ({"controller": PID | {"rtol": -1.0}}, "rtol must be a positive"),
+            ({"controller": [1, 2]}, "must be a mapping"),
+        ],
+    )
+    def test_a_bad_one_is_refused(self, block: dict, match: str) -> None:
+        with pytest.raises(ValueError, match=match):
+            _stepped(**block).validate()
