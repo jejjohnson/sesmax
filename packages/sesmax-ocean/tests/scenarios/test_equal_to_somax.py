@@ -43,8 +43,13 @@ def _chunk(model: Model, state: State, dt: float) -> State:
     return jax.tree.map(lambda x: x[-1], solution.ys)
 
 
+#: Configs of scenarios somax did not have, so there is nothing to compare them with.
+SESMAX_ONLY = {"decaying_turbulence_bt_qg"}
+
+
 def test_every_config_is_compared() -> None:
-    assert {path.stem for path in DIRECTORY.glob("*.yaml")} == set(CONFIGS)
+    stems = {path.stem for path in DIRECTORY.glob("*.yaml")}
+    assert stems == set(CONFIGS) | SESMAX_ONLY
 
 
 @pytest.mark.parametrize("name", list(CONFIGS))

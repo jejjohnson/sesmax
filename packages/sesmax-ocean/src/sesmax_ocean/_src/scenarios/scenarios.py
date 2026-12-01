@@ -28,8 +28,8 @@ def double_gyre(params: Mapping[str, Any]) -> Scenario:
             ``ny``, and ``Lx`` and ``Ly`` (10⁶ m each unless given); ``consts``
             with any of ``f0``, ``beta``, ``rho0`` and ``g``; ``forcing`` with any
             of ``wind_amplitude`` and ``wind_profile``; and ``initial_condition``
-            with a ``type`` (``"at_rest"``, ``"jet"`` or ``"gaussian_eddy"``) and
-            its ``params``.
+            with a ``type`` (``"at_rest"``, ``"jet"``, ``"gaussian_eddy"`` or
+            ``"random_vorticity"``) and its ``params``.
 
     Returns:
         The scenario.
@@ -73,6 +73,81 @@ def double_gyre(params: Mapping[str, Any]) -> Scenario:
     )
 
 
+def decaying_turbulence(params: Mapping[str, Any]) -> Scenario:
+    """A rectangular box of free-slip walls, with no planetary gradient and no wind.
+
+    On ``BarotropicQG`` with ``beta = 0`` and no drag this is the
+    two-dimensional incompressible Navier-Stokes equation for the vorticity,
+    ``∂q/∂t + J(ψ, q) = nu ∇²q`` with ``∇²ψ = q``: a field of random vorticity
+    cascades and, with ``nu > 0``, decays. ``BarotropicQG.from_nondimensional``
+    needs ``beta_hat > 0``, so the scenario has no ``nondim`` form, and the
+    Munk and Stommel checks do not apply to it.
+
+    Args:
+        params: The ``scenario`` block of a run spec: ``grid`` with ``nx`` and
+            ``ny``, and ``Lx`` and ``Ly`` (10⁶ m each unless given); ``consts``
+            with any of ``f0``, ``rho0`` and ``g``, and ``beta`` only as zero;
+            and ``initial_condition`` with a ``type`` (``"random_vorticity"``
+            unless given) and its ``params`` (``amplitude``, ``k_peak``,
+            ``k_width``, ``seed``).
+
+    Returns:
+        The scenario, with ``beta = 0`` and no forcing.
+
+    Raises:
+        ValueError: If a key or the initial condition is unknown, ``nx`` or
+            ``ny`` is missing, ``beta`` is not zero, or the block has a
+            ``forcing`` or a ``nondim`` that is not empty.
+
+    Examples:
+        >>> from sesmax_ocean.scenarios import build_scenario
+        >>> scenario = build_scenario(
+        ...     {"name": "decaying_turbulence", "grid": {"nx": 32, "ny": 32}}
+        ... )
+        >>> scenario.constants.beta, scenario.initial_condition.kind
+        (0.0, 'random_vorticity')
+    """
+    where = "decaying_turbulence: scenario"
+    if params.get("forcing"):
+        raise ValueError(f"{where}: decaying turbulence has no forcing block")
+    if params.get("nondim"):
+        raise ValueError(
+            f"{where}: there is no dimensionless form, since "
+            "BarotropicQG.from_nondimensional needs beta_hat > 0; use consts"
+        )
+    grid = read(
+        f"{where}.grid",
+        params.get("grid", {}),
+        {"nx": int, "ny": int, "Lx": float, "Ly": float},
+    )
+    if missing := sorted({"nx", "ny"} - set(grid)):
+        raise ValueError(f"{where}.grid missing required key(s) {missing}")
+    consts = read(
+        f"{where}.consts",
+        params.get("consts", {}),
+        dict.fromkeys(("f0", "beta", "rho0", "g"), float),
+    )
+    if consts.setdefault("beta", 0.0) != 0.0:
+        raise ValueError(
+            f"{where}.consts.beta={consts['beta']!r}; this scenario has no planetary "
+            "gradient, so beta is zero (use double_gyre for a beta-plane)"
+        )
+    initial = params.get("initial_condition", {})
+    known(f"{where}.initial_condition", initial, ("type", "params"))
+    kind = initial.get("type", "random_vorticity")
+    if kind not in get_args(InitialConditionKind):
+        raise ValueError(
+            f"{where}: unknown initial_condition.type {kind!r}; supported: "
+            f"{sorted(get_args(InitialConditionKind))}"
+        )
+    return Scenario(
+        name="decaying_turbulence",
+        geometry=Geometry(kind="rectangular", **{"Lx": 1.0e6, "Ly": 1.0e6} | grid),
+        constants=Constants(**consts),
+        initial_condition=InitialCondition(kind, dict(initial.get("params", {}))),
+    )
+
+
 _DATA = "its coastline, depths and wind, regridded onto its grid (sesmax#115)"
 
 
@@ -84,6 +159,7 @@ def _planned(name: str, kind: GeometryKind) -> ScenarioEntry:
 SCENARIOS: dict[str, ScenarioEntry] = {
     entry.name: entry
     for entry in (
+        ScenarioEntry("decaying_turbulence", "rectangular", decaying_turbulence),
         ScenarioEntry("double_gyre", "rectangular", double_gyre),
         _planned("global_ocean", "spherical_cap"),
         _planned("gulf_stream", "real_basin"),

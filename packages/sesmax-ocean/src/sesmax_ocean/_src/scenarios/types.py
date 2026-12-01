@@ -24,7 +24,7 @@ _EMPTY: Mapping[str, Any] = MappingProxyType({})
 
 GeometryKind = Literal["rectangular", "spherical_cap", "real_basin"]
 Coordinates = Literal["cartesian", "spherical"]
-InitialConditionKind = Literal["at_rest", "jet", "gaussian_eddy"]
+InitialConditionKind = Literal["at_rest", "jet", "gaussian_eddy", "random_vorticity"]
 
 
 @dataclass(frozen=True)
