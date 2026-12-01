@@ -561,13 +561,13 @@ The core's readme names forcing as one of its five uses, its quickstart inverts 
 | SP-1 | Units of a model-error prior | a tendency, converted for vardax (agreed 25 November) | state increments, as vardax has them |
 | SP-2 | White-noise error in the package | no: a filter or an SDE draws it, `Q` is a field of the method | a `WhiteNoise` term with a diffrax SDE path |
 | SP-3 | Noise that scales with a parameterization | left out until a user needs it | a perturbed parameter or tendency scheme ([Berner et al., 2017](https://doi.org/10.1175/BAMS-D-15-00268.1)) |
-| SP-4 | How is a prior attached here? (the owner is settled) | to the leaf, read by `priors` | a `priors()` method on each term |
+| SP-4 | How is a prior attached here? (the owner is settled) | decided (1 December 2026, with SP-8): to the leaf, as a paramax wrapper that `Model` unwraps, read by `priors` | a `priors()` method on each term |
 | SP-5 | Basis class | functax's bases for forcing, vardax's `ModelErrorBasis` for model error | ours, with an adapter |
 | SP-6 | A networks dependency | none: `LearnedViscosity` takes any callable | geonnax |
 | SP-7 | What are the known fields called? | `Covariates` in the core, with `InterpolatedForcing` renamed `InterpolatedField` | `ForcingProtocol` for every field, with the known ones marked by convention |
-| SP-8 | Where does the registry of priors by path go? | argminax, which has `Reparametrised` and reads prior precisions in `curvature` and `diagnose` | pyrox, next to `Parameterized.set_prior` |
+| SP-8 | Where does the registry of priors by path go? | decided by the owner on 1 December 2026: no registry. `with_prior` wraps a leaf in a paramax `AbstractUnwrappable` (`WithPrior`), which `Model` already unwraps before its methods run, and `priors(model)` walks the pytree with `jax.tree_util` and returns each wrapped leaf's prior by path. It lives in `sesmax-param`, needs no upstream release, and moves to gaussx's prior class once gaussx#888 lands. Not argminax: its `main` (`94c9fa2`, v0.0.11) has no `Reparametrised` and nothing that holds priors by path (sesmax#268) | argminax, or pyrox next to `Parameterized.set_prior` |
 
-SP-4 is about the mechanism only. A prior on a leaf means a parameter and its uncertainty travel together in the pytree, and it has to survive `jit`, `tree_at` and an optimiser's partition. I would try that in P3 and fall back to the method if it does not.
+SP-4 is about the mechanism only. A prior on a leaf means a parameter and its uncertainty travel together in the pytree, and it has to survive `jit`, `tree_at` and an optimiser's partition. P3 (sesmax#263) tried it and it survives all three, so the leaf form stands; the prior sits under a `NonTrainable`, so `trainable_mask` leaves it out of an optimiser's update.
 
 ## References
 

@@ -3051,6 +3051,7 @@ dependencies = [
     { name = "gridax", extra = ["jax", "pipekit"] },
     { name = "jax" },
     { name = "jaxtyping" },
+    { name = "paramax" },
     { name = "sesmax-core" },
 ]
 
@@ -3062,6 +3063,7 @@ requires-dist = [
     { name = "gridax", extras = ["jax", "pipekit"], git = "https://github.com/jejjohnson/gridax?subdirectory=packages%2Fgridax&tag=gridax-v0.3.4" },
     { name = "jax", specifier = ">=0.10.2" },
     { name = "jaxtyping", specifier = ">=0.3.9" },
+    { name = "paramax", specifier = ">=0.0.5" },
     { name = "sesmax-core", editable = "packages/sesmax-core" },
 ]
 

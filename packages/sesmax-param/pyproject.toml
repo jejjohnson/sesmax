@@ -25,6 +25,8 @@ dependencies = [
     "jax>=0.10.2",
     "jaxtyping>=0.3.9",
     "equinox>=0.13.8",
+    # The constraints and priors on leaves.
+    "paramax>=0.0.5",
     # The spatial and temporal bases of the forcing bank.
     "functax[jax] @ git+https://github.com/jejjohnson/functax@v0.0.13",
     # The grids, interpolation and stencils of the wind-stress operators.
