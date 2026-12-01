@@ -113,8 +113,12 @@ class PointReading(eqx.Module):
         if self.observations.in_time == "nearest":
             first, last = self.step_times[0], self.step_times[-1]
             n = self.step_times.shape[0]
-            # the index of the nearer step, so a snapped time is a node exactly
-            index = jnp.round((times - first) / (last - first) * (n - 1))
+            if n == 1:
+                # one step: the span is 0, and the time inside it is the step
+                index = jnp.zeros_like(times)
+            else:
+                # the index of the nearer step, so a snapped time is a node
+                index = jnp.round((times - first) / (last - first) * (n - 1))
             snapped = self.step_times[jnp.clip(index, 0, n - 1).astype(int)]
             times = jnp.where((times >= first) & (times <= last), snapped, times)
         places = jnp.concatenate([times[:, None], self.observations.coords], axis=1)
