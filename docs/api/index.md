@@ -43,6 +43,7 @@ The [capability index](capabilities.md) lists every public name on one page, wit
 | [Checkpointing](experiment_checkpoint.md) (`[checkpoint]`) | `SimulationCheckpointer` |
 | [Run specs](experiment_sim.md) (`[sim]`) | `RunSpec` and its blocks, `load_yaml`, `dump_yaml`; `simulate`, `spinup`, `restart`, `open_run`, `SimulationResult`, `IntegrationDivergedError`; `build_run`, `timeline_of`; `Checkpointing`, `CheckpointStore`; `MetricWriter`, `JsonLinesWriter`; `check_cfl`, `check_bounded_metric`; `model_op`; the command `sesmax-experiment` |
 | [Components](experiment_components.md) | `components`, `find_model` |
+| [Problems](experiment_problem.md) | `Window`, `Observations`, `Problem`, `Result`, `Method`, `Minimise`, `simulate`, `estimate`, `priors`, `Gaussian` |
 
 ### sesmax-param
 

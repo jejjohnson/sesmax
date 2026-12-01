@@ -1,0 +1,43 @@
+"""The estimation half: a problem, its methods, ``simulate`` and ``estimate``.
+
+A :class:`Problem` holds a model, the state a window starts from, the
+:class:`Window`, the :class:`Observations` and the unknowns, each a path with
+its prior (``{"state": Gaussian(background, 1.0), "params.F": Gaussian(7.0,
+1.0)}``). Four kinds of work differ only in the unknowns, and several methods
+solve one problem. :func:`estimate` runs a :class:`Method` such as
+:class:`Minimise` and returns a :class:`Result`; :func:`simulate` runs the
+window at the prior means. :func:`priors` merges the defaults that
+``sesmax_param`` and the components declare. ``Gaussian`` is re-exported
+from ``sesmax_param``.
+"""
+
+from __future__ import annotations
+
+from sesmax_experiment._src.problem.estimate import (
+    Method,
+    Minimise,
+    Result,
+    estimate,
+    simulate,
+)
+from sesmax_experiment._src.problem.problem import (
+    Observations,
+    Problem,
+    Window,
+    priors,
+)
+from sesmax_param.priors import Gaussian
+
+
+__all__ = [
+    "Gaussian",
+    "Method",
+    "Minimise",
+    "Observations",
+    "Problem",
+    "Result",
+    "Window",
+    "estimate",
+    "priors",
+    "simulate",
+]

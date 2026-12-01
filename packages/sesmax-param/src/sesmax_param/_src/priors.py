@@ -21,10 +21,16 @@ import paramax
 from jaxtyping import Array, ArrayLike, Float, PyTree
 
 
+def _as_arrays(tree: Any) -> Any:
+    return jtu.tree_map(jnp.asarray, tree)
+
+
 class Gaussian(eqx.Module):
     """N(mu, sigma^2), with a diagonal covariance.
 
-    The prior of one leaf: ``mean`` and ``std`` broadcast against it. It
+    The prior of one leaf: ``mean`` and ``std`` broadcast against it. The
+    mean may also be a pytree, such as the background of a whole state, which
+    an experiment's problem flattens; the methods below take arrays. It
     stands in for gaussx's Gaussian prior free of NumPyro
     (jejjohnson/gaussx#888) until that is released.
 
@@ -38,8 +44,8 @@ class Gaussian(eqx.Module):
         (10.0, 1.5)
     """
 
-    mean: Float[Array, "*shape"] = eqx.field(converter=jnp.asarray)
-    std: Float[Array, "*shape"] = eqx.field(converter=jnp.asarray)
+    mean: PyTree[Float[Array, "*shape"]] = eqx.field(converter=_as_arrays)
+    std: PyTree[Float[Array, "*shape"]] = eqx.field(converter=_as_arrays)
 
     def unwhiten(self, white: ArrayLike) -> Float[Array, "*shape"]:
         """``z = mu + sigma w``: a value from its whitened coordinate."""

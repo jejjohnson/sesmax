@@ -21,6 +21,7 @@ SUBMODULES: list[str] = [
     "checkpoint",
     "components",
     "monitor",
+    "problem",
     "run",
     "sim",
 ]

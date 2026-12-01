@@ -2955,15 +2955,18 @@ name = "sesmax-experiment"
 version = "0.0.0"
 source = { editable = "packages/sesmax-experiment" }
 dependencies = [
+    { name = "argminax" },
     { name = "diffrax" },
     { name = "equinox" },
     { name = "jax" },
     { name = "jaxtyping" },
     { name = "numpy" },
+    { name = "optimistix" },
     { name = "paramax" },
     { name = "pipekit-cycle" },
     { name = "pipekit-ops" },
     { name = "sesmax-core" },
+    { name = "sesmax-param" },
 ]
 
 [package.optional-dependencies]
@@ -2980,6 +2983,7 @@ sim = [
 
 [package.metadata]
 requires-dist = [
+    { name = "argminax", git = "https://github.com/jejjohnson/argminax?tag=v0.0.4" },
     { name = "cyclopts", marker = "extra == 'sim'", specifier = ">=4.0" },
     { name = "diffrax", specifier = ">=0.7.2" },
     { name = "equinox", specifier = ">=0.13.8" },
@@ -2987,12 +2991,14 @@ requires-dist = [
     { name = "jaxtyping", specifier = ">=0.3.9" },
     { name = "loguru", marker = "extra == 'sim'", specifier = ">=0.7.3" },
     { name = "numpy", specifier = ">=2.0" },
+    { name = "optimistix", specifier = ">=0.1" },
     { name = "orbax-checkpoint", marker = "extra == 'checkpoint'", specifier = ">=0.11.37" },
     { name = "paramax", specifier = ">=0.0.5" },
     { name = "pipekit-cycle", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-cycle&rev=pipekit-array-v0.3.0" },
     { name = "pipekit-ops", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-ops&rev=pipekit-array-v0.3.0" },
     { name = "pyyaml", marker = "extra == 'sim'", specifier = ">=6.0.2" },
     { name = "sesmax-core", editable = "packages/sesmax-core" },
+    { name = "sesmax-param", editable = "packages/sesmax-param" },
     { name = "xarray", marker = "extra == 'sim'", specifier = ">=2026.4.0" },
     { name = "zarr", marker = "extra == 'sim'", specifier = ">=3.1.6" },
 ]
