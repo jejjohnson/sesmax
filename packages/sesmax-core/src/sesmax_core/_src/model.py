@@ -104,7 +104,8 @@ class Model(eqx.Module):
         - ``vector_field``: the right-hand side of the ODE/PDE
         - ``apply_boundary_conditions``: boundary enforcement
 
-    Constrained parameters (see :func:`sesmax_core.positive`) are unwrapped
+    Constrained parameters (built with ``gauss_flows_maps.reparam``'s
+    ``Reparametrised(...).parameter``) are unwrapped
     on the way into ``vector_field`` and ``diagnose``, so a constrained
     model behaves exactly like its plain equivalent however it is
     called — through ``integrate``, through ``build_terms``, or by

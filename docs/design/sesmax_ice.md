@@ -165,7 +165,7 @@ with $t_ 0 = (7/4)^3 R_ 0^4 / (18 \Gamma H_ 0^7)$. It is the standard test of an
 
 | Need | Upstream, by its public name | State |
 | --- | --- | --- |
-| the model contract, terms, constrained parameters | `sesmax_core`: `Model`, `TermModel`, `positive` | exists |
+| the model contract, terms, constrained parameters | `sesmax_core`: `Model`, `TermModel`; `gauss_flows_maps.reparam`: `Reparametrised` | exists |
 | a guard on a thickness | `sesmax_core`: `guard_positive` | exists |
 | a root inside a tendency, with its gradient | optimistix, lineax | exist |
 | an implicit term for a stiff diffusion | integrix: `imex_solver`, through `implicit` of the core | exists |

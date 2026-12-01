@@ -23,14 +23,17 @@ import jax.numpy as jnp
 import numpy as np
 import paramax
 import pytest
+from gauss_flows_maps.reparam import Reparametrised
 
 from sesmax_core._src.types import (
     frozen,
-    interval,
-    positive,
     trainable_mask,
 )
 from sesmax_testing import LinearShallowWater2D, LinearSW2DState
+
+
+# Every softplus leaf in this file is built by this one map.
+SOFTPLUS = Reparametrised("softplus")
 
 
 def _sw_state(field):
@@ -82,7 +85,7 @@ class TestUnwrapIsTransparent:
     def test_wrapped_model_matches_the_plain_one(self, state):
         """Same physical values, wrapped or not, give the same tendency."""
         plain = build_model(jnp.asarray(100.0), jnp.asarray(1e-7))
-        wrapped = build_model(positive(100.0), positive(1e-7))
+        wrapped = build_model(SOFTPLUS.parameter(100.0), SOFTPLUS.parameter(1e-7))
         term_plain = plain.build_terms()
         term_wrapped = wrapped.build_terms()
         np.testing.assert_allclose(
@@ -93,7 +96,7 @@ class TestUnwrapIsTransparent:
 
     def test_trajectories_agree(self, state):
         plain = build_model(jnp.asarray(100.0), jnp.asarray(1e-7))
-        wrapped = build_model(positive(100.0), positive(1e-7))
+        wrapped = build_model(SOFTPLUS.parameter(100.0), SOFTPLUS.parameter(1e-7))
         kw = {"t0": 0.0, "t1": 200.0, "dt": 50.0}
         np.testing.assert_allclose(
             wrapped.integrate(state, **kw).ys.u,
@@ -104,7 +107,7 @@ class TestUnwrapIsTransparent:
 
     def test_diagnostics_agree(self, state):
         plain = build_model(jnp.asarray(100.0), jnp.asarray(1e-7))
-        wrapped = build_model(positive(100.0), positive(1e-7))
+        wrapped = build_model(SOFTPLUS.parameter(100.0), SOFTPLUS.parameter(1e-7))
         for key, value in plain.diagnostics(state).invariants().items():
             np.testing.assert_allclose(
                 wrapped.diagnostics(state).invariants()[key], value, rtol=1e-4
@@ -120,7 +123,7 @@ class TestUnwrapIsTransparent:
 
 class TestGradients:
     def test_grad_flows_to_the_unconstrained_value(self, state):
-        wrapped = build_model(positive(100.0), positive(1e-7))
+        wrapped = build_model(SOFTPLUS.parameter(100.0), SOFTPLUS.parameter(1e-7))
 
         def loss(model):
             return jnp.sum(model.integrate(state, t0=0.0, t1=100.0, dt=50.0).ys.u ** 2)
@@ -152,7 +155,7 @@ class TestGradients:
 
     def test_a_gradient_step_cannot_make_viscosity_negative(self, state):
         """The property the wrapper exists for."""
-        wrapped = build_model(positive(1.0), positive(1e-7))
+        wrapped = build_model(SOFTPLUS.parameter(1.0), SOFTPLUS.parameter(1e-7))
 
         def loss(model):
             return jnp.sum(model.integrate(state, t0=0.0, t1=100.0, dt=50.0).ys.u ** 2)
@@ -166,7 +169,7 @@ class TestGradients:
             assert nu > 0.0
 
     def test_frozen_parameter_gets_no_gradient(self, state):
-        model = build_model(frozen(100.0), positive(1e-7))
+        model = build_model(frozen(100.0), SOFTPLUS.parameter(1e-7))
 
         def loss(m):
             return jnp.sum(m.integrate(state, t0=0.0, t1=100.0, dt=50.0).ys.u ** 2)
@@ -192,7 +195,7 @@ class TestGradients:
 
 class TestJit:
     def test_wrapped_model_integrates_under_jit(self, state):
-        wrapped = build_model(positive(100.0), positive(1e-7))
+        wrapped = build_model(SOFTPLUS.parameter(100.0), SOFTPLUS.parameter(1e-7))
         run = eqx.filter_jit(lambda m, s: m.integrate(s, t0=0.0, t1=100.0, dt=50.0))
         np.testing.assert_allclose(
             run(wrapped, state).ys.u,
@@ -201,7 +204,7 @@ class TestJit:
         )
 
     def test_unwrap_does_not_leak_wrappers_into_the_tendency(self, state):
-        wrapped = build_model(positive(100.0), positive(1e-7))
+        wrapped = build_model(SOFTPLUS.parameter(100.0), SOFTPLUS.parameter(1e-7))
         out = wrapped.build_terms().vf(0.0, state, None)
         assert not paramax.contains_unwrappables(out)
 
@@ -209,23 +212,21 @@ class TestJit:
 class TestIntervalWrappersAreStructurallyCompatible:
     """Two models with the same constraint must combine into an ensemble.
 
-    ``Parameterize`` keeps its transform as an ordinary pytree leaf, so
-    it lands in the *static* half of an ``eqx.partition`` — and a
-    closure built inside ``interval()`` is a fresh object every call
-    that compares equal to nothing. Stacking the array halves of two
-    independently built models and recombining them then picks one
-    member's closure arbitrarily, which is only harmless by luck. A
-    module-level frozen dataclass compares by its bounds instead.
-
-    (The treedefs match either way: the transform is a leaf, so it does
-    not appear in the structure at all. It is the static *values* that
-    differ.)
+    ``Parameterize`` keeps its transform in the pytree, so it lands in
+    the *static* half of an ``eqx.partition`` — and a closure built
+    afresh for every leaf would compare equal to nothing. Stacking the
+    array halves of two independently built models and recombining them
+    would then pick one member's closure arbitrarily, which is only
+    harmless by luck. ``Reparametrised`` keeps its bounds as static
+    fields, so two maps with the same bounds compare equal instead.
     """
 
     def build(self, value, upper=1.0):
         model = LinearShallowWater2D.create(nx=16, ny=16)
         return eqx.tree_at(
-            lambda m: m.params.bottom_drag, model, interval(value, 0.0, upper)
+            lambda m: m.params.bottom_drag,
+            model,
+            Reparametrised("sigmoid", lower=0.0, upper=upper).parameter(value),
         )
 
     def static_of(self, model):
@@ -261,7 +262,7 @@ class TestIntervalWrappersAreStructurallyCompatible:
 
 
 class TestPublicFactoriesAcceptConstrainedValues:
-    """``create(lateral_viscosity=positive(...))`` must simply work.
+    """``create(lateral_viscosity=SOFTPLUS.parameter(...))`` must simply work.
 
     The factories used to call ``jnp.array`` on every parameter, which
     cannot convert a paramax wrapper, so a constrained model could only
@@ -270,7 +271,7 @@ class TestPublicFactoriesAcceptConstrainedValues:
 
     def test_linear_shallow_water(self):
         model = LinearShallowWater2D.create(
-            nx=16, ny=16, lateral_viscosity=positive(100.0)
+            nx=16, ny=16, lateral_viscosity=SOFTPLUS.parameter(100.0)
         )
         assert float(paramax.unwrap(model).params.lateral_viscosity) == pytest.approx(
             100.0, rel=1e-5
@@ -282,7 +283,10 @@ class TestPublicFactoriesAcceptConstrainedValues:
 
     def test_mixed_plain_and_constrained(self):
         model = LinearShallowWater2D.create(
-            nx=16, ny=16, lateral_viscosity=positive(100.0), bottom_drag=1.0e-7
+            nx=16,
+            ny=16,
+            lateral_viscosity=SOFTPLUS.parameter(100.0),
+            bottom_drag=1.0e-7,
         )
         unwrapped = paramax.unwrap(model)
         assert float(unwrapped.params.bottom_drag) == pytest.approx(1.0e-7)
@@ -306,7 +310,7 @@ class TestDirectVectorFieldEvaluation:
     def models(self):
         plain = LinearShallowWater2D.create(nx=16, ny=16, lateral_viscosity=100.0)
         constrained = LinearShallowWater2D.create(
-            nx=16, ny=16, lateral_viscosity=positive(100.0)
+            nx=16, ny=16, lateral_viscosity=SOFTPLUS.parameter(100.0)
         )
         return plain, constrained
 
@@ -427,7 +431,7 @@ class TestTermModelFactoriesAcceptConstrainedValues:
         from sesmax_testing._src.toys.pde2d.burgers import Burgers2DState
         from sesmax_testing._src.toys.pde2d.burgers_terms import Burgers2DTermModel
 
-        model = Burgers2DTermModel.create(nx=16, ny=16, nu=positive(0.05))
+        model = Burgers2DTermModel.create(nx=16, ny=16, nu=SOFTPLUS.parameter(0.05))
         shape = (model.grid.Ny, model.grid.Nx)
         rng = np.random.RandomState(0)
         state = Burgers2DState(
@@ -441,7 +445,7 @@ class TestTermModelFactoriesAcceptConstrainedValues:
         from sesmax_testing._src.toys.pde2d.burgers_terms import Burgers2DTermModel
 
         outs = []
-        for nu in (0.05, positive(0.05)):
+        for nu in (0.05, SOFTPLUS.parameter(0.05)):
             model = Burgers2DTermModel.create(nx=16, ny=16, nu=nu)
             shape = (model.grid.Ny, model.grid.Nx)
             rng = np.random.RandomState(0)
@@ -451,7 +455,7 @@ class TestTermModelFactoriesAcceptConstrainedValues:
             outs.append(
                 np.asarray(model.build_terms().vector_field(0.0, state, None).u)
             )
-        # Against the field magnitude, not pointwise: ``positive(0.05)``
+        # Against the field magnitude, not pointwise: ``SOFTPLUS.parameter(0.05)``
         # stores an inverse-softplus and unwraps back through softplus,
         # which round-trips to ~1e-8 relative in float32 — enough to
         # read as 1e-5 in a cell where the tendency nearly cancels.
@@ -473,7 +477,7 @@ class TestTrainableMaskCoversOnlyArrays:
         return eqx.tree_at(
             lambda m: (m.params.lateral_viscosity, m.params.bottom_drag),
             model,
-            (positive(100.0), frozen(1e-7)),
+            (SOFTPLUS.parameter(100.0), frozen(1e-7)),
         )
 
     def test_the_transform_leaf_is_not_marked_trainable(self):
@@ -531,7 +535,9 @@ class TestBoundaryConditionsSeeUnwrappedParameters:
     @classmethod
     def _constrained(cls):
         model = cls._retype(LinearShallowWater2D.create(nx=8, ny=8))
-        return eqx.tree_at(lambda m: m.params.bottom_drag, model, positive(1e-7))
+        return eqx.tree_at(
+            lambda m: m.params.bottom_drag, model, SOFTPLUS.parameter(1e-7)
+        )
 
     def test_it_runs_against_a_constrained_parameter(self):
         model = self._constrained()

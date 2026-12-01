@@ -60,7 +60,8 @@ class LinearDrag(Parameterization):
 
     Attributes:
         coefficient: The rate ``r`` [1/s], a leaf (a number is stored as
-            an array); store it with ``positive()`` to keep it positive.
+            an array); store it with ``Reparametrised("softplus").parameter``
+            (``gauss_flows_maps.reparam``) to keep it positive.
             Where ``r`` is zero the pointwise tendency is an exact zero,
             so a profile that drags one layer leaves NaN (land) in the
             other layers out.

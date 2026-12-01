@@ -58,7 +58,7 @@ Most of the numerics belongs to other libraries, and the workspace composes them
 - ➕ **Models from terms**: a right-hand side is a sum of `Term`s, so we can swap a drag or a closure without rewriting the model, and `jax.grad` reaches every coefficient.
 - 🌬️ **Forcings as controls**: `BasisForcing` writes a forcing as a few coefficients, each with a prior standard deviation, and `WindowOperator` inverts for them.
 - 🔁 **Gradients through a window**: `rollout` is one scan over the window, and `rollout_loss` checkpoints it, so `jax.grad` reaches every parameter of the model.
-- 🔒 **Parameters that stay physical**: `positive`, `interval` and `frozen` keep a parameter in bounds or out of the gradient.
+- 🔒 **Parameters that stay physical**: the leaves of `Reparametrised` (from `gauss_flows_maps.reparam`) and `frozen` keep a parameter in bounds or out of the gradient.
 - 🧪 **Test problems included**: the Lorenz systems, the PDEs on the way to Navier–Stokes, and linear and nonlinear shallow water are in the package `sesmax-testing` (`import sesmax_testing`).
 - 🧱 **Tiers that hold**: a package imports only from the tiers below it, and a test in the workspace fails when one does not.
 

@@ -21,8 +21,8 @@ import numpy as np
 import optimistix as optx
 import paramax
 import pytest
+from gauss_flows_maps.reparam import Reparametrised
 
-from sesmax_core import positive
 from sesmax_core.train import rollout
 from sesmax_experiment.components import components
 from sesmax_experiment.problem import (
@@ -256,7 +256,11 @@ class TestProblem:
 
     @pytest.mark.parametrize("path", ["params.F", "params"])
     def test_an_unknown_over_a_constrained_leaf_is_rejected(self, path):
-        model = eqx.tree_at(lambda m: m.params.F, Lorenz96.create(F=8.0), positive(8.0))
+        model = eqx.tree_at(
+            lambda m: m.params.F,
+            Lorenz96.create(F=8.0),
+            Reparametrised("softplus").parameter(8.0),
+        )
         problem = dataclasses.replace(
             self._small(), model=model, unknowns={path: Gaussian(7.0, 1.0)}
         )

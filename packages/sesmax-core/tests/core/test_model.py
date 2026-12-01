@@ -11,6 +11,7 @@ import jax.numpy as jnp
 import jax.tree_util as jtu
 import numpy as np
 import pytest
+from gauss_flows_maps.reparam import Reparametrised
 
 from sesmax_core import (
     Model,
@@ -19,7 +20,6 @@ from sesmax_core import (
     TermFn,
     TermModel,
     implicit,
-    positive,
 )
 
 
@@ -214,10 +214,10 @@ def test_forward_model_on_a_filled_state_matches_model_step_exactly():
 
 
 def test_forward_model_unwraps_constrained_parameters():
-    """A ``positive`` parameter gives what the plain value gives."""
+    """A softplus-constrained parameter gives what the plain value gives."""
     state = jnp.array([1.0, -2.0, 3.0])
     plain = ExponentialDecay(rate=jnp.asarray(0.7))
-    wrapped = ExponentialDecay(rate=positive(0.7))
+    wrapped = ExponentialDecay(rate=Reparametrised("softplus").parameter(0.7))
 
     final = wrapped.as_forward_model(dt=0.5, dt0=0.05).step(state, 0.5)
     expected = plain.as_forward_model(dt=0.5, dt0=0.05).step(state, 0.5)

@@ -35,7 +35,7 @@ in `AGENTS.md`.
    - flattening a state pytree to a vector by hand → `state_to_vector`, `make_ensemble`;
    - physics contributions summed by hand in a `vector_field` → `Term` and `TermModel`;
    - a forcing field added to a tendency by hand → `ForcingTerm` with `add_to` or `add_vector_to`;
-   - a softplus or sigmoid on a parameter, or `stop_gradient` to freeze one → `positive`, `interval`, `frozen`;
+   - a softplus or sigmoid on a parameter, or `stop_gradient` to freeze one → `Reparametrised("softplus")` or `Reparametrised("sigmoid", lower=a, upper=b)` from `gauss_flows_maps.reparam`, `frozen`;
    - hand-written non-dimensionalisation or standardisation of a state → `Scales`, `StateAffine`, `ScaledModel`;
    - a vertical-mode transform → `ModalTransform`;
    - a finite check inside a tendency → `guard_finite`; between chunks → `sesmax_experiment.monitor`;

@@ -14,10 +14,6 @@ The state and parameter types every model is built from, the parameter constrain
 
 ## Parameter constraints
 
-::: sesmax_core.positive
-
-::: sesmax_core.interval
-
 ::: sesmax_core.frozen
 
 ::: sesmax_core.as_parameter

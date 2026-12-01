@@ -208,7 +208,7 @@ for the harmonic and the biharmonic operators. The first is checked below. Both 
 A tendency is evaluated at the stages of a Runge–Kutta step, an increment once at its end. A forcing with a jump inside a step costs the order of the scheme, and `InterpolatedForcing.step_ts` gives the jump times to a controller.
 
 **Positive parameters.**
-A coefficient with a sign is stored through `positive()` and its prior is on the stored value. A Gaussian prior on $\log \kappa$ is the natural one for a coefficient known to a factor.
+A coefficient with a sign is stored through `Reparametrised("softplus").parameter` (`gauss_flows_maps.reparam`) and its prior is on the stored value. A Gaussian prior on $\log \kappa$ is the natural one for a coefficient known to a factor.
 
 **Scaling.**
 A forcing coefficient of $10^{-5}$ and a Smagorinsky constant of 0.1 do not belong in one vector unscaled. The estimation works on the whitened control, and [the experiment design](sesmax_experiment.md) measures what it changes.
@@ -299,7 +299,7 @@ du, dv = LinearDrag2D(grid)(u, v, r=1e-6)
 # After:
 # proposed (sesmax-param)
 # du/dt = −r u, dv/dt = −r v, a Term
-drag = sxp.LinearDrag(coefficient=positive(1e-6), fields=("u", "v"))
+drag = sxp.LinearDrag(coefficient=Reparametrised("softplus").parameter(1e-6), fields=("u", "v"))
 ```
 
 ### The parameterizations

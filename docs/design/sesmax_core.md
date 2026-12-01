@@ -227,7 +227,7 @@ Four places hold what another library has or will have.
 
 ```mermaid
 flowchart TD
-    types["State, Params, PhysConsts, Diagnostics<br/>positive, interval, frozen"] --> model
+    types["State, Params, PhysConsts, Diagnostics<br/>frozen, trainable_mask"] --> model
     terms["Term, Sum, Scaled, implicit"] --> tm["TermModel"]
     model["Model<br/>vector_field, apply_boundary_conditions"] --> tm
     model --> integ["integrate, step, as_forward_model"]
@@ -243,7 +243,7 @@ flowchart TD
 | --- | --- | --- |
 | structure | `State`, `Params`, `PhysConsts`, `Diagnostics`, `Domain`, `Scales` | what a model carries |
 | primitive | `Term`, the inversions, the vertical modes, the guards | one operation each |
-| strategy | `positive`, `interval`, `frozen`, `explicit`, `implicit`, a solver | how a parameter or a term is treated |
+| strategy | `Reparametrised` (gauss-flows-maps), `frozen`, `explicit`, `implicit`, a solver | how a parameter or a term is treated |
 | model | `Model`, `TermModel`, `ScaledModel` | a tendency with boundaries |
 | step | `integrate`, `step`, `rollout` | the flow |
 | recipe | `Component`, the adapters | a model offered to a run or to a method |
@@ -284,18 +284,19 @@ Two methods are the whole obligation of an author. The rest is derived, and is t
 ### Parameters
 
 ```python
-# today (sesmax-core)
+# today (gauss-flows-maps)
 # θ = softplus(ρ) > 0
-def positive(value: ArrayLike) -> Array: ...
+Reparametrised("softplus").parameter(value)
 # θ = a + (b − a) σ(ρ)
-def interval(value: ArrayLike, lower: float, upper: float) -> Array: ...
+Reparametrised("sigmoid", lower=a, upper=b).parameter(value)
+# today (sesmax-core)
 # a leaf no gradient reaches
 def frozen(value: ArrayLike) -> Array: ...
 # True at the leaves an optimiser may move
 def trainable_mask(tree: PyTree) -> PyTree: ...
 ```
 
-`Model` unwraps a constrained parameter on the way into `vector_field` and `diagnose`, so a model reads it as a plain array and a gradient lands on the stored value.
+The constrained-parameter maps are `gauss_flows_maps.reparam.Reparametrised`, which the stack shares; sesmax-core defines none of its own. `Model` unwraps a constrained parameter on the way into `vector_field` and `diagnose`, so a model reads it as a plain array and a gradient lands on the stored value.
 
 ### Terms
 
@@ -421,7 +422,8 @@ Each block ran on 26 November 2026 at sesmax `a34e46c`, in float64; the printed 
 import diffrax as dfx
 import jax
 import jax.numpy as jnp
-from sesmax_core import Model, positive
+from gauss_flows_maps.reparam import Reparametrised
+from sesmax_core import Model
 
 # Shapes: D_x = 3
 
@@ -437,8 +439,8 @@ class Decay(Model):
         return state
 
 
-# today (sesmax-core): r is stored in softplus space
-model = Decay(rate=positive(0.5))
+# today (gauss-flows-maps): r is stored in softplus space
+model = Decay(rate=Reparametrised("softplus").parameter(0.5))
 
 # x₁ = ℳ(x₀)
 model.step(jnp.ones(3), 0.1)                       # [0.9512, 0.9512, 0.9512], and exp(−0.05) = 0.9512
@@ -561,7 +563,7 @@ Counted at sesmax `a34e46c`: 15,612 lines of source, 1,026 test functions in 60 
 
 | Module | Holds | State |
 | --- | --- | --- |
-| top level | `Model`, `TermModel`, `State`, `Params`, `PhysConsts`, `Diagnostics`, `positive`, `interval`, `frozen`, `trainable_mask` | released |
+| top level | `Model`, `TermModel`, `State`, `Params`, `PhysConsts`, `Diagnostics`, `frozen`, `trainable_mask` | released |
 | `terms` | `Term`, `TermFn`, `Sum`, `Scaled`, `Compose`, `explicit`, `implicit`, `partition`, `build_diffrax_terms`, `OperatorTerm` | released |
 | `scales` | `Scales`, `StateAffine`, `ScaledModel` | released |
 | `domain` | `Domain`, `TimeDomain` | released |

@@ -108,7 +108,7 @@ def _boundary_layer_inputs(model: Any, check: str) -> tuple[Any, float, float]:
     """Shared lookup for the western-boundary-layer guards.
 
     Returns ``(params, beta, dx)`` with constrained parameters already
-    reconstituted, so a model carrying ``sesmax_core.positive`` wrappers is
+    reconstituted, so a model carrying ``Reparametrised(...).parameter`` leaves is
     checked on its actual coefficient values.
     """
     model = paramax.unwrap(model)

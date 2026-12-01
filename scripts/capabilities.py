@@ -77,6 +77,7 @@ UPSTREAM: dict[str, list[str]] = {
     "diffrax": ["diffrax"],
     "lineax": ["lineax"],
     "paramax": ["paramax"],
+    "gauss-flows-maps": ["gauss_flows_maps.reparam"],
     "pipekit-ops": ["pipekit_ops"],
     "functax": [
         "functax.basis.eigen",
@@ -102,8 +103,13 @@ UPSTREAM_BLURB: dict[str, str] = {
     ),
     "lineax": "Linear solves and linear operators; solve, never invert.",
     "paramax": (
-        "Constrained and frozen parameters: `positive`, `interval` and `frozen` "
-        "wrap its parameterisations, and `Model` unwraps them per call."
+        "Constrained and frozen parameters: the leaves of `Reparametrised` and "
+        "`frozen` are its wrappers, and `Model` unwraps them per call."
+    ),
+    "gauss-flows-maps": (
+        'Constrained-parameter maps: `Reparametrised("softplus").parameter(v)` '
+        'stores a positive coefficient and `Reparametrised("sigmoid", '
+        "lower=a, upper=b).parameter(v)` a bounded one, as paramax leaves."
     ),
     "pipekit-ops": (
         "Composable operators and pipelines: `ModelOp` and `OperatorTerm` are "
