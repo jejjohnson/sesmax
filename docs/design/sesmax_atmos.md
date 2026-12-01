@@ -164,7 +164,7 @@ The last row is the atmosphere's side of a coupling. The formula itself belongs 
 
 | Need | Upstream, by its public name | State |
 | --- | --- | --- |
-| the model contract, terms, parameters with constraints | `sesmax_core`: `Model`, `TermModel`, `positive`, `interval` | exists |
+| the model contract, terms, parameters with constraints | `sesmax_core`: `Model`, `TermModel`; `gauss_flows_maps.reparam`: `Reparametrised` | exists |
 | shallow water and quasi-geostrophy, on a plane and a sphere | `sesmax_ocean`: `SphericalSWM`, `SphericalQG`, `BaroclinicQG`, `MultilayerShallowWater2D` | exist, in a component the atmosphere may not import |
 | relaxation and damping as terms | `sesmax_param.parameterizations`: `RayleighRelaxation`, `LinearDrag` (they replace `RayleighDamping2D`, `RayleighDamping3D` and `LinearDrag2D` of `sesmax_core`) | exist |
 | diffusion on a grid, with a metric | gridax | exists for the C-grid; the equation in $x = \sin \phi$ is one line |

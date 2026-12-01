@@ -40,9 +40,9 @@ class SimulationCheckpointer(eqx.Module):
         """Save a checkpoint to disk.
 
         Only the array leaves of ``model.params`` go to disk. A
-        constrained parameter built with :func:`~sesmax_core.positive` keeps
-        its transform as an ordinary pytree leaf, and Orbax has no
-        handler for a Python function; the structure around the arrays
+        constrained parameter built with ``Reparametrised(...).parameter``
+        keeps its transform in the pytree, and Orbax has no handler for
+        a Python function; the structure around the arrays
         is rebuilt from the target model on restore anyway, so nothing
         is lost by leaving it behind.
 

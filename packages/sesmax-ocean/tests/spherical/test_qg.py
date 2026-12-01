@@ -11,9 +11,10 @@ import jax.numpy as jnp
 import numpy as np
 import paramax
 import pytest
+from gauss_flows_maps.reparam import Reparametrised
 from gridax import Mask2D
 
-from sesmax_core import frozen, positive
+from sesmax_core import frozen
 from sesmax_ocean.spherical import SphericalQG, SphericalQGState
 
 
@@ -432,7 +433,7 @@ class TestSphericalQgFactoryPreservesConstrainedParameters:
     """``jnp.asarray`` cannot convert a paramax wrapper."""
 
     def test_a_positive_viscosity_is_accepted(self):
-        model = build(lateral_viscosity=positive(1.0e3))
+        model = build(lateral_viscosity=Reparametrised("softplus").parameter(1.0e3))
         assert isinstance(model.params.lateral_viscosity, paramax.Parameterize)
         assert float(paramax.unwrap(model.params).lateral_viscosity) == pytest.approx(
             1.0e3, rel=1e-4

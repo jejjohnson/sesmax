@@ -31,10 +31,14 @@ dependencies = [
     "lineax>=0.1.1",
     "optimistix>=0.1",
     "einops>=0.8.2",
-    # Constrained / frozen parameters: ``positive`` and ``interval`` store a
-    # bounded parameter in an unconstrained space, so an optimiser can never
-    # step a viscosity or a drag negative.
+    # Frozen parameters (``frozen``) and the leaves that store a bounded
+    # parameter in an unconstrained space, so an optimiser can never step a
+    # viscosity or a drag negative.
     "paramax>=0.0.5",
+    # The constrained-parameter maps those leaves are built with
+    # (``gauss_flows_maps.reparam.Reparametrised``). Held at a commit until
+    # the gauss_flows release that ships ``reparam`` is cut.
+    "gauss-flows-maps @ git+https://github.com/jejjohnson/gauss_flows.git@09ee4d55497243b19e9dd6c85a111c036fafcf81#subdirectory=packages/gauss-flows-maps",
     # The CG and known-value solves of the elliptic inversions (``sesmax_core.gfd``).
     "gaussx @ git+https://github.com/jejjohnson/gaussx@v0.8.1",
     # The grids, masks and C-grid operators every grid-based model is written

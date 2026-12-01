@@ -261,16 +261,17 @@ class TestGuardsOnDimensionalModels:
             check_munk_width(None, Bare())
 
     def test_guards_see_through_constrained_parameters(self):
-        """A positive()-wrapped viscosity must still be checked."""
+        """A softplus-constrained viscosity must still be checked."""
         import equinox as eqx
-
-        from sesmax_core import positive
+        from gauss_flows_maps.reparam import Reparametrised
 
         model = BarotropicQG.create(
             nx=16, ny=16, Lx=1e6, Ly=1e6, beta=1.6e-11, lateral_viscosity=1e3
         )
         wrapped = eqx.tree_at(
-            lambda m: m.params.lateral_viscosity, model, positive(1e3)
+            lambda m: m.params.lateral_viscosity,
+            model,
+            Reparametrised("softplus").parameter(1e3),
         )
         with pytest.raises(AssertionFailedError, match="munk_width check FAILED"):
             check_munk_width(None, wrapped)
