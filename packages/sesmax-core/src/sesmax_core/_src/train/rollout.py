@@ -18,6 +18,14 @@ The carrier is ``(t, state)``: every step integrates from the current time
 ``t`` (``model.step(state, dt, t0=t)``), so time-dependent forcing is
 evaluated at the right time — unlike a bare ``ForwardModel`` rollout, which
 restarts each substep from the same ``t0``.
+
+The adjoint of each step's solve decides which derivatives a rollout has.
+Diffrax's default, ``RecursiveCheckpointAdjoint``, gives reverse mode only,
+which a gradient of a cost needs. ``DirectAdjoint`` gives reverse and forward
+mode, which Gauss-Newton, Levenberg-Marquardt, Hessian-vector products and
+the implicit gradient of a bilevel problem need.
+Pass it as ``adjoint=`` to `rollout` or `rollout_loss`, either as a diffrax
+adjoint or as a spec that `integrix.adjoint.to_diffrax_adjoint` resolves.
 """
 
 from __future__ import annotations
@@ -28,6 +36,7 @@ from typing import Any, ClassVar
 import equinox as eqx
 import jax
 import jax.numpy as jnp
+from integrix.adjoint import to_diffrax_adjoint
 from jaxtyping import Array, PyTree
 from pipekit_jax import JaxOperator, Rollout
 
@@ -42,6 +51,10 @@ class ModelStep(JaxOperator):
     Args:
         model: A sesmax model (anything with ``step(state, dt, t0=...)``).
         dt: Step size.
+        adjoint: The adjoint of each step's solve, a diffrax adjoint or a
+            spec that `integrix.adjoint.to_diffrax_adjoint` resolves.
+            ``None`` passes nothing, so the model's solve keeps its default
+            (diffrax's ``RecursiveCheckpointAdjoint``, reverse mode only).
     """
 
     # The model holds grids and finitevolX operators: no JSON form.
@@ -49,14 +62,23 @@ class ModelStep(JaxOperator):
 
     model: Any
     dt: float = eqx.field(static=True)
+    adjoint: Any = eqx.field(static=True, default=None)
 
     def _apply(self, carrier: tuple[Array, PyTree]) -> tuple[Array, PyTree]:
         t, state = carrier
-        return t + self.dt, self.model.step(state, self.dt, t0=t)
+        if self.adjoint is None:
+            return t + self.dt, self.model.step(state, self.dt, t0=t)
+        adjoint = to_diffrax_adjoint(self.adjoint)
+        return t + self.dt, self.model.step(state, self.dt, t0=t, adjoint=adjoint)
 
     def get_config(self) -> dict[str, Any]:
-        """Debug config: the model class and the step size."""
-        return {"model_class": type(self.model).__name__, "dt": self.dt}
+        """Debug config: the model class, the step size and the adjoint."""
+        adjoint = None if self.adjoint is None else type(self.adjoint).__name__
+        return {
+            "model_class": type(self.model).__name__,
+            "dt": self.dt,
+            "adjoint": adjoint,
+        }
 
 
 def rollout(
@@ -69,6 +91,7 @@ def rollout(
     include_initial: bool = False,
     t0: float = 0.0,
     checkpoint: bool = False,
+    adjoint: Any = None,
 ) -> PyTree:
     """Step ``model`` ``n_steps`` times in one ``jax.lax.scan``.
 
@@ -85,13 +108,18 @@ def rollout(
         checkpoint: Rematerialise each ``save_every`` block on the backward
             pass (memory O(n_steps / save_every + save_every) instead of
             O(n_steps)).
+        adjoint: The adjoint of each step's solve (see the module
+            docstring). ``None`` keeps the model's default, which supports
+            reverse mode only; a forward-mode derivative (Gauss-Newton,
+            Levenberg-Marquardt, an implicit gradient) needs
+            ``diffrax.DirectAdjoint()``.
 
     Returns:
         The states, stacked along a new leading axis:
         ``[n_steps // save_every (+1), ...]`` per leaf.
     """
     scan = Rollout(
-        step=ModelStep(model=model, dt=dt),
+        step=ModelStep(model=model, dt=dt, adjoint=adjoint),
         n_steps=n_steps,
         save_every=save_every,
         include_initial=include_initial,
@@ -118,6 +146,7 @@ def rollout_loss(
     loss: Callable[[PyTree, PyTree], Array] | None = None,
     t0: float = 0.0,
     checkpoint: bool = True,
+    adjoint: Any = None,
 ) -> Array:
     """Mean per-snapshot loss of a rollout against a reference trajectory.
 
@@ -142,6 +171,7 @@ def rollout_loss(
             `state_mse`.
         t0: Start time.
         checkpoint: Rematerialise each block on the backward pass.
+        adjoint: The adjoint of each step's solve, handed to `rollout`.
 
     Returns:
         The scalar loss L.
@@ -161,6 +191,7 @@ def rollout_loss(
         save_every=stride,
         t0=t0,
         checkpoint=checkpoint,
+        adjoint=adjoint,
     )
     per_snapshot = state_mse if loss is None else loss
     return jnp.mean(jax.vmap(per_snapshot)(pred, ref_traj))
