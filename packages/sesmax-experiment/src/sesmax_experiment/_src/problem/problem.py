@@ -16,6 +16,7 @@ from integrix.adjoint import to_diffrax_adjoint
 from jax.flatten_util import ravel_pytree
 from jaxtyping import Array, Bool, Float, PyTree
 
+from sesmax_core.forcing import Covariates
 from sesmax_core.train import rollout
 from sesmax_experiment._src.components import components
 from sesmax_experiment._src.problem.observations import (
@@ -26,6 +27,7 @@ from sesmax_param.priors import Gaussian, WithPrior, priors as term_priors
 
 
 STATE = "state"
+OBSERVATIONS = "observations"
 
 
 #: A save time within this many steps of a step of the grid is on the grid.
@@ -175,8 +177,10 @@ class Observations(eqx.Module):
     """``y_t`` at every saved state of the window, with a diagonal error.
 
     ``operator`` maps one state to the ``D_y`` values seen at a saved time,
-    and is applied to each of the ``T`` saved states. A value where ``mask`` is
-    ``False`` carries no weight.
+    and is applied to each of the ``T`` saved states. A value where ``mask``
+    is ``False`` carries no weight. The operator is a node of the problem's
+    pytree, so an ``eqx.Module`` operator exposes its leaves (an instrument's
+    shift, its ``Covariates``) to a path of the unknowns.
 
     Attributes:
         values: The observations, shape ``(T, D_y)``.
@@ -187,7 +191,7 @@ class Observations(eqx.Module):
 
     values: Float[Array, "time obs"]
     std: Float[Array, "*broadcast"] = eqx.field(converter=jnp.asarray)
-    operator: Callable[[PyTree], Float[Array, " obs"]] = eqx.field(static=True)
+    operator: Callable[[PyTree], Float[Array, " obs"]]
     mask: Bool[Array, "time obs"] | None = None
 
     @property
@@ -220,14 +224,41 @@ def _set(root: Any, parts: list[str], value: Any) -> Any:
     """``root`` with the node at ``parts`` replaced by ``value``.
 
     A node that carries a prior (a ``WithPrior``) keeps it, and its stored
-    value is replaced, because the prior is on the stored value.
+    value is replaced, because the prior is on the stored value. A path
+    through a ``Covariates`` entry (``covariates.fields.<name>...``) promotes
+    that entry, so the gradient reaches the value put in its place.
     """
     if not parts:
         return value
     node = _get(root, parts)
     if isinstance(node, WithPrior):
-        return eqx.tree_at(lambda r: _get(r, parts).stored, root, value)
-    return eqx.tree_at(lambda r: _get(r, parts), root, value)
+        root = eqx.tree_at(lambda r: _get(r, parts).stored, root, value)
+    else:
+        root = eqx.tree_at(lambda r: _get(r, parts), root, value)
+    for i in range(len(parts) - 2, -1, -1):
+        node = _get(root, parts[:i])
+        if isinstance(node, Covariates) and parts[i] == "fields":
+            promoted = node.promote(parts[i + 1])
+            root = eqx.tree_at(lambda r, i=i: _get(r, parts[:i]), root, promoted)
+    return root
+
+
+def _reject_whole_covariates(path: str, root: Any, parts: list[str]) -> None:
+    """Raise if a path ends at a ``Covariates`` or at its ``fields``.
+
+    Only a path through ``fields.<name>`` promotes that covariate (see
+    ``_set``); a path to the whole set would be a control that the model
+    never reads, with a gradient of exactly zero.
+    """
+    for i in range(len(parts) + 1):
+        if not isinstance(_get(root, parts[:i]), Covariates):
+            continue
+        if i == len(parts) or parts[i:] == ["fields"]:
+            raise ValueError(
+                f"The unknown {path!r} names a whole Covariates, which is never "
+                "promoted, so its control would get no gradient. Name one "
+                "covariate: append '.fields.<name>' to the path to the Covariates."
+            )
 
 
 def _reject_transforms(path: str, target: Any) -> None:
@@ -283,7 +314,12 @@ class Problem(eqx.Module):
     with ``z = mu_z + Sigma_z^(1/2) w``, is what every method takes, so the
     prior term is ``1/2 ||w||^2``. ``unknowns`` maps a path to its prior:
     ``"state"`` for the initial state, ``"params.F"`` or a path in the terms
-    of the model for a leaf. What is not listed is fixed. Where it is
+    of the model for a leaf, or a path that starts at the observations
+    (``"observations.operator.shift"``; ``"observations.1.instrument.gain"``
+    for the second of several sets) for a leaf of an observation operator.
+    What is not listed is fixed. A ``Covariates`` entry is known unless a path
+    names it (``"observations.operator.covariates.fields.gain"``), and then
+    it is estimated like any leaf. Where it is
     ``None`` it is ``priors(model, state)``, all that the packages below
     declare; an entry given here replaces the default of the same path. A leaf
     that carries a prior (``sesmax_param.WithPrior``) is estimated in its
@@ -330,9 +366,13 @@ class Problem(eqx.Module):
     def _target(self, path: str) -> Any:
         parts = _parts(path)
         if parts[0] == STATE:
-            node = _get(self.state, parts[1:])
+            root, parts = self.state, parts[1:]
+        elif parts[0] == OBSERVATIONS:
+            root, parts = self.observations, parts[1:]
         else:
-            node = _get(self.model, parts)
+            root = self.model
+        _reject_whole_covariates(path, root, parts)
+        node = _get(root, parts)
         target = node.stored if isinstance(node, WithPrior) else node
         _reject_transforms(path, target)
         return target
@@ -368,15 +408,22 @@ class Problem(eqx.Module):
             start = stop
         return pieces
 
-    def apply(self, white: Float[Array, " control"]) -> tuple[Any, PyTree]:
-        """The model and the initial state with the decoded control in place."""
-        model, state = self.model, self.state
+    def _placed(self, white: Float[Array, " control"]) -> tuple[Any, PyTree, Any]:
+        """The model, the initial state and the observations, the control in place."""
+        model, state, observations = self.model, self.state, self.observations
         for path, value in self.decode(white).items():
             parts = _parts(path)
             if parts[0] == STATE:
                 state = _set(state, parts[1:], value)
+            elif parts[0] == OBSERVATIONS:
+                observations = _set(observations, parts[1:], value)
             else:
                 model = _set(model, parts, value)
+        return model, state, observations
+
+    def apply(self, white: Float[Array, " control"]) -> tuple[Any, PyTree]:
+        """The model and the initial state with the decoded control in place."""
+        model, state, _ = self._placed(white)
         return model, state
 
     def run(self, white: Float[Array, " control"]) -> PyTree:
@@ -384,13 +431,22 @@ class Problem(eqx.Module):
         model, state = self.apply(white)
         return self.window.run(model, state, adjoint=self.adjoint)
 
-    def observation_sets(self) -> tuple[Observations | PointObservations, ...]:
-        """The sets of observations, in order; empty with none."""
-        if self.observations is None:
+    def observation_sets(
+        self, observations: Any = None
+    ) -> tuple[Observations | PointObservations, ...]:
+        """The sets of observations, in order; empty with none.
+
+        Args:
+            observations: Sets to split in place of the problem's own, such as
+                those with a control in place; ``None`` for the problem's.
+        """
+        if observations is None:
+            observations = self.observations
+        if observations is None:
             return ()
-        if isinstance(self.observations, Observations | PointObservations):
-            return (self.observations,)
-        return tuple(self.observations)
+        if isinstance(observations, Observations | PointObservations):
+            return (observations,)
+        return tuple(observations)
 
     @property
     def count(self) -> int:
@@ -406,11 +462,11 @@ class Problem(eqx.Module):
 
     def misfit(self, white: Float[Array, " control"]) -> Float[Array, " stacked"]:
         """``r = (y - h(x(z))) / sigma_eps``, stacked over the sets, 0 where masked."""
-        sets = self.observation_sets()
+        model, state, observations = self._placed(white)
+        sets = self.observation_sets(observations)
         if not sets:
             raise ValueError("Problem.misfit needs observations.")
-        model, _ = self.apply(white)
-        trajectory = self.run(white)
+        trajectory = self.window.run(model, state, adjoint=self.adjoint)
         pieces = []
         for obs in sets:
             if isinstance(obs, Observations):
