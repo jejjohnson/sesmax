@@ -7,7 +7,9 @@ diffrax integration — so they run in the fast PR lane.
 from __future__ import annotations
 
 import equinox as eqx
+import jax
 import jax.numpy as jnp
+import pytest
 
 from sesmax_experiment.monitor import (
     BaseMonitor,
@@ -245,3 +247,56 @@ class TestWatchdogMonitor:
 def test_default_monitors_membership() -> None:
     names = {m.name for m in default_monitors()}
     assert {"non_finite", "energy_growth", "conservation"} <= names
+
+
+class _EnergyModel(eqx.Module):
+    """Diagnostics computed from the state, as a real model's are."""
+
+    def diagnose(self, state):
+        return _FakeDiagnostics(invs={"total_energy": 0.5 * jnp.sum(state.u**2)})
+
+
+class TestTracedInputs:
+    """A monitor that cannot read a traced input raises; it never passes (#277)."""
+
+    @pytest.mark.parametrize("transform", ["grad", "jit"])
+    def test_non_finite_raises_on_a_traced_state(self, transform) -> None:
+        mon = NonFiniteMonitor()
+
+        def f(u):
+            mon.on_chunk_end(None, _FakeState(u=u), _info())
+            return jnp.sum(u)
+
+        traced = jax.grad(f) if transform == "grad" else jax.jit(f)
+        with pytest.raises(TypeError, match=r"monitor 'non_finite'.*traced"):
+            traced(jnp.ones(3))
+
+    def test_energy_growth_raises_on_a_traced_state(self) -> None:
+        mon = EnergyGrowthMonitor()
+        mon.on_run_start(_EnergyModel(), _FakeState(u=jnp.ones(3)), spec=None)
+
+        def f(u):
+            mon.on_chunk_end(_EnergyModel(), _FakeState(u=u), _info())
+            return jnp.sum(u)
+
+        with pytest.raises(TypeError, match=r"monitor 'energy_growth'"):
+            jax.grad(f)(jnp.ones(3))
+
+    def test_conservation_drift_raises_on_a_traced_state(self) -> None:
+        mon = ConservationDriftMonitor()
+
+        def f(u):
+            mon.on_run_start(_EnergyModel(), _FakeState(u=u), spec=None)
+            return jnp.sum(u)
+
+        with pytest.raises(TypeError, match=r"monitor 'conservation'"):
+            jax.jit(f)(jnp.ones(3))
+
+    def test_concrete_states_give_the_verdicts_of_before(self) -> None:
+        mon = NonFiniteMonitor()
+        assert mon.on_chunk_end(None, _FakeState(u=jnp.ones(3)), _info()) == (
+            MonitorVerdict()
+        )
+        bad = mon.on_chunk_end(None, _FakeState(u=jnp.array([1.0, jnp.inf])), _info())
+        assert bad.terminate
+        assert bad.reason is not None and "u" in bad.reason

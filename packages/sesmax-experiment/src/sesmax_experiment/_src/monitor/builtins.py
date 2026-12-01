@@ -17,6 +17,14 @@ Monitor                      Severity
 ``ThroughputMonitor``        MONITOR
 ``WatchdogMonitor``          FAIL-HARD
 ============================ ==================
+
+Monitors read the state and the model's diagnostics on the host, between
+jitted chunks. Under a JAX trace (``jax.grad``, ``jax.jit`` or ``jax.vmap``
+of a run) there is nothing concrete to read, so ``NonFiniteMonitor``,
+``EnergyGrowthMonitor`` and ``ConservationDriftMonitor`` raise a
+``TypeError`` that names the monitor instead of passing a state they never
+looked at. A differentiable window is `sesmax_core.train.rollout`, not the
+run loop.
 """
 
 from __future__ import annotations
@@ -25,11 +33,33 @@ import dataclasses
 import time
 from typing import Any
 
+import jax
+import jax.core
 import numpy as np
 import paramax
 
 from sesmax_experiment._src.monitor.base import BaseMonitor
 from sesmax_experiment._src.monitor.protocol import ChunkInfo, MonitorVerdict
+
+
+def _refuse_traced(monitor: BaseMonitor, *trees: Any) -> None:
+    """Raise if any leaf of ``trees`` is a JAX tracer.
+
+    A monitor that cannot read its input must not report a pass.
+
+    Raises:
+        TypeError: Naming the monitor and the reason.
+    """
+    for tree in trees:
+        if any(isinstance(leaf, jax.core.Tracer) for leaf in jax.tree.leaves(tree)):
+            msg = (
+                f"monitor {monitor.name!r} ({type(monitor).__name__}) got a traced "
+                "value: monitors read the state on the host between jitted "
+                "chunks, so under jax.grad, jax.jit or jax.vmap they can check "
+                "nothing. Run without monitors there, or differentiate a "
+                "window with sesmax_core.train.rollout."
+            )
+            raise TypeError(msg)
 
 
 def _state_field_arrays(state: Any) -> dict[str, np.ndarray]:
@@ -73,11 +103,16 @@ class NonFiniteMonitor(BaseMonitor):
     The pluggable form of the runner's original non-finite abort. A
     non-finite state makes everything downstream meaningless, so this always
     requests termination.
+
+    It needs a concrete state: on a traced one (inside ``jax.grad`` or
+    ``jax.jit``) it raises a ``TypeError`` rather than pass a state it could
+    not read.
     """
 
     name = "non_finite"
 
     def on_chunk_end(self, model: Any, state: Any, info: ChunkInfo) -> MonitorVerdict:
+        _refuse_traced(self, state)
         bad = [
             name
             for name, arr in _state_field_arrays(state).items()
@@ -123,6 +158,7 @@ class EnergyGrowthMonitor(BaseMonitor):
         # legacy inline warning, which read the flattened diagnostics, so the
         # early-warning still fires for models that do not override
         # invariants() (Lorenz, linear SWM, Navier-Stokes, Burgers, ...).
+        _refuse_traced(self, model, state)
         try:
             diag = paramax.unwrap(model).diagnose(state)
         except Exception:
@@ -193,6 +229,7 @@ class ConservationDriftMonitor(BaseMonitor):
         self._ref: dict[str, float] = {}
 
     def _invariants(self, model: Any, state: Any) -> dict[str, float]:
+        _refuse_traced(self, model, state)
         try:
             raw = paramax.unwrap(model).diagnose(state).invariants()
         except Exception:
