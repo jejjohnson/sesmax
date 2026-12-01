@@ -28,6 +28,7 @@ from sesmax_core._src.basis import (
     add_vector_to,
     control_filter,
 )
+from sesmax_core._src.covariates import Covariates
 from sesmax_core._src.forcing import (
     ConstantForcing,
     ForcingProtocol,
@@ -86,6 +87,7 @@ __all__ = [
     "BasisForcing",
     "ConstantForcing",
     "ConstantInTime",
+    "Covariates",
     "ForcingProduct",
     "ForcingProtocol",
     "ForcingSum",

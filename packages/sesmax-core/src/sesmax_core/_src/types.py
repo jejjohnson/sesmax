@@ -13,6 +13,8 @@ import jax.tree_util as jtu
 from jaxtyping import Array, ArrayLike, PyTree
 from paramax import AbstractUnwrappable, NonTrainable, Parameterize
 
+from sesmax_core._src.covariates import Covariates
+
 
 class State(eqx.Module):
     """Base class for model state vectors.
@@ -298,7 +300,8 @@ def trainable_mask(tree: PyTree) -> PyTree:
 
     Returns:
         A pytree of the same structure whose leaves are ``True`` for
-        trainable leaves and ``False`` under a ``NonTrainable``.
+        trainable leaves and ``False`` under a ``NonTrainable`` or a
+        ``Covariates`` (known data, never a parameter).
 
     Example::
 
@@ -306,7 +309,7 @@ def trainable_mask(tree: PyTree) -> PyTree:
     """
 
     def mark(leaf: Any) -> Any:
-        if isinstance(leaf, NonTrainable):
+        if isinstance(leaf, NonTrainable | Covariates):
             return jtu.tree_map(lambda _: False, leaf)
         # ``False`` for anything an optimiser cannot update, not just
         # for frozen leaves. A ``Parameterize`` keeps its transform as
@@ -315,4 +318,6 @@ def trainable_mask(tree: PyTree) -> PyTree:
         # ``optax.adamw`` a function to initialise state for.
         return eqx.is_array(leaf)
 
-    return jtu.tree_map(mark, tree, is_leaf=lambda x: isinstance(x, NonTrainable))
+    return jtu.tree_map(
+        mark, tree, is_leaf=lambda x: isinstance(x, NonTrainable | Covariates)
+    )
