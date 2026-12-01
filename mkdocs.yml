@@ -105,6 +105,7 @@ nav:
   - Experiment checkpoints: experiment_checkpoint.md
   - Experiment run specs: experiment_sim.md
   - Experiment components: experiment_components.md
+  - Experiment problems: experiment_problem.md
   - Ocean QG models: ocean_qg.md
   - Ocean shallow-water models: ocean_swm.md
   - Ocean models on the sphere: ocean_spherical.md

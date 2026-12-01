@@ -81,6 +81,7 @@ find out whether it exists:
 | A check on a factory's arguments, or a Burger number from a Froude number | `sesmax_core.validation`; `resolve_burger`, `burger_to_g_prime` (`sesmax_core.gfd`) |
 | A blow-up check inside a tendency, or between chunks | `guard_finite`, `guard_positive`, `guard_ceiling`; `sesmax_experiment.monitor` |
 | A loop over chunks of a run, a cadence, a retry around a write | `run_chunks`, `Timeline`, `every_chunks` and the other schedules (`sesmax_experiment.run`); pipekit's `Branch`, `Sink`, `Retry`, `Try` |
+| An estimate of a state, a parameter or both from observations over a window, with its priors | `Problem`, `estimate`, `Minimise`, `simulate` (`sesmax_experiment.problem`); the priors by path from `sesmax_param.priors` and `Component.priors` |
 | A run described by a file, with its snapshots, metrics and manifest | `RunSpec`, `simulate`, `spinup`, `restart` (`sesmax_experiment.sim`); `sesmax-experiment simulate` |
 | What a package of models offers to a run | `Component`, `BuiltRun` (`sesmax_core.component`) |
 | A named ocean set-up (geometry, wind, initial condition) to run a model on | `sesmax_ocean.scenarios`; the run configs in `packages/sesmax-ocean/configs/` |

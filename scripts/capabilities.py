@@ -122,6 +122,16 @@ ALLOWED_SHARED_NAMES: dict[str, str] = {
         "sesmax_testing.Diffusion2D is the test-problem model, "
         "gridax.Diffusion2D the stencil operator"
     ),
+    "priors": (
+        "sesmax_param.priors reads the priors of a model's terms, and "
+        "sesmax_experiment.problem.priors merges them with the components' "
+        "priors of the state and the model's own parameters"
+    ),
+    "simulate": (
+        "sesmax_experiment.sim.simulate runs a run spec and "
+        "sesmax_experiment.problem.simulate a Problem: one verb on two inputs "
+        "(design question SR-1)"
+    ),
     "kinetic_energy": (
         "sesmax_ocean.eval.kinetic_energy is the domain integral of a state, "
         "gridax.kinetic_energy the field at T"

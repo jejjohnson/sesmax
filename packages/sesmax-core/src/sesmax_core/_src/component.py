@@ -58,6 +58,11 @@ class Component:
         field_units: ``model name -> field -> unit``, for logs and files.
         describe_numerics: What a manifest records of a model's numerics (its
             stepper, viscosity, scheme, …), or ``None``.
+        priors: The priors of a model's state and of its own parameters, by
+            path (``"state"``, ``"params.H"``), for a model and a background
+            state, or ``None``. It returns an empty mapping for a model that is
+            not the component's. An experiment merges them with the priors of
+            the terms and holds none of its own.
     """
 
     name: str
@@ -67,3 +72,4 @@ class Component:
     evaluate: Callable[[Model, State], dict[str, float]] | None = None
     field_units: Mapping[str, Mapping[str, str]] = _EMPTY
     describe_numerics: Callable[[Model], dict[str, Any]] | None = None
+    priors: Callable[[Model, State], Mapping[str, Any]] | None = None
