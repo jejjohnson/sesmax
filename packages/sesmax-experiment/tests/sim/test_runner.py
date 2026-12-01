@@ -325,6 +325,21 @@ class TestRestart:
         ds = io.load_dataset(tmp_path / "next" / "snapshots.zarr")
         np.testing.assert_array_equal(ds["time"], [200.0, 400.0, 600.0])
 
+    def test_a_stop_before_the_first_save_writes_no_snapshots(
+        self, tmp_path: Path
+    ) -> None:
+        # From t = 100 the first save is at t = 200, after the stop.
+        path = _checkpoint(tmp_path, {"sesmax_sim_t": 100.0}, t=100.0)
+        result = restart(
+            shallow_water(save_interval=200.0),
+            tmp_path / "next",
+            restart_from=path,
+            monitors=[_StopAfterFirst()],
+        )
+        assert result.status == "stopped" and result.snapshots_path is None
+        assert not (tmp_path / "next" / "snapshots.zarr").exists()
+        assert (tmp_path / "next" / "manifest.json").exists()
+
     def test_a_time_that_is_not_a_number_raises(self, tmp_path: Path) -> None:
         path = _checkpoint(tmp_path, {"sesmax_sim_t": "not-a-number"})
         with pytest.raises(ValueError, match="non-numeric sim_t"):
