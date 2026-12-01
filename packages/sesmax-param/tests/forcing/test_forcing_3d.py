@@ -24,9 +24,8 @@ from sesmax_core.forcing import (
     QuadraticDrag3D,
     RayleighDamping2D,
     RayleighDamping3D,
-    WindStress2D,
-    WindStress3D,
 )
+from sesmax_param.forcing import WindStress2D, WindStress3D
 
 
 @pytest.fixture

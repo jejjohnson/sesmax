@@ -11,8 +11,8 @@ from sesmax_core.forcing import (
     linear_drag_tendency,
     quadratic_drag_tendency,
     rayleigh_tendency,
-    wind_stress_tendency,
 )
+from sesmax_param.forcing import wind_stress_tendency
 
 
 class TestWindStressTendency:

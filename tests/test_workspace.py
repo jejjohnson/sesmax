@@ -18,6 +18,7 @@ import sesmax
 import sesmax_core
 import sesmax_experiment
 import sesmax_ocean
+import sesmax_param
 import sesmax_testing
 
 
@@ -35,6 +36,7 @@ FORBIDDEN: dict[str, set[str]] = {
         "sesmax_ocean",
         "sesmax_atmos",
         "sesmax_experiment",
+        "sesmax_param",
         "sesmax_testing",
         "somax",
     },
@@ -52,6 +54,17 @@ FORBIDDEN: dict[str, set[str]] = {
         "sesmax_atmos",
         "sesmax_testing",
         "somax",
+    },
+    # The parametric terms build on the core alone; components and the
+    # experiment build on them.
+    "sesmax_param": {
+        "sesmax",
+        "sesmax_ocean",
+        "sesmax_atmos",
+        "sesmax_experiment",
+        "sesmax_testing",
+        "somax",
+        "finitevolx",
     },
     # The toys build on the core alone; no package imports them at run time.
     "sesmax_testing": {
@@ -127,7 +140,15 @@ def test_umbrella_holds_no_code() -> None:
 
 
 @pytest.mark.parametrize(
-    "module", [sesmax, sesmax_core, sesmax_experiment, sesmax_ocean, sesmax_testing]
+    "module",
+    [
+        sesmax,
+        sesmax_core,
+        sesmax_experiment,
+        sesmax_ocean,
+        sesmax_param,
+        sesmax_testing,
+    ],
 )
 def test_version_matches_pyproject(module: object) -> None:
     """``__version__`` and ``pyproject.toml`` move together (release-please)."""

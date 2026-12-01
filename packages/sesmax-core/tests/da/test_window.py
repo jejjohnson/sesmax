@@ -15,7 +15,7 @@ import lineax as lx
 import optax
 import vardax
 
-from sesmax_core import BasisForcing, HatInTime, Model, SpatialBasis
+from sesmax_core import ForcingProtocol, Model
 from sesmax_core.da import WindowOperator
 from sesmax_testing import L96State, Lorenz96
 
@@ -25,21 +25,31 @@ CELLS = 12
 PSD = frozenset({lx.symmetric_tag, lx.positive_semidefinite_tag})
 
 
+class HatForcing(ForcingProtocol):
+    """The same value on every cell, interpolated linearly between knots.
+
+    It is the field of ``sesmax_param.BasisForcing`` with a column of ones per
+    knot and a ``HatInTime`` gate, written here so that the core's tests do not
+    need sesmax-param (sesmax#261).
+    """
+
+    coeffs: jax.Array
+    knots: jax.Array
+    size: int = eqx.field(static=True)
+
+    def __call__(self, t, grid=None):
+        return jnp.interp(t, self.knots, self.coeffs) * jnp.ones(self.size)
+
+
 def _uniform_forcing(coeffs, size):
     """The same value on every cell, which is the hat series in time."""
-    spatial = SpatialBasis.from_array(jnp.ones((size, 5)), std=jnp.ones(5))
-    return BasisForcing(
-        coeffs=coeffs,
-        spatial=spatial,
-        temporal=HatInTime(knots=KNOTS),
-        grid_shape=(size,),
-    )
+    return HatForcing(coeffs=coeffs, knots=KNOTS, size=size)
 
 
 class ForcedDecay(Model):
     """dx/dt = -r x + f(t), linear in the forcing."""
 
-    forcing: BasisForcing
+    forcing: HatForcing
     rate: float = eqx.field(static=True)
 
     def vector_field(self, t, state, args=None):
@@ -52,7 +62,7 @@ class ForcedDecay(Model):
 class ForcedLorenz96(Lorenz96):
     """Lorenz-96 with a time-varying addition to its constant forcing."""
 
-    forcing: BasisForcing = eqx.field(kw_only=True)
+    forcing: HatForcing = eqx.field(kw_only=True)
 
     def vector_field(self, t, state, args=None):
         free = super().vector_field(t, state, args)
@@ -79,13 +89,7 @@ def _lorenz_window(start=None, *, length=2.0):
     knots = jnp.linspace(0.0, length, 5)
 
     def build_model(control):
-        spatial = SpatialBasis.from_array(jnp.ones((CELLS, 5)), std=jnp.ones(5))
-        forcing = BasisForcing(
-            coeffs=control,
-            spatial=spatial,
-            temporal=HatInTime(knots=knots),
-            grid_shape=(CELLS,),
-        )
+        forcing = HatForcing(coeffs=control, knots=knots, size=CELLS)
         return ForcedLorenz96(
             params=base.params, advection=base.advection, forcing=forcing
         )

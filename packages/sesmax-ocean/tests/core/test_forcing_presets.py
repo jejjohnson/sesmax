@@ -10,13 +10,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from sesmax_core import (
-    ForcingTerm,
-    VectorBasisForcing,
-    add_vector_to,
-    control_filter,
-    spatial_from_divfree,
-)
+from sesmax_core import ForcingTerm, add_vector_to
 from sesmax_core.domain import Domain
 from sesmax_ocean.forcing import (
     geostrophic_currents,
@@ -24,6 +18,7 @@ from sesmax_ocean.forcing import (
     sss_coastal,
     sst_frontal,
 )
+from sesmax_param import VectorBasisForcing, control_filter, spatial_from_divfree
 
 
 def _domain_2d(ny: int = 5, nx: int = 7) -> Domain:

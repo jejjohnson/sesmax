@@ -19,6 +19,7 @@ members = [
     "sesmax-core",
     "sesmax-experiment",
     "sesmax-ocean",
+    "sesmax-param",
     "sesmax-testing",
     "sesmax-workspace",
 ]
@@ -3010,6 +3011,7 @@ dependencies = [
     { name = "jaxtyping" },
     { name = "paramax" },
     { name = "sesmax-core" },
+    { name = "sesmax-param" },
 ]
 
 [package.optional-dependencies]
@@ -3032,10 +3034,36 @@ requires-dist = [
     { name = "loguru", marker = "extra == 'data'", specifier = ">=0.7.3" },
     { name = "paramax", specifier = ">=0.0.5" },
     { name = "sesmax-core", editable = "packages/sesmax-core" },
+    { name = "sesmax-param", editable = "packages/sesmax-param" },
     { name = "xarray", marker = "extra == 'data'", specifier = ">=2026.4.0" },
     { name = "zarr", marker = "extra == 'data'", specifier = ">=3.1.6" },
 ]
 provides-extras = ["data"]
+
+[[package]]
+name = "sesmax-param"
+version = "0.0.0"
+source = { editable = "packages/sesmax-param" }
+dependencies = [
+    { name = "equinox" },
+    { name = "functax", extra = ["jax"] },
+    { name = "geophysix" },
+    { name = "gridax", extra = ["jax", "pipekit"] },
+    { name = "jax" },
+    { name = "jaxtyping" },
+    { name = "sesmax-core" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "equinox", specifier = ">=0.13.8" },
+    { name = "functax", extras = ["jax"], git = "https://github.com/jejjohnson/functax?rev=v0.0.13" },
+    { name = "geophysix", git = "https://github.com/jejjohnson/geophysix?tag=v0.0.10" },
+    { name = "gridax", extras = ["jax", "pipekit"], git = "https://github.com/jejjohnson/gridax?subdirectory=packages%2Fgridax&tag=gridax-v0.3.4" },
+    { name = "jax", specifier = ">=0.10.2" },
+    { name = "jaxtyping", specifier = ">=0.3.9" },
+    { name = "sesmax-core", editable = "packages/sesmax-core" },
+]
 
 [[package]]
 name = "sesmax-testing"
@@ -3079,6 +3107,7 @@ dev = [
     { name = "sesmax-core", extra = ["da", "flows", "xarray"] },
     { name = "sesmax-experiment", extra = ["checkpoint", "sim"] },
     { name = "sesmax-ocean", extra = ["data"] },
+    { name = "sesmax-param" },
     { name = "sesmax-testing" },
 ]
 docs = [
@@ -3111,6 +3140,7 @@ dev = [
     { name = "sesmax-core", extras = ["da", "flows", "xarray"], editable = "packages/sesmax-core" },
     { name = "sesmax-experiment", extras = ["checkpoint", "sim"], editable = "packages/sesmax-experiment" },
     { name = "sesmax-ocean", extras = ["data"], editable = "packages/sesmax-ocean" },
+    { name = "sesmax-param", editable = "packages/sesmax-param" },
     { name = "sesmax-testing", editable = "packages/sesmax-testing" },
 ]
 docs = [

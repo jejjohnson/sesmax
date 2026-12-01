@@ -5,7 +5,7 @@ from __future__ import annotations
 from geophysix.seawater import LINEAR_EOS
 from gridax import CartesianCGrid2D, CartesianCGrid3D
 
-from sesmax_core.forcing import WindCurl2D, WindStress2D, WindStress3D
+from sesmax_param.forcing import WindCurl2D, WindStress2D, WindStress3D
 
 
 def test_default_rho0_is_the_linear_eos_reference_density() -> None:

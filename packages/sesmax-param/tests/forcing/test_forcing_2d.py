@@ -23,10 +23,9 @@ from sesmax_core.forcing import (
     LinearDrag2D,
     QuadraticDrag2D,
     RayleighDamping2D,
-    WindCurl2D,
-    WindStress2D,
 )
 from sesmax_core.vertical import multilayer
+from sesmax_param.forcing import WindCurl2D, WindStress2D
 
 
 @pytest.fixture

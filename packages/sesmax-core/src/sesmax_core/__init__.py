@@ -5,8 +5,9 @@ commit ``9cb19b3``): the state and parameter types and their constraints,
 the model base classes, the term algebra, non-dimensionalisation and
 standardisation (``Scales``, ``StateAffine``, ``ScaledModel``), means carried by
 the solve (``Accumulated``), the
-layered-fluid pieces (``ModalTransform``), and forcing
-with its reduced-order bases. The data-assimilation adapters, the flowjax
+layered-fluid pieces (``ModalTransform``), and the slot a forcing
+enters a model through (``ForcingProtocol``, ``ForcingTerm``); the
+reduced-order bases are in ``sesmax_param``. The data-assimilation adapters, the flowjax
 bridge and rollouts are in their own submodules, some behind an extra
 (``[da]``, ``[flows]``); the I/O functions are also top-level and import xarray
 only when called (``[xarray]``). Monitors and checkpoints are in
@@ -22,42 +23,16 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from sesmax_core._src.accumulated import Accumulated, AccumulatedState
-from sesmax_core._src.basis import (
-    BasisForcing,
-    ConstantInTime,
-    ForcingTerm,
-    FourierInTime,
-    HatInTime,
-    SpatialBasis,
-    TemporalBasis,
-    TransformedForcing,
-    VectorBasisForcing,
-    VectorSpatialBasis,
-    add_to,
-    add_vector_to,
-    control_filter,
-)
 from sesmax_core._src.covariates import Covariates
 from sesmax_core._src.driver import solve_pde
 from sesmax_core._src.forcing import (
     ConstantForcing,
     ForcingProtocol,
+    ForcingTerm,
     InterpolatedForcing,
     NoForcing,
-    SeasonalWindForcing,
-)
-from sesmax_core._src.forcing_bank import (
-    GaussianWindowsInTime,
-    matern_spectral_density,
-    spatial_from_divfree,
-    spatial_from_eof,
-    spatial_from_fourier,
-    spatial_from_gabor,
-    spatial_from_graph_laplacian,
-    spatial_from_rbf,
-    spatial_from_spherical_rbf,
-    spatial_from_wavelet,
-    tile_in_time,
+    add_to,
+    add_vector_to,
 )
 from sesmax_core._src.forcing_ops._base import (
     AbstractForcing,
@@ -75,7 +50,6 @@ from sesmax_core._src.forcing_ops.functional import (
     linear_drag_tendency,
     quadratic_drag_tendency,
     rayleigh_tendency,
-    wind_stress_tendency,
 )
 from sesmax_core._src.forcing_ops.rayleigh import (
     RayleighDamping2D,
@@ -84,11 +58,6 @@ from sesmax_core._src.forcing_ops.rayleigh import (
 from sesmax_core._src.forcing_ops.relaxation import (
     linear_drag,
     rayleigh_relaxation,
-)
-from sesmax_core._src.forcing_ops.wind import (
-    WindCurl2D,
-    WindStress2D,
-    WindStress3D,
 )
 from sesmax_core._src.gfd.inversion import (
     pressure_from_divergence,
@@ -146,19 +115,14 @@ __all__ = [
     "AbstractForcing",
     "Accumulated",
     "AccumulatedState",
-    "BasisForcing",
     "Compose",
     "ConstantForcing",
-    "ConstantInTime",
     "Covariates",
     "Diagnostics",
     "ForcingProduct",
     "ForcingProtocol",
     "ForcingSum",
     "ForcingTerm",
-    "FourierInTime",
-    "GaussianWindowsInTime",
-    "HatInTime",
     "InterpolatedForcing",
     "LinearDrag2D",
     "LinearDrag3D",
@@ -175,23 +139,14 @@ __all__ = [
     "Scaled",
     "ScaledModel",
     "Scales",
-    "SeasonalWindForcing",
-    "SpatialBasis",
     "State",
     "StateAffine",
     "StratificationProfile",
     "Sum",
-    "TemporalBasis",
     "Term",
     "TermFn",
     "TermModel",
     "TimeVaryingForcing",
-    "TransformedForcing",
-    "VectorBasisForcing",
-    "VectorSpatialBasis",
-    "WindCurl2D",
-    "WindStress2D",
-    "WindStress3D",
     "__version__",
     "add_to",
     "add_vector_to",
@@ -199,7 +154,6 @@ __all__ = [
     "apply_scale_metadata",
     "as_parameter",
     "build_diffrax_terms",
-    "control_filter",
     "dataset_to_state",
     "explicit",
     "frozen",
@@ -208,7 +162,6 @@ __all__ = [
     "linear_drag",
     "linear_drag_tendency",
     "load_dataset",
-    "matern_spectral_density",
     "partition",
     "positive",
     "pressure_from_divergence",
@@ -220,21 +173,11 @@ __all__ = [
     "scales_attrs",
     "snapshots_to_dataset",
     "solve_pde",
-    "spatial_from_divfree",
-    "spatial_from_eof",
-    "spatial_from_fourier",
-    "spatial_from_gabor",
-    "spatial_from_graph_laplacian",
-    "spatial_from_rbf",
-    "spatial_from_spherical_rbf",
-    "spatial_from_wavelet",
     "stable_step",
     "state_to_dataset",
     "streamfunction_from_vorticity",
-    "tile_in_time",
     "trainable_mask",
     "transform_attrs",
-    "wind_stress_tendency",
 ]
 
 

@@ -1,0 +1,81 @@
+"""sesmax-param: the terms of a right-hand side whose form is ours to choose.
+
+A model is a sum of terms: the resolved dynamics, which a component writes,
+and the parametric rest, which lives here. In this first step the package
+holds the forcing that moved out of ``sesmax_core`` (sesmax#261):
+
+- :mod:`sesmax_param.basis`: :class:`BasisForcing` and its vector version,
+  the spatial and temporal bases with their per-mode priors, and the
+  ``spatial_from_*`` constructors over functax's bases.
+- :mod:`sesmax_param.forcing`: the wind-stress and wind-curl operators and
+  :class:`SeasonalWindForcing`.
+
+The slot they plug into stays in the core: ``Term`` and its algebra,
+``ForcingProtocol``, ``ForcingTerm``, ``add_to`` and ``add_vector_to``.
+"""
+
+from __future__ import annotations
+
+from sesmax_param.basis import (
+    BasisForcing,
+    ConstantInTime,
+    FourierInTime,
+    GaussianWindowsInTime,
+    HatInTime,
+    SpatialBasis,
+    TemporalBasis,
+    TransformedForcing,
+    VectorBasisForcing,
+    VectorSpatialBasis,
+    control_filter,
+    matern_spectral_density,
+    spatial_from_divfree,
+    spatial_from_eof,
+    spatial_from_fourier,
+    spatial_from_gabor,
+    spatial_from_graph_laplacian,
+    spatial_from_rbf,
+    spatial_from_spherical_rbf,
+    spatial_from_wavelet,
+    tile_in_time,
+)
+from sesmax_param.forcing import (
+    SeasonalWindForcing,
+    WindCurl2D,
+    WindStress2D,
+    WindStress3D,
+    wind_stress_tendency,
+)
+
+
+__version__ = "0.0.0"  # x-release-please-version
+
+__all__ = [
+    "BasisForcing",
+    "ConstantInTime",
+    "FourierInTime",
+    "GaussianWindowsInTime",
+    "HatInTime",
+    "SeasonalWindForcing",
+    "SpatialBasis",
+    "TemporalBasis",
+    "TransformedForcing",
+    "VectorBasisForcing",
+    "VectorSpatialBasis",
+    "WindCurl2D",
+    "WindStress2D",
+    "WindStress3D",
+    "__version__",
+    "control_filter",
+    "matern_spectral_density",
+    "spatial_from_divfree",
+    "spatial_from_eof",
+    "spatial_from_fourier",
+    "spatial_from_gabor",
+    "spatial_from_graph_laplacian",
+    "spatial_from_rbf",
+    "spatial_from_spherical_rbf",
+    "spatial_from_wavelet",
+    "tile_in_time",
+    "wind_stress_tendency",
+]

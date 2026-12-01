@@ -1,4 +1,4 @@
-"""Tests for the reduced-order basis forcing (sesmax_core._src.basis).
+"""Tests for the reduced-order basis forcing (sesmax_param._src.basis).
 
 The headline test is the QG-parity check: a one-column ``BasisForcing`` lifted
 by ``ForcingTerm`` reproduces the hand-written ``dq = dq + tau0 * wind_forcing``
@@ -17,20 +17,18 @@ import numpy as np
 import pytest
 from jaxtyping import Array, Float
 
-from sesmax_core import (
+from sesmax_core import ForcingTerm, State, add_to, add_vector_to
+from sesmax_core.domain import Domain
+from sesmax_param import (
     BasisForcing,
     ConstantInTime,
-    ForcingTerm,
     FourierInTime,
     GaussianWindowsInTime,
     HatInTime,
     SeasonalWindForcing,
     SpatialBasis,
-    State,
     TransformedForcing,
     VectorBasisForcing,
-    add_to,
-    add_vector_to,
     control_filter,
     matern_spectral_density,
     spatial_from_divfree,
@@ -43,7 +41,6 @@ from sesmax_core import (
     spatial_from_wavelet,
     tile_in_time,
 )
-from sesmax_core._src.domain.domain import Domain
 
 
 # The QG state these tests were written against, copied from somax 9cb19b3
