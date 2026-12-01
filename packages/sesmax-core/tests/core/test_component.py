@@ -32,6 +32,7 @@ def test_the_optional_parts_are_empty() -> None:
     assert COMPONENT.evaluate is None
     assert COMPONENT.describe_numerics is None
     assert COMPONENT.priors is None
+    assert COMPONENT.observables is None
 
 
 def test_a_component_does_not_change() -> None:

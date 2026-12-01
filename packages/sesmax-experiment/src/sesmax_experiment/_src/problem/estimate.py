@@ -99,7 +99,7 @@ class Minimise(eqx.Module):
 
     def __call__(self, problem: Problem) -> Result:
         """Solve the problem: the minimum, its cost and its posterior."""
-        if problem.observations is None:
+        if not problem.observation_sets():
             raise ValueError("Minimise needs a problem with observations.")
         start = jnp.zeros(problem.size)
         solution = optx.minimise(
@@ -118,7 +118,7 @@ class Minimise(eqx.Module):
             dof_signal=dof,
             cost_start=problem.cost(start),
             cost_end=problem.cost(white),
-            expected_cost=jnp.asarray(0.5 * problem.observations.count),
+            expected_cost=jnp.asarray(0.5 * problem.count),
             converged=solution.result == optx.RESULTS.successful,
             n_evaluations=int(solution.stats["num_steps"]),
         )
