@@ -193,6 +193,17 @@ class TestTheReading:
         np.testing.assert_allclose(misfit(padded, trajectory), [-7.0, -11.8, 0.0])
         assert len(traces) == 1
 
+    @pytest.mark.parametrize("in_time", ["linear", "nearest"])
+    def test_a_window_of_one_step(self, in_time):
+        """The step's time is read, a time off it is outside the window."""
+        obs = _points(
+            _observable("T"), times=jnp.array([1.0, 1.0, 1.5]), in_time=in_time
+        )
+        reading = observation_operator(obs, None, Window(dt=1.0, n_steps=1))
+        field = _plane("T")
+        np.testing.assert_allclose(reading(field[None])[:2], [8.0, 13.8], rtol=1e-14)
+        np.testing.assert_array_equal(reading.weight(field), [True, True, False])
+
     def test_an_instrument_maps_the_values_read(self):
         read, _ = _read(_observable("T"), _plane("T"), instrument=lambda v: 2.0 * v)
         np.testing.assert_allclose(read, [16.0, 27.6, 36.0], rtol=1e-14)
@@ -271,4 +282,32 @@ class TestOnAModelWithLand:
         assert problem.count == 8 + 3 + 3
         np.testing.assert_array_equal(misfit[8 + 2], 0.0)
         gradient = jax.grad(problem.cost)(jnp.zeros(problem.size))
+        assert bool(jnp.all(jnp.isfinite(gradient)))
+
+    @pytest.mark.slow
+    def test_a_row_with_no_weight_and_no_std_has_a_finite_gradient(self):
+        """std = 0 on a padded or masked row, which carries no weight."""
+        model, state = _swm_with_land()
+        masked = Observations(
+            values=jnp.zeros((4, 2)),
+            std=jnp.array([0.5, 0.0]),
+            operator=lambda s: s.h[3, 2:4],
+            mask=jnp.ones((4, 2), bool).at[:, 1].set(False),
+        )
+        # the row on land and a padded row, both with std = 0
+        padded = dataclasses.replace(
+            self._track("ssh"),
+            std=jnp.array([1.0, 1.0, 0.0, 0.0]),
+            valid=jnp.array([True, True, True, False]),
+        )
+        problem = Problem(
+            model=model,
+            state=state,
+            window=self.WINDOW,
+            observations=(masked, padded),
+            unknowns={"state.h": Gaussian(state.h, 0.01)},
+        )
+        white = jnp.zeros(problem.size)
+        assert bool(jnp.all(jnp.isfinite(problem.misfit(white))))
+        gradient = jax.grad(problem.cost)(white)
         assert bool(jnp.all(jnp.isfinite(gradient)))

@@ -18,7 +18,7 @@ from sesmax_experiment._src.problem.observations import (
     PointObservations,
     observation_operator,
 )
-from sesmax_experiment._src.problem.problem import Observations, Problem
+from sesmax_experiment._src.problem.problem import STATE, Observations, Problem
 
 
 class TwinResult(eqx.Module):
@@ -76,12 +76,14 @@ def twin(
 
     The truth starts at ``start`` (``problem.state`` by default), is spun up
     by ``spinup`` steps of the window's ``dt`` with ``truth`` so that it lies
-    on its attractor, and is run over the window. Each set of the problem's
-    observations is replaced by a draw ``y = h(x_truth) + eps`` from its own
-    operator, error and mask, with ``key``, and ``method`` estimates the
-    unknowns of the problem from them. The model that makes the truth must
-    not be the one that assimilates it, or the twin shows the method in its
-    best case.
+    on its attractor, and is run over the window. When the state is an
+    unknown, ``start`` or a ``spinup`` is required: a truth that starts at
+    the background would make the state part of the twin a best case. Each
+    set of the problem's observations is replaced by a draw
+    ``y = h(x_truth) + eps`` from its own operator, error and mask, with
+    ``key``, and ``method`` estimates the unknowns of the problem from them.
+    The model that makes the truth must not be the one that assimilates it,
+    or the twin shows the method in its best case.
 
     Args:
         truth: The model that makes the truth, such as
@@ -101,8 +103,9 @@ def twin(
         prior mean by path.
 
     Raises:
-        ValueError: If ``truth`` is the problem's model, or the problem has
-            no observations.
+        ValueError: If ``truth`` is the problem's model, the problem has no
+            observations, or the state is an unknown and neither ``start``
+            nor a ``spinup`` is given.
     """
     # False for another structure, else a boolean array of the leaves
     if bool(eqx.tree_equal(truth, problem.model)):
@@ -113,6 +116,17 @@ def twin(
     sets = problem.observation_sets()
     if not sets:
         raise ValueError("twin needs a problem with observations to draw.")
+    estimated = problem.resolved_unknowns()
+    if (
+        start is None
+        and not spinup
+        and any(path == STATE or path.startswith(f"{STATE}.") for path in estimated)
+    ):
+        raise ValueError(
+            "twin needs start= or spinup= > 0 when the state is an unknown: a "
+            "truth that starts at the background, problem.state, would show "
+            "the state's estimate in its best case."
+        )
     window = problem.window
     x0 = problem.state if start is None else start
     if spinup:

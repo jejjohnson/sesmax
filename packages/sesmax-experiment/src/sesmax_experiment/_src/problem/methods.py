@@ -74,11 +74,13 @@ class Ensemble(eqx.Module):
     """An ensemble Kalman process of filterax over the whitened control.
 
     ``n_members`` controls are drawn from the whitened prior ``N(0, I)``, and
-    the process moves them to fit ``G(w) = (w, -r(w))`` to zero with an
-    identity noise, so that the data it fits are the residual of
-    ``Problem.residual`` and its cost is the problem's ``J``. Each member is
-    run through the window by ``Problem.misfit``. The estimate is the mean of
-    the final members; the members themselves are kept in
+    the process moves them to fit ``G(w) = -r(w)`` to zero with an identity
+    noise, so that the data it fits are the misfit of ``Problem.misfit``.
+    The prior enters once, through the draw: EKI run to its pseudo-time of 1
+    from prior members is the Gaussian posterior for a linear ``r``, and
+    fitting ``w`` as data as well would count the prior a second time. Each
+    member is run through the window by ``Problem.misfit``. The estimate is
+    the mean of the final members; the members themselves are kept in
     ``Result.members``, and there is no covariance.
 
     Attributes:
@@ -102,8 +104,8 @@ class Ensemble(eqx.Module):
 
         @jax.jit
         def forward(white: Float[Array, " control"]) -> Float[Array, " data"]:
-            # G(w) = (w, -r(w)), so y - G(w) = -(w, r(w))
-            return jnp.concatenate([white, -problem.misfit(white)])
+            # G(w) = -r(w), so y - G(w) = r(w); the prior is in the draw
+            return -problem.misfit(white)
 
         start = jnp.zeros(problem.size)
         size = jax.eval_shape(forward, start).shape[0]
@@ -190,7 +192,8 @@ class Variational(eqx.Module):
         n_obs = obs.values.shape[-1]
         if obs.std.ndim == 2 and obs.std.shape[0] != 1:
             raise ValueError("Variational needs an observation error constant in time.")
-        variance = jnp.broadcast_to(obs.std, (n_obs,)).reshape(-1) ** 2
+        std = obs.std[0] if obs.std.ndim == 2 else obs.std
+        variance = jnp.broadcast_to(std, (n_obs,)) ** 2
 
         prior = unknowns[STATE]
         if not isinstance(prior, Gaussian):
