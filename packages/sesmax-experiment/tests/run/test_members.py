@@ -3,17 +3,26 @@
 from __future__ import annotations
 
 import os
+import signal
 import subprocess
 import sys
 import textwrap
+from typing import Any
 
+import diffrax as dfx
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 from jax.sharding import AxisType
 
-from sesmax_experiment.monitor import NonFiniteMonitor, WatchdogMonitor
+from sesmax_experiment.monitor import (
+    BaseMonitor,
+    MonitorVerdict,
+    NonFiniteMonitor,
+    SignalMonitor,
+    WatchdogMonitor,
+)
 from sesmax_experiment.run import RunStopped, Timeline, run_chunks
 from sesmax_testing import L96State, Lorenz96
 
@@ -58,6 +67,71 @@ def test_a_member_that_blows_up_does_not_stop_the_others() -> None:
     np.testing.assert_array_equal(run.state.x[5], states.x[5])
     alone = run_chunks(model, L96State(x=states.x[6]), TIMELINE, dt=0.01)
     np.testing.assert_array_equal(run.state.x[6], alone.state.x)
+
+
+@pytest.mark.slow
+def test_a_member_whose_adaptive_solve_fails_does_not_stop_the_others() -> None:
+    """Its controller rejects steps until max_steps; the others finish."""
+    model, states = _ensemble()
+    states = L96State(x=states.x[:4].at[1].multiply(1e200))
+    adaptive = {
+        "solver": dfx.Tsit5(),
+        "stepsize_controller": dfx.PIDController(rtol=1e-6, atol=1e-9),
+        "max_steps": 256,
+    }
+    run = run_chunks(model, states, TIMELINE, dt=0.01, members=4, **adaptive)
+    assert run.frame.metrics["members.survival"] == 3 / 4
+    np.testing.assert_array_equal(run.state.x[1], states.x[1])
+    alone = run_chunks(model, L96State(x=states.x[2]), TIMELINE, dt=0.01, **adaptive)
+    np.testing.assert_allclose(run.state.x[2], alone.state.x, rtol=1e-12)
+
+
+class _SettlesAt(BaseMonitor):
+    """Asks for a complete stop once, in the chunk its member's x[0] names."""
+
+    name = "settles"
+
+    def on_run_start(self, model: Any, state0: Any, *, spec: Any) -> None:
+        self._at = int(state0.x[0])
+
+    def on_chunk_end(self, model: Any, state: Any, info: Any) -> MonitorVerdict:
+        due = info.index == self._at
+        return MonitorVerdict(
+            terminate=due, reason="settled" if due else None, complete=True
+        )
+
+
+def test_members_that_settle_in_different_chunks_stop_the_run() -> None:
+    model = Lorenz96.create(F=8.0)
+    x = jnp.zeros((3, 40)).at[:, 0].set(jnp.arange(3.0))
+    with pytest.raises(RunStopped, match="every member asks to stop") as caught:
+        run_chunks(
+            model, L96State(x=x), TIMELINE, dt=0.01, members=3, monitors=[_SettlesAt()]
+        )
+    assert caught.value.complete and caught.value.frame.info.index == 2
+
+
+class _BadStart(BaseMonitor):
+    name = "bad_start"
+
+    def on_run_start(self, model: Any, state0: Any, *, spec: Any) -> None:
+        raise ValueError("bad monitor")
+
+
+def test_a_member_s_monitor_whose_start_raises_ends_the_whole_run_s() -> None:
+    model, states = _ensemble()
+    before = (signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT))
+    with pytest.raises(ValueError, match="bad monitor"):
+        run_chunks(
+            model,
+            states,
+            TIMELINE,
+            dt=0.01,
+            members=B,
+            monitors=[SignalMonitor(), _BadStart()],
+        )
+    after = (signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT))
+    assert after == before
 
 
 @pytest.mark.slow
