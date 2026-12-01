@@ -29,6 +29,8 @@ LAYERED = ["multilayer_nonlinear_swm", "multilayer_qg", "reparam_multilayer_qg"]
 FACE_WIND = ["multilayer_nonlinear_swm", "nonlinear_swm", "reparam_multilayer_qg"]
 CURL_WIND = ["barotropic_qg", "multilayer_qg"]
 LAYERS = {"H": [500.0, 4500.0], "g_prime": [9.81, 0.025]}
+#: The models whose default ``bc`` is periodic, which a mask needs to be walls.
+PERIODIC = ["multilayer_nonlinear_swm", "nonlinear_swm"]
 
 
 def _base(**forcing: Any) -> Scenario:
@@ -41,8 +43,14 @@ def _base(**forcing: Any) -> Scenario:
     )
 
 
-def _model(name: str) -> dict[str, Any]:
-    return {"name": name, **({"stratification": LAYERS} if name in LAYERED else {})}
+def _model(name: str, **params: Any) -> dict[str, Any]:
+    if name in PERIODIC:
+        params = {"bc": "wall", **params}
+    return {
+        "name": name,
+        **({"stratification": LAYERS} if name in LAYERED else {}),
+        **({"params": params} if params else {}),
+    }
 
 
 def _with(scenario: Scenario, **fields: Any) -> Scenario:
@@ -104,7 +112,18 @@ def test_a_given_amplitude_scales_the_wind(name: str) -> None:
     model, _ = MODELS[name].build(scenario, _model(name))
     holder = getattr(model, "swm", model)
     assert float(holder.params.wind_amplitude) == 0.5
-    np.testing.assert_array_equal(holder.wind_stress_y[1:-1, 1:-1], _wind())
+
+
+@pytest.mark.parametrize("name", FACE_WIND)
+def test_the_wind_is_averaged_onto_the_faces(name: str) -> None:
+    """A wind uniform in x is on U as at T, and on V the mean of the T around."""
+    scenario = _with(_base(), tau_x=_wind(), tau_y=_wind())
+    model, _ = MODELS[name].build(scenario, _model(name))
+    holder = getattr(model, "swm", model)
+    on_T = np.pad(np.asarray(_wind()), 1, mode="edge")
+    np.testing.assert_allclose(holder.wind_stress_x[1:-1, 1:-1], _wind(), rtol=1e-6)
+    north = 0.5 * (on_T[1:-1, 1:-1] + on_T[2:, 1:-1])
+    np.testing.assert_allclose(holder.wind_stress_y[1:-1, 1:-1], north, rtol=1e-6)
 
 
 @pytest.mark.parametrize("name", CURL_WIND)
@@ -127,6 +146,30 @@ def test_the_mask_of_a_scenario_is_the_model_s(name: str) -> None:
     wet = np.asarray(model.mask.wet(at="T"))
     np.testing.assert_array_equal(wet[1:-1, 1:-1], _island() > 0.5)
     assert not wet[0].any() and not wet[-1].any()
+
+
+@pytest.mark.parametrize("name", [*FACE_WIND, *CURL_WIND])
+def test_the_wind_drives_no_flow_on_land(name: str) -> None:
+    """At rest, the tendency on the dry points is zero, and the wind's on water."""
+    fields = {"tau_x": _wind()} | ({"tau_y": _wind()} if name in FACE_WIND else {})
+    scenario = _with(_base(), mask=_island(), **fields)
+    model, state = MODELS[name].build(scenario, _model(name))
+    tendency = model.vector_field(0.0, state)
+    pairs = [("u", "U"), ("v", "V")] if name in FACE_WIND else [("q", "T")]
+    for field, point in pairs:
+        value = np.asarray(getattr(tendency, field))
+        wet = np.asarray(model.mask.wet(at=point))
+        assert np.all(value[..., ~wet] == 0.0), (field, point)
+        assert np.abs(value[..., wet]).max() > 0.0, (field, point)
+
+
+@pytest.mark.parametrize("name", PERIODIC)
+def test_a_mask_with_periodic_faces_is_refused(name: str) -> None:
+    """The mask's ring of land would close the faces that wrap."""
+    with pytest.raises(ValueError, match="bc='periodic'"):
+        MODELS[name].build(
+            _with(_base(), mask=np.ones((NY, NX))), _model(name, bc="periodic")
+        )
 
 
 def test_a_dimensionless_run_takes_the_mask_but_no_wind() -> None:

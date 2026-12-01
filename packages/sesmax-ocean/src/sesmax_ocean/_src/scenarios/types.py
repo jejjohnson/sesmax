@@ -77,8 +77,10 @@ class ForcingFields:
     """Forcing fields computed ahead of the run, on the interior T-points.
 
     A builder takes ``tau_x`` and ``tau_y`` as the model's own wind pattern, in
-    the units of its wind term, in place of the idealised ``wind_profile``; a
-    quasi-geostrophic model takes ``tau_x`` alone, as the curl it is forced by.
+    the units of its wind term, in place of the idealised ``wind_profile``,
+    averaged from the T-points onto the U-points and the V-points; a
+    quasi-geostrophic model takes ``tau_x`` alone, as the curl it is forced by,
+    on the T-points. Either is zero on the dry points of a mask.
     ``wind_amplitude`` multiplies them and is one unless the scenario gives it.
 
     Args:

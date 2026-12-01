@@ -77,7 +77,8 @@ def _box(name: str, scenario: Scenario) -> dict[str, Any]:
     """The arguments every builder here takes from a scenario.
 
     The mask of the geometry, one on water, becomes the model's ``Mask2D``; a
-    mask of the interior cells has land on its ghost ring. A wind of the
+    mask of the interior cells has land on its ghost ring, so it needs walls, not
+    periodic faces (see ``_closed``). A wind of the
     scenario's own makes ``wind_amplitude`` one unless the scenario gives it.
 
     Raises:
@@ -111,17 +112,21 @@ def _box(name: str, scenario: Scenario) -> dict[str, Any]:
 
 
 def _with_wind(
-    name: str, model: Any, scenario: Scenario, names: Mapping[str, str]
+    name: str, model: Any, scenario: Scenario, names: Mapping[str, tuple[str, str]]
 ) -> Any:
     """``model`` with the wind fields of a scenario in place of its pattern.
 
-    A component the scenario has no field of is zero, not the profile's.
+    The fields are on the T-points; each is moved to the points of the term it
+    forces, the mean of the two T-points around a U-point or a V-point (gridax's
+    ``interpolate``), and is zero on the dry points there, so the wind drives no
+    flow on land. A curl at the T-points stays there. A component the scenario
+    has no field of is zero, not the profile's.
 
     Args:
         name: The model, for the messages.
         model: The model, built with its idealised pattern.
         scenario: The scenario.
-        names: ``covariate -> attribute of the model``.
+        names: ``covariate -> (attribute of the model, its point)``.
 
     Raises:
         ValueError: If the scenario has a wind field the model has no use for.
@@ -134,21 +139,42 @@ def _with_wind(
             f"{name} is forced by the curl of the wind stress, one field, which a "
             f"scenario gives as 'tau_x'; it has no use for {extra}"
         )
+
+    def at(key: str, point: str) -> Float[Array, "Ny Nx"]:
+        """The field ``key`` at ``point``, zero on its dry points."""
+        field = _with_ghosts(name, scenario, key, ring="edge")
+        if point != "T":
+            return model.ops.interpolate(field, src="T", dst=point)
+        return field if model.mask is None else field * model.mask.wet(at="T")
+
     fields = tuple(
-        _with_ghosts(name, scenario, key, ring="edge")
-        if key in given
-        else jnp.zeros_like(getattr(model, attribute))
-        for key, attribute in names.items()
+        at(key, point) if key in given else jnp.zeros_like(getattr(model, attribute))
+        for key, (attribute, point) in names.items()
     )
     return eqx.tree_at(
-        lambda m: tuple(getattr(m, attribute) for attribute in names.values()),
+        lambda m: tuple(getattr(m, attribute) for attribute, _ in names.values()),
         model,
         fields,
     )
 
 
-_FACE_WIND = {"tau_x": "wind_stress_x", "tau_y": "wind_stress_y"}
-_CURL_WIND = {"tau_x": "wind_forcing"}
+def _closed(name: str, model: Any) -> Any:
+    """``model``, if it has no mask or walls around it.
+
+    Raises:
+        ValueError: If it has a mask and periodic faces, which the land of the
+            mask's ghost ring would close.
+    """
+    if model.mask is not None and model.bc_type == "periodic":
+        raise ValueError(
+            f"{name}: a scenario's mask needs walls, model.params.bc='wall'; with "
+            "bc='periodic' its ring of land would close the periodic faces"
+        )
+    return model
+
+
+_FACE_WIND = {"tau_x": ("wind_stress_x", "U"), "tau_y": ("wind_stress_y", "V")}
+_CURL_WIND = {"tau_x": ("wind_forcing", "T")}
 
 
 def _points(model: Any) -> tuple[Float[Array, "Ny Nx"], Float[Array, "Ny Nx"]]:
@@ -181,6 +207,7 @@ def _nonlinear_swm(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, 
     H0 = params.setdefault("H0", 1000.0)
     box = _box(name, scenario)
     model = NonlinearShallowWater2D.create(**box, g=scenario.constants.g, **params)
+    model = _closed(name, model)
     model = _with_wind(name, model, scenario, _FACE_WIND)
     rest = jnp.zeros((model.grid.Ny, model.grid.Nx))
     match starts_from(name, scenario, "at_rest", "jet", "gaussian_eddy"):
@@ -223,6 +250,7 @@ def _multilayer_nonlinear_swm(
         g_prime=g_prime,
         **model_params(name, spec, _SHALLOW_WATER),
     )
+    model = _closed(name, model)
     model = _with_wind(name, model, scenario, _FACE_WIND)
     state = _resting_layers(model)
     if starts_from(name, scenario, "at_rest", "jet") == "jet":
