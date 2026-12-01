@@ -10,11 +10,15 @@ from typing import Any
 
 import equinox as eqx
 import jax.numpy as jnp
-import numpy as np
 from gridax import Mask2D
 from jaxtyping import Array, Float
 
 from sesmax_core import Model, State
+from sesmax_ocean._src.initial_conditions import (
+    gaussian_blob,
+    random_vorticity,
+    zonal_jet,
+)
 from sesmax_ocean._src.qg.baroclinic import BaroclinicQG, BaroclinicQGState
 from sesmax_ocean._src.qg.barotropic import BarotropicQG, BarotropicQGState
 from sesmax_ocean._src.qg.reparameterized import ReparameterizedQG
@@ -178,27 +182,22 @@ _FACE_WIND = {"tau_x": ("wind_stress_x", "U"), "tau_y": ("wind_stress_y", "V")}
 _CURL_WIND = {"tau_x": ("wind_forcing", "T")}
 
 
-def _points(model: Any) -> tuple[Float[Array, "Ny Nx"], Float[Array, "Ny Nx"]]:
-    """``x`` and ``y``, ``i Δx`` and ``j Δy``, on every point of the array."""
-    x = jnp.arange(model.grid.Nx) * model.grid.spacing("x")
-    y = jnp.arange(model.grid.Ny) * model.grid.spacing("y")
-    return tuple(jnp.meshgrid(x, y))
-
-
 def _jet(
     name: str, scenario: Scenario, model: Any, box: Mapping[str, Any], *, speed: float
 ) -> tuple[Float[Array, "Ny Nx"], Float[Array, "Ny Nx"]]:
     """A Gaussian jet along the middle of the basin, and the wave that breaks it."""
+    del box
     number = initial_params(
         name,
         scenario,
         {"jet_speed": speed, "jet_width": 5.0e4, "perturbation": 0.01},
     )
-    Lx, Ly = box["Lx"], box["Ly"]
-    X, Y = _points(model)
-    profile = jnp.exp(-0.5 * ((Y - Ly / 2.0) / number["jet_width"]) ** 2)
-    wave = number["perturbation"] * jnp.sin(4.0 * jnp.pi * X / Lx) * profile
-    return number["jet_speed"] * profile, wave
+    return zonal_jet(
+        model.grid,
+        speed=number["jet_speed"],
+        width=number["jet_width"],
+        perturbation=number["perturbation"],
+    )
 
 
 def _nonlinear_swm(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, State]:
@@ -224,10 +223,14 @@ def _nonlinear_swm(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, 
                 scenario,
                 {"amplitude": 1.0, "sigma": 5.0e4, "x0": Lx / 2.0, "y0": Ly / 2.0},
             )
-            X, Y = _points(model)
-            distance = ((X - number["x0"]) / number["sigma"]) ** 2
-            distance = distance + ((Y - number["y0"]) / number["sigma"]) ** 2
-            h, u, v = H0 + number["amplitude"] * jnp.exp(-0.5 * distance), rest, rest
+            h = gaussian_blob(
+                model.grid,
+                H0=H0,
+                amplitude=number["amplitude"],
+                center=(number["x0"], number["y0"]),
+                width=number["sigma"],
+            )
+            u, v = rest, rest
     return model, NonlinearSW2DState(h=h, u=u, v=v)
 
 
@@ -331,18 +334,13 @@ def _random_vorticity(
         scenario,
         {"amplitude": 1.0e-5, "k_peak": 6.0, "k_width": 2.0, "seed": 0.0},
     )
-    nx, ny = model.grid.Nx - 2, model.grid.Ny - 2
-    rng = np.random.default_rng(int(number["seed"]))
-    m, n = np.arange(1, nx), np.arange(1, ny)
-    K = np.hypot(m[None, :], n[:, None])
-    envelope = np.exp(-0.5 * ((K - number["k_peak"]) / number["k_width"]) ** 2)
-    coefficients = envelope * rng.standard_normal(K.shape)
-    # sin(m pi i / nx) on the points i = 0, ..., nx + 1 of the array.
-    sin_x = np.sin(np.pi * np.outer(m, np.arange(nx + 2)) / nx)
-    sin_y = np.sin(np.pi * np.outer(n, np.arange(ny + 2)) / ny)
-    q = sin_y.T @ coefficients @ sin_x
-    rms = np.sqrt(np.mean(q[1:-1, 1:-1] ** 2))
-    return jnp.asarray(number["amplitude"] * q / rms)
+    return random_vorticity(
+        model.grid,
+        amplitude=number["amplitude"],
+        k_peak=number["k_peak"],
+        k_width=number["k_width"],
+        seed=int(number["seed"]),
+    )
 
 
 def _no_vorticity(model: BarotropicQG) -> BarotropicQGState:
