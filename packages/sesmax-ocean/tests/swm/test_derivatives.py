@@ -1,4 +1,4 @@
-"""The adjoint and the gradient of the nonlinear upwind shallow-water model (sesmax#105).
+"""The adjoint and the gradient of the nonlinear upwind shallow-water model (#105).
 
 16 x 16 cells in a periodic box, twelve steps of 600 s from a random state,
 in float64, as in the prototype of the testing design. The upwind flux
