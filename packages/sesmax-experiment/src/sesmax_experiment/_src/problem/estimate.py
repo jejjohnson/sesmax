@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, Protocol
 
 import equinox as eqx
@@ -12,6 +12,12 @@ from argminax.curvature import gauss_newton
 from argminax.diagnose import averaging_kernel, degrees_of_freedom
 from jaxtyping import Array, Bool, Float, PyTree
 
+from sesmax_experiment._src.problem.fit import (
+    FitCheckpointing,
+    Iterate,
+    initial_iterate,
+    stepped_minimise,
+)
 from sesmax_experiment._src.problem.problem import Problem
 
 
@@ -122,20 +128,77 @@ class Minimise(eqx.Module):
     After the minimum the Gauss-Newton posterior is formed in whitened
     coordinates, unless ``posterior`` is ``False``.
 
+    Without ``monitors``, ``record``, ``checkpointing`` or ``start`` the fit
+    is one compiled ``optx.minimise``. With any of them it is stepped from the
+    host, an iteration at a time, and watched as a run is: each iteration is
+    a chunk, the monitors are asked with the problem as the model and an
+    :class:`Iterate` as the state, the record gets the line of a run (through
+    the run's ``HealthRecord``), and the checkpoint holds the minimiser's
+    state as well as the control, so that a fit continued from it is the
+    uninterrupted one. The control equals that of the compiled call. A
+    monitor that asks to stop raises ``sesmax_experiment.run.RunStopped``,
+    whose ``frame.state`` is the iterate to continue from.
+
     Attributes:
         solver: An optimistix minimiser, such as ``optx.BFGS(rtol, atol)``.
-        max_steps: The most steps the minimiser may take.
+        max_steps: The most steps the minimiser may take, counted from the
+            start of the fit.
         posterior: Whether to compute the covariance and ``d_s``.
+        monitors: Fit monitors, such as ``CostMonitor()`` and
+            ``ExpectedCostMonitor(n_obs)`` (``sesmax_experiment.monitor``).
+        record: A ``MetricWriter``, such as ``JsonLinesWriter``, for a line
+            of numbers per iteration.
+        checkpointing: When and where to write ``(w_i, s_i)``.
+        start: An iterate to continue from, as ``FitCheckpointing.latest`` or a
+            stopped fit gives it.
     """
 
     solver: optx.AbstractMinimiser
     max_steps: int = eqx.field(static=True, default=10_000)
     posterior: bool = eqx.field(static=True, default=True)
+    monitors: Sequence[Any] = eqx.field(static=True, default=(), converter=tuple)
+    record: Any = eqx.field(static=True, default=None)
+    checkpointing: FitCheckpointing | None = eqx.field(static=True, default=None)
+    start: Iterate | None = None
+
+    @property
+    def watched(self) -> bool:
+        """Whether the fit is stepped from the host."""
+        return bool(self.monitors) or any(
+            x is not None for x in (self.record, self.checkpointing, self.start)
+        )
+
+    def initial(
+        self, problem: Problem, white: Float[Array, " control"] | None = None
+    ) -> Iterate:
+        """The minimiser's state at ``white`` (``w = 0`` by default), before a step.
+
+        It is the structure ``FitCheckpointing.latest`` reads into; a fit started
+        from the control of another fit has none of its memory.
+        """
+        return initial_iterate(problem, self.solver, white)
 
     def __call__(self, problem: Problem) -> Result:
         """Solve the problem: the minimum, its cost and its posterior."""
         if not problem.observation_sets():
             raise ValueError("Minimise needs a problem with observations.")
+        if self.watched:
+            iterate, converged = stepped_minimise(
+                problem,
+                self.solver,
+                max_steps=self.max_steps,
+                monitors=self.monitors,
+                record=self.record,
+                checkpointing=self.checkpointing,
+                start=self.start,
+            )
+            return gauss_newton_result(
+                problem,
+                iterate.white,
+                converged=converged,
+                n_evaluations=iterate.index,
+                posterior=self.posterior,
+            )
         start = jnp.zeros(problem.size)
         solution = optx.minimise(
             lambda w, _: problem.cost(w),
