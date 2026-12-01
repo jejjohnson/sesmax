@@ -10,7 +10,7 @@ Checks that take any sesmax model and say whether its code keeps its equations, 
 | `contract` | the structure of the tendency, `jit`, `vmap`, gradients on the model's leaves, and located fields against arrays | no failure |
 | `reference` | $\max \vert x_T - x_\mathrm{ref} \vert / \max \vert x_\mathrm{ref} \vert$ against a run stored by `store_reference` | 1e-12 |
 
-`check_all(case)` runs every check that applies to a case (`checks_for`), and `run_id` names a check or a case for `pytest.mark.parametrize`.
+`check_all(case)` runs every check that applies to a case (`checks_for`), and `run_id` names a check or a case for `pytest.mark.parametrize`. `lorenz96_two_tier()` is a ready case: the two-tier Lorenz-96 model at $F = 20$ on its attractor, whose `growth_rate` records how fast a small difference grows in its coarse model.
 
 Checking one model while writing it:
 

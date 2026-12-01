@@ -12,7 +12,8 @@ and the 1D nonlinear one, with the gravity-wave, inertial-oscillation and
 geostrophic-adjustment cases, are the linear geophysical test problems.
 The checks of :mod:`sesmax_testing.checks` (``Case``, ``Report``,
 ``conservation``, ``translation``, ``boundary``, ``contract``, ``reference``)
-take any sesmax model, and are exported here too.
+take any sesmax model, and are exported here too, with the ready case
+``lorenz96_two_tier``.
 
 - :class:`Lorenz63`: three variables, ``dx/dt = sigma (y - x)``,
   ``dy/dt = x (rho - z) - y``, ``dz/dt = x y - beta z``.
@@ -125,6 +126,7 @@ from sesmax_testing.checks import (
     checks_for,
     conservation,
     contract,
+    lorenz96_two_tier,
     reference,
     run_id,
     store_reference,
@@ -218,6 +220,7 @@ __all__ = [
     "geostrophic_adjustment_2d",
     "gravity_wave_1d",
     "inertial_oscillation_1d",
+    "lorenz96_two_tier",
     "reference",
     "run_id",
     "store_reference",

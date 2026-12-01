@@ -53,6 +53,9 @@ class Case(eqx.Module):
             without one.
         mask: The land, which must hold at least one dry interior cell.
         order: The order of the scheme in time, ``None`` to skip convergence.
+        growth_rate: The rate ``lambda`` per unit of time at which a small
+            difference grows, ``|delta x(t)| ~ exp(lambda t)``, for a chaotic
+            case; ``None`` when it is not recorded.
 
     Raises:
         ValueError: If an axis in ``periodic`` is not in ``axes``, or ``mask``
@@ -71,6 +74,7 @@ class Case(eqx.Module):
     ghosts: int = eqx.field(static=True, default=1)
     mask: Mask2D | None = None
     order: int | None = eqx.field(static=True, default=None)
+    growth_rate: float | None = eqx.field(static=True, default=None)
 
     def __check_init__(self) -> None:
         """Refuse a periodic axis that is not an axis, and a mask with no land."""
