@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from itertools import pairwise
 from typing import Any
 
 import diffrax as dfx
@@ -11,6 +12,7 @@ import jax
 import jax.numpy as jnp
 import jax.tree_util as jtu
 import paramax
+from integrix.adjoint import to_diffrax_adjoint
 from jax.flatten_util import ravel_pytree
 from jaxtyping import Array, Bool, Float, PyTree
 
@@ -26,26 +28,146 @@ from sesmax_param.priors import Gaussian, WithPrior, priors as term_priors
 STATE = "state"
 
 
+#: A save time within this many steps of a step of the grid is on the grid.
+ON_GRID = 1e-6
+
+
+def _save_times(ts: Any) -> tuple[float, ...] | None:
+    return None if ts is None else tuple(float(t) for t in jnp.ravel(jnp.asarray(ts)))
+
+
 class Window(eqx.Module):
-    """The assimilation window: ``T`` steps of ``dt`` from ``t0``.
+    """The assimilation window: ``T`` steps of ``dt`` from ``t0``, or ``T`` given times.
+
+    With ``n_steps`` the states are saved after each step, at
+    ``t0 + n dt`` for ``n = 1 .. T``. With ``ts`` they are saved at the given
+    times, whatever the solver step: the solver takes steps of ``dt`` from
+    ``t0`` and stops at each save time with a shorter step, then carries on
+    from the step grid. When every time is on the step grid (within
+    ``ON_GRID`` of a step) no step is shortened, and the trajectory is that of
+    ``Window(dt, n_steps, t0)`` at those steps, to the bit.
 
     Attributes:
-        dt: The step.
+        dt: The step of the solver.
         n_steps: The number of steps ``T``; the trajectory holds the states
-            after each of them.
+            after each of them. ``None`` when ``ts`` is given.
         t0: The start time.
+        ts: The save times, increasing and after ``t0``, shape ``(T,)``, or
+            ``None`` to save after every step.
+
+    Raises:
+        ValueError: If neither or both of ``n_steps`` and ``ts`` are given,
+            or the times are not increasing and after ``t0``.
     """
 
     dt: float = eqx.field(static=True)
-    n_steps: int = eqx.field(static=True)
+    n_steps: int | None = eqx.field(static=True, default=None)
     t0: float = eqx.field(static=True, default=0.0)
+    ts: tuple[float, ...] | None = eqx.field(
+        static=True, default=None, converter=_save_times
+    )
+
+    def __check_init__(self) -> None:
+        if (self.n_steps is None) == (self.ts is None):
+            raise ValueError("A Window takes n_steps or ts, and not both.")
+        if self.ts is not None:
+            edges = (self.t0, *self.ts)
+            if not self.ts or any(b <= a for a, b in pairwise(edges)):
+                raise ValueError(
+                    "A Window's ts must be increasing and after t0; "
+                    f"got t0={self.t0} and ts={self.ts}."
+                )
+
+    @property
+    def size(self) -> int:
+        """``T``, the number of saved states."""
+        return len(self.ts) if self.ts is not None else int(self.n_steps or 0)
+
+    @property
+    def times(self) -> Float[Array, " time"]:
+        """The times of the saved states, shape ``(T,)``."""
+        if self.ts is not None:
+            return jnp.asarray(self.ts)
+        return self.t0 + self.dt * jnp.arange(1, self.size + 1)
+
+    def _on_grid(self) -> list[int] | None:
+        """The step at each save time, or ``None`` if one is off the step grid."""
+        if self.ts is None:
+            return list(range(1, self.size + 1))
+        steps = [(t - self.t0) / self.dt for t in self.ts]
+        if all(abs(n - round(n)) <= ON_GRID for n in steps):
+            return [round(n) for n in steps]
+        return None
+
+    def _grid(self) -> tuple[list[float], list[int]]:
+        """The ends of the solver's steps, and which of them are the save times."""
+        assert self.ts is not None
+        ends: list[float] = []
+        saved: list[int] = []
+        n = 1
+        for t in self.ts:
+            # the steps of dt before t, then one to t; a step within ON_GRID of t is t
+            while self.t0 + n * self.dt < t - ON_GRID * self.dt:
+                ends.append(self.t0 + n * self.dt)
+                n += 1
+            if self.t0 + n * self.dt <= t + ON_GRID * self.dt:
+                n += 1
+            ends.append(t)
+            saved.append(len(ends) - 1)
+        return ends, saved
+
+    def run(self, model: Any, state: PyTree, *, adjoint: Any = None) -> PyTree:
+        """The states at the save times, stacked along a leading axis of ``T``.
+
+        The time is carried, so a model with a forcing in time sees the time
+        of each step.
+
+        Args:
+            model: The model, with ``step(state, dt, t0=...)``.
+            state: The state at ``t0``.
+            adjoint: The adjoint of each step's solve, as for ``rollout``;
+                ``None`` keeps the model's default.
+
+        Returns:
+            The states after each step, or at each of ``ts``: ``(T, ...)`` in
+            each leaf.
+        """
+        steps = self._on_grid()
+        if steps is not None:
+            trajectory = rollout(
+                model,
+                state,
+                dt=self.dt,
+                n_steps=steps[-1],
+                t0=self.t0,
+                adjoint=adjoint,
+            )
+            if self.ts is None:
+                return trajectory
+            index = jnp.asarray(steps) - 1
+            return jtu.tree_map(lambda leaf: leaf[index], trajectory)
+        ends, saved = self._grid()
+        starts = jnp.asarray([self.t0, *ends[:-1]])
+        sizes = jnp.asarray(ends) - starts
+        kw = {} if adjoint is None else {"adjoint": to_diffrax_adjoint(adjoint)}
+
+        def advance(
+            current: PyTree, step: tuple[Array, Array]
+        ) -> tuple[PyTree, PyTree]:
+            t, h = step
+            after = model.step(current, h, t0=t, **kw)
+            return after, after
+
+        _, trajectory = jax.lax.scan(advance, state, (starts, sizes))
+        index = jnp.asarray(saved)
+        return jtu.tree_map(lambda leaf: leaf[index], trajectory)
 
 
 class Observations(eqx.Module):
-    """``y_t`` at every step of the window, with a diagonal error.
+    """``y_t`` at every saved state of the window, with a diagonal error.
 
-    ``operator`` maps one state to the ``D_y`` values seen at a step, and is
-    applied to each of the ``T`` saved states. A value where ``mask`` is
+    ``operator`` maps one state to the ``D_y`` values seen at a saved time,
+    and is applied to each of the ``T`` saved states. A value where ``mask`` is
     ``False`` carries no weight.
 
     Attributes:
@@ -250,16 +372,9 @@ class Problem(eqx.Module):
         return model, state
 
     def run(self, white: Float[Array, " control"]) -> PyTree:
-        """``x_t(z)`` for ``t = 1 .. T``, stacked along a leading axis."""
+        """``x_t(z)`` at the ``T`` saved times, stacked along a leading axis."""
         model, state = self.apply(white)
-        return rollout(
-            model,
-            state,
-            dt=self.window.dt,
-            n_steps=self.window.n_steps,
-            t0=self.window.t0,
-            adjoint=self.adjoint,
-        )
+        return self.window.run(model, state, adjoint=self.adjoint)
 
     def observation_sets(self) -> tuple[Observations | PointObservations, ...]:
         """The sets of observations, in order; empty with none."""

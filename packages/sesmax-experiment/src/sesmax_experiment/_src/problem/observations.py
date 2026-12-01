@@ -93,8 +93,7 @@ class PointReading(eqx.Module):
     Attributes:
         observations: The observations.
         observable: ``o``, resolved.
-        step_times: ``t0 + n dt`` for ``n = 1 .. T``, the times of the saved
-            states.
+        step_times: The times of the saved states, ``window.times``.
     """
 
     observations: PointObservations
@@ -112,10 +111,10 @@ class PointReading(eqx.Module):
         times = self.observations.times
         if self.observations.in_time == "nearest":
             first, last = self.step_times[0], self.step_times[-1]
-            n = self.step_times.shape[0]
-            # the index of the nearer step, so a snapped time is a node exactly
-            index = jnp.round((times - first) / (last - first) * (n - 1))
-            snapped = self.step_times[jnp.clip(index, 0, n - 1).astype(int)]
+            # the nearer saved time, so a snapped time is a node exactly; the
+            # saved times need not be evenly spaced
+            index = jnp.argmin(jnp.abs(times[:, None] - self.step_times), axis=1)
+            snapped = self.step_times[index]
             times = jnp.where((times >= first) & (times <= last), snapped, times)
         places = jnp.concatenate([times[:, None], self.observations.coords], axis=1)
         plan = self.observations.scheme.plan(source, Points(places), policies=POLICIES)
@@ -176,8 +175,7 @@ def observation_operator(
     Args:
         observations: The observations.
         model: The model whose observable is read.
-        window: The window (``t0``, ``dt``, ``n_steps``) the states are saved
-            on, after each step.
+        window: The window the states are saved on, at ``window.times``.
 
     Returns:
         A callable from the stacked states of the window to the ``(N_y,)``
@@ -190,9 +188,8 @@ def observation_operator(
     observable = observations.observable
     if isinstance(observable, str):
         observable = find_observable(observable, model)
-    steps = jnp.arange(1, window.n_steps + 1)
     return PointReading(
         observations=observations,
         observable=observable,
-        step_times=window.t0 + window.dt * steps,
+        step_times=window.times,
     )

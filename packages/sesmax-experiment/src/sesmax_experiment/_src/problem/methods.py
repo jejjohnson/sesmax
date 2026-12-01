@@ -174,6 +174,10 @@ class Variational(eqx.Module):
                 "Variational estimates the initial state only: give "
                 f"unknowns={{'state': ...}}, not {sorted(unknowns)}."
             )
+        if problem.window.ts is not None:
+            raise ValueError(
+                "Variational needs a window of n_steps steps of dt, not one of ts."
+            )
         sets = problem.observation_sets()
         if len(sets) != 1 or not isinstance(sets[0], Observations):
             raise ValueError("Variational needs one set of Observations.")

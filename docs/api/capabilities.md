@@ -374,9 +374,9 @@ Every public name in `sesmax_core`, `sesmax_experiment`, `sesmax_ocean`, `sesmax
 
 | Name | Kind | What it does |
 |---|---|---|
-| `Observations` | class | ``y_t`` at every step of the window, with a diagonal error. |
+| `Observations` | class | ``y_t`` at every saved state of the window, with a diagonal error. |
 | `Problem` | class | What is known, what is unknown and how well. |
-| `Window` | class | The assimilation window: ``T`` steps of ``dt`` from ``t0``. |
+| `Window` | class | The assimilation window: ``T`` steps of ``dt`` from ``t0``, or ``T`` given times. |
 | `priors` | function | All the priors the packages below declare for a model and a background. |
 
 ### Twin experiments: a truth, observations of it, an estimate and its error. (`sesmax_experiment._src.problem.twin`)

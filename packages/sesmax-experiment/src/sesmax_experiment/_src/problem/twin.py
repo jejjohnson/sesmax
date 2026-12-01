@@ -118,7 +118,7 @@ def twin(
     if spinup:
         spun = rollout(truth, x0, dt=window.dt, n_steps=spinup, t0=window.t0)
         x0 = jax.tree.map(lambda leaf: leaf[-1], spun)
-    trajectory = rollout(truth, x0, dt=window.dt, n_steps=window.n_steps, t0=window.t0)
+    trajectory = window.run(truth, x0)
     keys = jax.random.split(key, len(sets))
     drawn = tuple(
         _draw(obs, truth, problem, trajectory, k)
