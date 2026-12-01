@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import signal
@@ -398,6 +399,20 @@ class TestLineage:
                 "keep_every": 6,
             },
         }
+
+    @pytest.mark.slow
+    def test_a_restart_from_a_final_state_reads_alone(self, tmp_path: Path) -> None:
+        first = simulate(_spec(t1=200.0), tmp_path / "one")
+        later = _spec(t1=200.0)
+        later.timestepping = dataclasses.replace(
+            later.timestepping, t0=1000.0, t1=1200.0
+        )
+        restart(later, tmp_path / "two", restart_from=first.final_state_path)
+        manifest = json.loads((tmp_path / "two" / "manifest.json").read_text())
+        assert manifest["parent"]["path"] == "../one"
+        assert manifest["parent"]["t"] is None
+        ds = open_run(tmp_path / "two")
+        np.testing.assert_array_equal(ds["time"], [1000.0, 1100.0, 1200.0])
 
     def test_a_run_from_before_reads_alone(self, tmp_path: Path) -> None:
         simulate(_spec(t1=200.0), tmp_path)
