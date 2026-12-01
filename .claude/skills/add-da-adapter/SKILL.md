@@ -14,7 +14,7 @@ Read "Data-assimilation adapters" under "The contracts" in `AGENTS.md` first, an
 | The adapter | `packages/sesmax-core/src/sesmax_core/_src/da/<library>_bridge.py` |
 | Its export | `_src/da/__init__.py` and `sesmax_core/da.py` |
 | The dependency | the `[da]` extra in `packages/sesmax-core/pyproject.toml`, then `uv lock` |
-| An observation operator | `_src/da/obs.py` |
+| An observation operator | none here: vardax's (`LinearObs`, `CallableObs`, `MaskedIdentity`), which filterax also takes |
 
 ## 2. Write it
 

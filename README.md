@@ -119,11 +119,10 @@ import jax.numpy as jnp
 import lineax as lx
 from filterax import ETKF
 from jaxtyping import Array, Float
-from vardax import Batch1D, MaskedIdentity, StrongFourDVar
+from vardax import Batch1D, LinearObs, MaskedIdentity, StrongFourDVar
 
 from sesmax_core.da import (
     FilteraxDynamics,
-    SubsampleObs,
     VardaxForwardModel,
     make_ensemble,
     state_to_vector,
@@ -195,7 +194,7 @@ ensemble = make_ensemble(L96State(x=background), jax.random.key(3), size=100, st
 # analysis_history: → (T, N_E, D_x)
 etkf = ETKF(
     dynamics=FilteraxDynamics(model=model, template=truth_state),
-    obs_op=SubsampleObs(indices=observed),
+    obs_op=LinearObs(operator=lx.MatrixLinearOperator(jnp.eye(40)[observed])),
 )
 obs = [(noisy[t, observed], 0.05 * t) for t in range(1, 11)]
 obs_cov = lx.DiagonalLinearOperator(0.04 * jnp.ones(20))

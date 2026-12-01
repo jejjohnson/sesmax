@@ -221,7 +221,7 @@ Every name below is public in the module named beside it. The [capability index]
 | `sesmax_core.scales` | `Scales`, `StateAffine`, `ScaledModel` | Nondimensional and standardised models |
 | `sesmax_core.solvers` | `imex_solver`, `imex_stepsize_controller`, `stable_step` | Stiff stepping and the explicit step bound, from integrix |
 | `sesmax_core.train` | `rollout`, `rollout_loss`, `state_mse`, `ModelStep` | One scan over a window, with checkpointing |
-| `sesmax_core.da` | `FilteraxDynamics`, `VardaxForwardModel`, `WindowOperator`, `make_ensemble`, `state_to_vector`, `SubsampleObs` | Needs `[da]`; `VardaxForwardModel` is exact only for autonomous models |
+| `sesmax_core.da` | `FilteraxDynamics`, `VardaxForwardModel`, `WindowOperator`, `make_ensemble`, `state_to_vector` | Needs `[da]`; `VardaxForwardModel` is exact only for autonomous models; observation operators are vardax's (`LinearObs`, `CallableObs`, `MaskedIdentity`) |
 | `sesmax_core.gfd`, `sesmax_core.vertical` | `ModalTransform`, `StratificationProfile`, `pv_inversion`, `streamfunction_from_vorticity`, `pressure_from_divergence`, `barotropic_filter` | Layered fluids: vertical modes and the elliptic inversions |
 | `sesmax_core.guards`, `sesmax_core.component` | `guard_finite`, `guard_positive`, `guard_ceiling`; `Component`, `BuiltRun` | Guards stop inside a step; a component registers its models for a run |
 | `sesmax_core.fields`, `sesmax_core.validation` | `each`, `map_fields`, `placed`, `values`; `require_positive`, `require_non_negative`, `reject_derived_kwargs` | For writing a model once for arrays and located fields, and for checking a factory's arguments |
