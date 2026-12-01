@@ -43,12 +43,12 @@ dependencies = [
     # graphs). 0.3.4 is the release on geophysix v0.0.10 and on the pipekit tag
     # below; it, geophysix and pipekit move together.
     "gridax[jax,pipekit] @ git+https://github.com/jejjohnson/gridax@gridax-v0.3.4#subdirectory=packages/gridax",
-    # Every pipekit package at the one tag pipekit-array-v0.3.0: per-package
+    # Every pipekit package at the one tag pipekit-array-v0.3.2: per-package
     # tags make uv report conflicting URLs for pipekit-ops.
-    "pipekit-ops @ git+https://github.com/jejjohnson/pipekit.git@pipekit-array-v0.3.0#subdirectory=packages/pipekit-ops",
-    "pipekit-array @ git+https://github.com/jejjohnson/pipekit.git@pipekit-array-v0.3.0#subdirectory=packages/pipekit-array",
-    "pipekit-cycle @ git+https://github.com/jejjohnson/pipekit.git@pipekit-array-v0.3.0#subdirectory=packages/pipekit-cycle",
-    "pipekit-jax @ git+https://github.com/jejjohnson/pipekit.git@pipekit-array-v0.3.0#subdirectory=packages/pipekit-jax",
+    "pipekit-ops @ git+https://github.com/jejjohnson/pipekit.git@pipekit-array-v0.3.2#subdirectory=packages/pipekit-ops",
+    "pipekit-array @ git+https://github.com/jejjohnson/pipekit.git@pipekit-array-v0.3.2#subdirectory=packages/pipekit-array",
+    "pipekit-cycle @ git+https://github.com/jejjohnson/pipekit.git@pipekit-array-v0.3.2#subdirectory=packages/pipekit-cycle",
+    "pipekit-jax @ git+https://github.com/jejjohnson/pipekit.git@pipekit-array-v0.3.2#subdirectory=packages/pipekit-jax",
     # The constants gridax's operators read; held at the tag gridax 0.3.4 is
     # released on. The wind-stress operators that read its reference density
     # moved to sesmax-param (sesmax#261).

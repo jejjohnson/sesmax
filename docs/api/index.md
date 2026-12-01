@@ -73,6 +73,7 @@ The [capability index](capabilities.md) lists every public name on one page, wit
 | Page | Contents |
 |---|---|
 | [Test problems](testing.md) | `Lorenz63`, `Lorenz96`, `Lorenz96t`; `LinearConvection1D`, `NonlinearConvection1D`, `Diffusion1D`, `Burgers1D` and their 2D versions; `Burgers2DTermModel`, `Burgers2DOp`; `IncompressibleNS2D`; `PoissonSolver2D`, `LaplaceSolver2D`, `HelmholtzSolver2D`; `LinearShallowWater1D`, `NonlinearShallowWater1D`, `LinearShallowWater2D`, `LinearSWM2DTermModel` and its terms; `gravity_wave_1d`, `inertial_oscillation_1d`, `geostrophic_adjustment_2d`; and their state, parameter and diagnostic classes |
+| [Model checks](testing_checks.md) | `Case`, `Report`; `conservation`, `translation`, `boundary`, `contract`, `reference`, `store_reference`; `check_all`, `checks_for`, `run_id` |
 
 ## Package overview
 
