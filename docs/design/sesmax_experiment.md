@@ -751,7 +751,10 @@ tuned = sxe.bilevel(
 
 ```python
 # proposed (sesmax-experiment): truth F = 8, assimilated with F = 7
-report = sxe.twin(Lorenz96.create(F=8.0), joint, method=method, key=jax.random.key(0))
+# the truth is spun up 200 steps from the background, so it does not start at it
+report = sxe.twin(
+    Lorenz96.create(F=8.0), joint, method=method, key=jax.random.key(0), spinup=200
+)
 print(report.rmse, report.prior_rmse)
 ```
 
