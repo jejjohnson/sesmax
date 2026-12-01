@@ -11,7 +11,7 @@ import paramax
 import pytest
 from param_calls import Flow, Tracer
 
-from sesmax_core import TermModel, positive
+from sesmax_core import TermModel, positive, trainable_mask
 from sesmax_core.train import rollout
 from sesmax_param.parameterizations import (
     BiharmonicDiffusion,
@@ -82,6 +82,43 @@ class TestInAModel:
         np.testing.assert_allclose(unwrapped, 1e-4, rtol=1e-6)
 
 
+def _terms_from_floats():
+    grid = gridax.CartesianCGrid2D.from_interior(4, 4, 4.0, 4.0)
+    return {
+        "linear_drag": LinearDrag(coefficient=0.5),
+        "quadratic_drag": QuadraticDrag(coefficient=0.5, thickness=5.0),
+        "rayleigh": RayleighRelaxation(coefficient=0.5, fields=("u",)),
+        "harmonic": HarmonicDiffusion(coefficient=0.5, fields=("u",), grid=grid),
+        "biharmonic": BiharmonicDiffusion(coefficient=0.5, fields=("u",), grid=grid),
+    }
+
+
+class TestFloatCoefficients:
+    @pytest.mark.parametrize("name", sorted(_terms_from_floats()))
+    def test_a_float_coefficient_is_a_trainable_leaf(self, name):
+        term = _terms_from_floats()[name]
+        shape = (6, 6)
+        x = jnp.arange(36.0).reshape(shape) ** 2 / 36.0
+        state = Flow(u=x + 1.0, v=x.T + 1.0)
+
+        @eqx.filter_grad
+        def grad(term):
+            return jnp.sum(term(0.0, state).u ** 2)
+
+        g = grad(term).coefficient
+        assert eqx.is_array(term.coefficient)
+        assert trainable_mask(term).coefficient
+        assert bool(jnp.isfinite(g)) and float(g) != 0.0
+
+    def test_a_number_thickness_is_a_leaf_and_a_name_stays_a_name(self):
+        by_value = QuadraticDrag(coefficient=0.5, thickness=5.0)
+        assert eqx.is_array(by_value.thickness)
+        state = Flow(u=jnp.array([3.0]), v=jnp.array([4.0]))
+        g = eqx.filter_grad(lambda d: jnp.sum(d(0.0, state).u))(by_value)
+        assert float(g.thickness) != 0.0
+        assert QuadraticDrag(coefficient=0.5).thickness == "h"
+
+
 class TestPointwise:
     def test_untouched_fields_are_zero(self):
         out = LinearDrag(2.0, fields=("u",))(0.0, Flow(u=jnp.ones(3), v=jnp.ones(3)))
@@ -92,6 +129,19 @@ class TestPointwise:
         r = jnp.array([0.0, 1.0, 2.0])
         out = LinearDrag(r)(0.0, Flow(u=jnp.ones(3), v=2.0 * jnp.ones(3)))
         np.testing.assert_allclose(out.v, -2.0 * r)
+
+    def test_an_undragged_layer_of_nan_gives_an_exact_zero(self):
+        # A profile drags the bottom layer; the top layer is land (NaN).
+        u = jnp.ones((2, 3, 3)).at[0].set(jnp.nan)
+        r = jnp.array([0.0, 0.5])[:, None, None]
+        out = LinearDrag(r)(0.0, Flow(u=u, v=u))
+        np.testing.assert_array_equal(out.u[0], 0.0)
+        np.testing.assert_allclose(out.u[1], -0.5)
+
+        def loss(r):
+            return jnp.sum(LinearDrag(r)(0.0, Flow(u=u, v=u)).u[1])
+
+        assert bool(jnp.isfinite(jax.grad(loss)(r)).all())
 
     @pytest.mark.slow
     def test_grad_of_quadratic_drag_at_rest_is_finite(self):

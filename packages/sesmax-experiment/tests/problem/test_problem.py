@@ -22,6 +22,7 @@ import optimistix as optx
 import paramax
 import pytest
 
+from sesmax_core import positive
 from sesmax_core.train import rollout
 from sesmax_experiment.components import components
 from sesmax_experiment.problem import (
@@ -47,6 +48,8 @@ def _float64():
     """Every test of the module in float64, as an estimation should run."""
     with jax.enable_x64(True):
         yield
+
+
 WINDOW = Window(dt=0.05, n_steps=20)
 BFGS = Minimise(optx.BFGS(rtol=1e-8, atol=1e-8))
 
@@ -243,8 +246,22 @@ class TestProblem:
             problem, observations=dataclasses.replace(problem.observations, mask=mask)
         )
         misfit = masked.misfit(jnp.zeros(0))
-        assert int(jnp.sum(misfit != 0.0)) <= 1
+        full = problem.misfit(jnp.zeros(0))
+        # Every value differs from the zero observations, so a mask that
+        # dropped every weight would zero the one kept value too.
+        assert bool(jnp.all(full != 0.0))
+        np.testing.assert_allclose(misfit[0], full[0])
+        np.testing.assert_array_equal(misfit[1:], 0.0)
         assert masked.observations.count == 1
+
+    @pytest.mark.parametrize("path", ["params.F", "params"])
+    def test_an_unknown_over_a_constrained_leaf_is_rejected(self, path):
+        model = eqx.tree_at(lambda m: m.params.F, Lorenz96.create(F=8.0), positive(8.0))
+        problem = dataclasses.replace(
+            self._small(), model=model, unknowns={path: Gaussian(7.0, 1.0)}
+        )
+        with pytest.raises(ValueError, match=f"{path!r}.*with_prior"):
+            problem.decode(jnp.zeros(1))
 
     def test_an_entry_replaces_the_default_and_the_rest_is_fixed(self):
         default = Gaussian(7.0, 1.0)
