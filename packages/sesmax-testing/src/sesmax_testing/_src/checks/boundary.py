@@ -77,8 +77,3 @@ def boundary(case: Case, *, rtol: float = 1e-14) -> tuple[Report, Report]:
             ghosts,
         ),
     )
-
-
-def _largest(errors: dict[str, float]) -> float:
-    """The largest error of the fields, 0 for none; NaN if one is."""
-    return max(errors.values(), default=0.0)

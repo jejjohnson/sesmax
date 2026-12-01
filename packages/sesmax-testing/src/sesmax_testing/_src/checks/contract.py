@@ -65,6 +65,8 @@ def contract(case: Case, *, rtol: float = 1e-12) -> Report:
             check_jax_operator(_Tendency(model=model), state)
         except AssertionError as error:
             failures["jax"] = str(error)
+        except Exception as error:
+            failures["jax"] = f"{type(error).__name__}: {error}"
         located = jax.tree.leaves(state, is_leaf=is_field)
         if any(is_field(leaf) for leaf in located) and "structure" not in failures:
             bare = jax.tree.map(values, state, is_leaf=is_field)

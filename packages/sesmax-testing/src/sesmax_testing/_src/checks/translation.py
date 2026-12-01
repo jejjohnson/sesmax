@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from typing import Any
 
 import jax
@@ -84,11 +85,27 @@ def translation(case: Case, *, shift: int = 5, rtol: float = 1e-13) -> Report:
         def tendency(x: Any) -> Any:
             return interior(model.vector_field(0.0, model.apply_boundary_conditions(x)))
 
-        error = equivariance_error(tendency, roll_interior, state, transform_out=roll)
+        # Each field against its own largest tendency, so a small field (a
+        # velocity beside a thickness) gets no allowance from a larger one.
+        fields = {
+            name: equivariance_error(
+                lambda x, name=name: getattr(tendency(x), name),
+                roll_interior,
+                state,
+                transform_out=roll,
+            )
+            for name in _field_names(state)
+        }
+    worst = max(fields, key=lambda name: fields[name])
     return Report(
         check="translation",
         case=case.name,
-        value=error,
+        value=fields[worst],
         tolerance=rtol,
-        detail={"shift": float(shift)},
+        detail={"shift": float(shift), **{f"error_{k}": v for k, v in fields.items()}},
     )
+
+
+def _field_names(state: Any) -> list[str]:
+    """The names of a state's fields, in their order."""
+    return [field.name for field in dataclasses.fields(state)]
