@@ -3,7 +3,8 @@
 16 x 16 cells in a periodic box, twelve steps of 600 s from a random state,
 in float64, as in the prototype of the testing design. The upwind flux
 switches on the sign of the velocity, so the Taylor slope of a direction that
-crosses a switch falls below 2; the gradient check asks for 1.7.
+crosses a switch falls below 2: 1.945 at the smallest with seed 0 (measured),
+against the gradient check's 1.9.
 """
 
 from __future__ import annotations
