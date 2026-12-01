@@ -99,8 +99,14 @@ class SnapshotStore:
             io.save_dataset(ds, self.partial, mode="w")
             self._started = True
 
-    def finish(self) -> Path:
-        """Give the store its name, a new one, so nothing is overwritten."""
+    def finish(self) -> Path | None:
+        """Give the store its name, a new one, so nothing is overwritten.
+
+        A store that took no snapshot (a restart stopped before its first save)
+        was never opened: it is left absent, and ``None`` is returned.
+        """
+        if not self.partial.exists():
+            return None
         self.partial.rename(self.path)
         return self.path
 
