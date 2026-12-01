@@ -8,7 +8,9 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any
 
+import equinox as eqx
 import jax.numpy as jnp
+from gridax import Mask2D
 from jaxtyping import Array, Float
 
 from sesmax_core import Model, State
@@ -43,37 +45,136 @@ _FRICTION: dict[str, Callable[[Any], Any]] = {
 _SHALLOW_WATER = {**_FRICTION, "bc": str, "method": scheme}
 
 
+#: The covariates of a scenario that no builder here reads, and where they are.
+_UNREAD = {"bathymetry": "geometry.bathymetry", "heat": "forcing.heat"}
+
+
+def _with_ghosts(
+    name: str, scenario: Scenario, key: str, *, ring: str
+) -> Float[Array, "Ny Nx"]:
+    """The covariate ``key`` of a scenario on every point of the array.
+
+    A field of the interior cells gets a ring of ghost cells: the edge values
+    repeated for ``ring="edge"``, zero (land) for ``ring="land"``. A field that
+    has its ring already is left alone.
+
+    Raises:
+        ValueError: If the field has another shape.
+    """
+    array = jnp.asarray(scenario.covariates()(key, 0.0))
+    ny, nx = scenario.geometry.ny, scenario.geometry.nx
+    if array.shape == (ny + 2, nx + 2):
+        return array
+    if array.shape != (ny, nx):
+        raise ValueError(
+            f"{name}: {key} has shape {array.shape}; expected the interior "
+            f"{(ny, nx)} or the grid with its ghost ring {(ny + 2, nx + 2)}"
+        )
+    return jnp.pad(array, 1, mode="edge") if ring == "edge" else jnp.pad(array, 1)
+
+
 def _box(name: str, scenario: Scenario) -> dict[str, Any]:
     """The arguments every builder here takes from a scenario.
+
+    The mask of the geometry, one on water, becomes the model's ``Mask2D``; a
+    mask of the interior cells has land on its ghost ring, so it needs walls, not
+    periodic faces (see ``_closed``). A wind of the
+    scenario's own makes ``wind_amplitude`` one unless the scenario gives it.
 
     Raises:
         ValueError: If the geometry has no lengths.
         NotImplementedError: If the scenario has a field no builder here reads.
     """
-    geometry, forcing = scenario.geometry, scenario.forcing
+    geometry = scenario.geometry
     if geometry.Lx is None or geometry.Ly is None:
         raise ValueError(
             f"{name} requires a Cartesian geometry, with Lx and Ly; got "
             f"kind={geometry.kind!r}"
         )
-    fields = {
-        "geometry.mask": geometry.mask,
-        "geometry.bathymetry": geometry.bathymetry,
-        "forcing.tau_x": forcing.tau_x,
-        "forcing.tau_y": forcing.tau_y,
-        "forcing.heat": forcing.heat,
-    }
-    if unread := [key for key, value in fields.items() if value is not None]:
+    names = scenario.covariates().names
+    if unread := [where for key, where in _UNREAD.items() if key in names]:
         raise NotImplementedError(f"{name} reads no {unread} of a scenario yet")
-    return {
+    box = {
         "nx": geometry.nx,
         "ny": geometry.ny,
         "Lx": geometry.Lx,
         "Ly": geometry.Ly,
         "f0": scenario.constants.f0,
         "beta": scenario.constants.beta,
-        **scenario.forcing_params,
     }
+    if "tau_x" in names or "tau_y" in names:
+        box["wind_amplitude"] = 1.0
+    box |= scenario.forcing_params
+    if "mask" in names:
+        wet = _with_ghosts(name, scenario, "mask", ring="land") > 0.5
+        box["mask"] = Mask2D.from_mask(wet)
+    return box
+
+
+def _with_wind(
+    name: str, model: Any, scenario: Scenario, names: Mapping[str, tuple[str, str]]
+) -> Any:
+    """``model`` with the wind fields of a scenario in place of its pattern.
+
+    The fields are on the T-points; each is moved to the points of the term it
+    forces, the mean of the two T-points around a U-point or a V-point (gridax's
+    ``interpolate``), and is zero on the dry points there, so the wind drives no
+    flow on land. A curl at the T-points stays there. A component the scenario
+    has no field of is zero, not the profile's.
+
+    Args:
+        name: The model, for the messages.
+        model: The model, built with its idealised pattern.
+        scenario: The scenario.
+        names: ``covariate -> (attribute of the model, its point)``.
+
+    Raises:
+        ValueError: If the scenario has a wind field the model has no use for.
+    """
+    given = set(scenario.covariates().names) & {"tau_x", "tau_y"}
+    if not given:
+        return model
+    if extra := sorted(given - set(names)):
+        raise ValueError(
+            f"{name} is forced by the curl of the wind stress, one field, which a "
+            f"scenario gives as 'tau_x'; it has no use for {extra}"
+        )
+
+    def at(key: str, point: str) -> Float[Array, "Ny Nx"]:
+        """The field ``key`` at ``point``, zero on its dry points."""
+        field = _with_ghosts(name, scenario, key, ring="edge")
+        if point != "T":
+            return model.ops.interpolate(field, src="T", dst=point)
+        return field if model.mask is None else field * model.mask.wet(at="T")
+
+    fields = tuple(
+        at(key, point) if key in given else jnp.zeros_like(getattr(model, attribute))
+        for key, (attribute, point) in names.items()
+    )
+    return eqx.tree_at(
+        lambda m: tuple(getattr(m, attribute) for attribute, _ in names.values()),
+        model,
+        fields,
+    )
+
+
+def _closed(name: str, model: Any) -> Any:
+    """``model``, if it has no mask or walls around it.
+
+    Raises:
+        ValueError: If it has a mask and periodic faces, which the land of the
+            mask's ghost ring would close.
+    """
+    if model.mask is not None and model.bc_type == "periodic":
+        raise ValueError(
+            f"{name}: a scenario's mask needs walls, model.params.bc='wall'; with "
+            "bc='periodic' its ring of land would close the periodic faces"
+        )
+    return model
+
+
+_FACE_WIND = {"tau_x": ("wind_stress_x", "U"), "tau_y": ("wind_stress_y", "V")}
+_CURL_WIND = {"tau_x": ("wind_forcing", "T")}
 
 
 def _points(model: Any) -> tuple[Float[Array, "Ny Nx"], Float[Array, "Ny Nx"]]:
@@ -106,6 +207,8 @@ def _nonlinear_swm(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, 
     H0 = params.setdefault("H0", 1000.0)
     box = _box(name, scenario)
     model = NonlinearShallowWater2D.create(**box, g=scenario.constants.g, **params)
+    model = _closed(name, model)
+    model = _with_wind(name, model, scenario, _FACE_WIND)
     rest = jnp.zeros((model.grid.Ny, model.grid.Nx))
     match starts_from(name, scenario, "at_rest", "jet", "gaussian_eddy"):
         case "at_rest":
@@ -147,6 +250,8 @@ def _multilayer_nonlinear_swm(
         g_prime=g_prime,
         **model_params(name, spec, _SHALLOW_WATER),
     )
+    model = _closed(name, model)
+    model = _with_wind(name, model, scenario, _FACE_WIND)
     state = _resting_layers(model)
     if starts_from(name, scenario, "at_rest", "jet") == "jet":
         # The jets of two layers are opposite, which makes a vertical shear.
@@ -169,6 +274,7 @@ def _multilayer_qg(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, 
         g_prime=g_prime,
         **model_params(name, spec, {**_FRICTION, "poisson_bc": str}),
     )
+    model = _with_wind(name, model, scenario, _CURL_WIND)
     q = jnp.zeros((len(H), model.grid.Ny, model.grid.Nx))
     return model, BaroclinicQGState(q=q)
 
@@ -187,6 +293,10 @@ def _reparam_multilayer_qg(
         g_prime=g_prime,
         **model_params(name, spec, {**_SHALLOW_WATER, "poisson_bc": str}),
     )
+    # The shallow-water model inside applies the wind.
+    swm = _with_wind(name, model.swm, scenario, _FACE_WIND)
+    if swm is not model.swm:
+        model = eqx.tree_at(lambda m: m.swm, model, swm)
     return model, _resting_layers(model)
 
 
@@ -197,6 +307,7 @@ def _barotropic_qg(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, 
     model = BarotropicQG.create(
         **_box(name, scenario), **model_params(name, spec, _FRICTION)
     )
+    model = _with_wind(name, model, scenario, _CURL_WIND)
     return model, _no_vorticity(model)
 
 
@@ -225,6 +336,10 @@ def _barotropic_qg_nondimensional(
     if missing := sorted({"rossby", "beta_hat", "munk"} - set(nondim)):
         raise ValueError(f"{name}: scenario.nondim missing required key(s) {missing}")
     starts_from(name, scenario, "at_rest")
+    if {"tau_x", "tau_y"} & set(scenario.covariates().names):
+        raise NotImplementedError(
+            f"{name}: a dimensionless run has no wind of a scenario's own"
+        )
     box = _box(name, scenario)
     numbers = {_NONDIM[key]: value for key, value in nondim.items()}
     # The shape of the basin is the geometry's; a second one has to agree.
@@ -234,8 +349,9 @@ def _barotropic_qg_nondimensional(
             f"{name}: scenario.nondim.aspect={numbers['aspect']!r} contradicts the "
             f"geometry, whose Ly / Lx is {aspect!r}"
         )
+    mask = {"mask": box["mask"]} if "mask" in box else {}
     model, _ = BarotropicQG.from_nondimensional(
-        nx=box["nx"], ny=box["ny"], **wind_profile(scenario), **numbers
+        nx=box["nx"], ny=box["ny"], **wind_profile(scenario), **mask, **numbers
     )
     return model, _no_vorticity(model)
 

@@ -17,7 +17,7 @@ from typing import Any, Literal
 
 from jaxtyping import Array, Float
 
-from sesmax_core import Model, State
+from sesmax_core import Covariates, Model, State
 
 
 _EMPTY: Mapping[str, Any] = MappingProxyType({})
@@ -76,6 +76,13 @@ class Constants:
 class ForcingFields:
     """Forcing fields computed ahead of the run, on the interior T-points.
 
+    A builder takes ``tau_x`` and ``tau_y`` as the model's own wind pattern, in
+    the units of its wind term, in place of the idealised ``wind_profile``,
+    averaged from the T-points onto the U-points and the V-points; a
+    quasi-geostrophic model takes ``tau_x`` alone, as the curl it is forced by,
+    on the T-points. Either is zero on the dry points of a mask.
+    ``wind_amplitude`` multiplies them and is one unless the scenario gives it.
+
     Args:
         tau_x: Zonal wind stress.
         tau_y: Meridional wind stress.
@@ -124,6 +131,40 @@ class Scenario:
     def __post_init__(self) -> None:
         frozen = MappingProxyType(dict(self.forcing_params))
         object.__setattr__(self, "forcing_params", frozen)
+
+    def covariates(self) -> Covariates:
+        """The known fields of the scenario, as covariates.
+
+        The ``tau_x``, ``tau_y`` and ``heat`` of its forcing and the ``mask``
+        and ``bathymetry`` of its geometry, each under that name, in its own
+        units and on the interior T-points (or with their ghost ring, if given
+        so); a field that is not given is left out. The builders of the models
+        on a plane read their wind and mask from here.
+
+        Returns:
+            Constant fields of shape ``(ny, nx)``.
+
+        Examples:
+            >>> import jax.numpy as jnp
+            >>> from sesmax_ocean.scenarios import ForcingFields, Geometry, Scenario
+            >>> wind = jnp.full((4, 8), 0.1)
+            >>> scenario = Scenario(
+            ...     name="box",
+            ...     geometry=Geometry(kind="rectangular", nx=8, ny=4, Lx=8e5, Ly=4e5),
+            ...     forcing=ForcingFields(tau_x=wind, tau_y=0.0 * wind),
+            ... )
+            >>> scenario.covariates().names
+            ('tau_x', 'tau_y')
+        """
+        geometry, forcing = self.geometry, self.forcing
+        fields = {
+            "tau_x": forcing.tau_x,
+            "tau_y": forcing.tau_y,
+            "heat": forcing.heat,
+            "mask": geometry.mask,
+            "bathymetry": geometry.bathymetry,
+        }
+        return Covariates({k: v for k, v in fields.items() if v is not None})
 
 
 @dataclass(frozen=True)

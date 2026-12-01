@@ -147,15 +147,15 @@ def test_the_jets_of_two_layers_are_opposite() -> None:
 
 @pytest.mark.parametrize("name", [*LAYERED, *ONE_LAYER])
 def test_a_field_no_builder_reads_is_refused(name: str) -> None:
-    """Rather than a run without the land or the wind it was given."""
+    """Rather than a run without the depth or the heat it was given."""
     scenario = build_scenario(_scenario())
     ones = jnp.ones((16, 16))
-    geometry = dataclasses.replace(scenario.geometry, mask=ones)
+    geometry = dataclasses.replace(scenario.geometry, bathymetry=ones)
     for changed in (
         dataclasses.replace(scenario, geometry=geometry),
-        dataclasses.replace(scenario, forcing=ForcingFields(tau_x=ones)),
+        dataclasses.replace(scenario, forcing=ForcingFields(heat=ones)),
     ):
-        with pytest.raises(NotImplementedError, match=r"mask|tau_x"):
+        with pytest.raises(NotImplementedError, match=r"bathymetry|heat"):
             MODELS[name].build(changed, _model(name))
 
 
