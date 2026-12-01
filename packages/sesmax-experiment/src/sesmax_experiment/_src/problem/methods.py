@@ -20,6 +20,7 @@ from jaxtyping import Array, Float
 
 from sesmax_experiment._src.problem.estimate import Result, gauss_newton_result
 from sesmax_experiment._src.problem.problem import STATE, Observations, Problem
+from sesmax_param.priors import Gaussian
 
 
 def _needs_observations(problem: Problem, method: str) -> None:
@@ -195,6 +196,8 @@ class Variational(eqx.Module):
         variance = jnp.broadcast_to(std, (n_obs,)) ** 2
 
         prior = unknowns[STATE]
+        if not isinstance(prior, Gaussian):
+            raise ValueError("Variational needs a Gaussian prior on the state.")
         flat, unravel = ravel_pytree(problem.state)
         mean = jnp.broadcast_to(ravel_pytree(prior.mean)[0], flat.shape)
         std = jnp.broadcast_to(ravel_pytree(prior.std)[0], flat.shape)

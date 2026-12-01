@@ -23,7 +23,12 @@ from sesmax_experiment._src.problem.observations import (
     PointObservations,
     observation_operator,
 )
-from sesmax_param.priors import Gaussian, WithPrior, priors as term_priors
+from sesmax_param.priors import (
+    Gaussian,
+    MaskedGaussian,
+    WithPrior,
+    priors as term_priors,
+)
 
 
 STATE = "state"
@@ -280,7 +285,7 @@ def _reject_transforms(path: str, target: Any) -> None:
         )
 
 
-def priors(model: Any, state: PyTree) -> dict[str, Gaussian]:
+def priors(model: Any, state: PyTree) -> dict[str, Gaussian | MaskedGaussian]:
     """All the priors the packages below declare for a model and a background.
 
     The priors of the terms come from ``sesmax_param.priors`` (each leaf that
@@ -297,7 +302,7 @@ def priors(model: Any, state: PyTree) -> dict[str, Gaussian]:
         A dict from a path (``"state"``, ``"params.F"``, a path in the terms)
         to its prior.
     """
-    merged: dict[str, Gaussian] = dict(term_priors(model))
+    merged: dict[str, Gaussian | MaskedGaussian] = dict(term_priors(model))
     for component in components().values():
         if component.priors is not None:
             merged.update(component.priors(model, state))
@@ -323,7 +328,8 @@ class Problem(eqx.Module):
     ``None`` it is ``priors(model, state)``, all that the packages below
     declare; an entry given here replaces the default of the same path. A leaf
     that carries a prior (``sesmax_param.WithPrior``) is estimated in its
-    stored coordinates.
+    stored coordinates. A ``MaskedGaussian`` holds one control per active
+    cell of its leaf and puts zero on the others.
 
     ``observations`` is one set or several, one per instrument, each an
     ``Observations`` (the same values at every step) or a
@@ -354,10 +360,10 @@ class Problem(eqx.Module):
         | Sequence[Observations | PointObservations]
         | None
     )
-    unknowns: Mapping[str, Gaussian] | None = None
+    unknowns: Mapping[str, Gaussian | MaskedGaussian] | None = None
     adjoint: Any = eqx.field(static=True, default=dfx.RecursiveCheckpointAdjoint())
 
-    def resolved_unknowns(self) -> dict[str, Gaussian]:
+    def resolved_unknowns(self) -> dict[str, Gaussian | MaskedGaussian]:
         """The unknowns: the given ones, or ``priors(model, state)``."""
         if self.unknowns is None:
             return priors(self.model, self.state)
@@ -377,22 +383,39 @@ class Problem(eqx.Module):
         _reject_transforms(path, target)
         return target
 
-    def _layout(self) -> list[tuple[str, Gaussian, Array, Array, Callable]]:
-        layout = []
+    def _layout(self) -> list[tuple[str, int, Callable[[Array], PyTree]]]:
+        """Each unknown: its path, its number of controls and its decoder."""
+        layout: list[tuple[str, int, Callable[[Array], PyTree]]] = []
         for path, prior in self.resolved_unknowns().items():
-            flat, unravel = ravel_pytree(self._target(path))
+            target = self._target(path)
+            if isinstance(prior, MaskedGaussian):
+                if prior.mask.shape != jnp.shape(target):
+                    raise ValueError(
+                        f"The mask of the unknown {path!r} has shape "
+                        f"{prior.mask.shape}, the leaf {jnp.shape(target)}."
+                    )
+                layout.append((path, prior.size, prior.unwhiten))
+                continue
+            flat, unravel = ravel_pytree(target)
             mean = jnp.broadcast_to(ravel_pytree(prior.mean)[0], flat.shape)
             std = jnp.broadcast_to(ravel_pytree(prior.std)[0], flat.shape)
-            layout.append((path, prior, mean, std, unravel))
+
+            def decoder(white, mean=mean, std=std, unravel=unravel):
+                return unravel(mean + std * white)
+
+            layout.append((path, int(flat.size), decoder))
         return layout
 
     @property
     def size(self) -> int:
         """``D_z``, the number of controls."""
-        return sum(int(mean.size) for _, _, mean, _, _ in self._layout())
+        return sum(size for _, size, _ in self._layout())
 
     def decode(self, white: Float[Array, " control"]) -> dict[str, PyTree]:
         """``z = mu_z + Sigma_z^(1/2) w``, as named pieces in their own structure.
+
+        A ``MaskedGaussian`` unknown takes one control per active cell and is
+        zero on the other cells.
 
         Args:
             white: The whitened control ``w``, shape ``(D_z,)``.
@@ -402,10 +425,9 @@ class Problem(eqx.Module):
         """
         pieces: dict[str, PyTree] = {}
         start = 0
-        for path, _, mean, std, unravel in self._layout():
-            stop = start + mean.size
-            pieces[path] = unravel(mean + std * white[start:stop])
-            start = stop
+        for path, size, decoder in self._layout():
+            pieces[path] = decoder(white[start : start + size])
+            start += size
         return pieces
 
     def _placed(self, white: Float[Array, " control"]) -> tuple[Any, PyTree, Any]:

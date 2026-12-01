@@ -62,6 +62,7 @@ from sesmax_param.parameterizations import (
 )
 from sesmax_param.priors import (
     Gaussian,
+    MaskedGaussian,
     WithPrior,
     lognormal,
     path_name,
@@ -82,6 +83,7 @@ __all__ = [
     "HarmonicDiffusion",
     "HatInTime",
     "LinearDrag",
+    "MaskedGaussian",
     "Parameterization",
     "QuadraticDrag",
     "RayleighRelaxation",
