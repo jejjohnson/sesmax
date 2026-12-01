@@ -471,14 +471,19 @@ class Problem(eqx.Module):
         for obs in sets:
             if isinstance(obs, Observations):
                 predicted = jax.vmap(obs.operator)(trajectory)
-                scaled = (obs.values - predicted) / obs.std
-                if obs.mask is not None:
-                    scaled = jnp.where(obs.mask, scaled, 0.0)
+                if obs.mask is None:
+                    scaled = (obs.values - predicted) / obs.std
+                else:
+                    # std is 1 where a row has no weight (it may be 0 there),
+                    # so the cotangent of the dropped branch stays finite
+                    std = jnp.where(obs.mask, obs.std, 1.0)
+                    scaled = jnp.where(obs.mask, (obs.values - predicted) / std, 0.0)
             else:
                 reading = observation_operator(obs, model, self.window)
                 weight = reading.weight(self.state)
+                std = jnp.where(weight, obs.std, 1.0)
                 scaled = jnp.where(
-                    weight, (obs.values - reading(trajectory)) / obs.std, 0.0
+                    weight, (obs.values - reading(trajectory)) / std, 0.0
                 )
             pieces.append(jnp.ravel(scaled))
         return jnp.concatenate(pieces)
