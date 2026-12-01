@@ -18,7 +18,7 @@ Each distribution lives in `packages/<dist>/` with its own `pyproject.toml`, `sr
 | 2 | `sesmax-couple` | `sesmax_couple` | flux exchange, regridding, coupled runs | later |
 | 1 | `sesmax-ocean` | `sesmax_ocean` | the ocean models, their scenarios and run configs, checks, metrics and forcing presets | moved from somax (#152, #186) |
 | 1 | `sesmax-testing` | `sesmax_testing` | the toy models (Lorenz systems, 1D and 2D PDEs, linear shallow water) that the tests and tutorials run on; a development dependency, imported by no package at run time | moved from the core (#257) |
-| 1 | `sesmax-param` | `sesmax_param` | the terms of a right-hand side whose form is ours to choose: forcing and its reduced-order bases, with parameterizations, priors and model error to follow; imports only the core | started (#261) |
+| 1 | `sesmax-param` | `sesmax_param` | the terms of a right-hand side whose form is ours to choose: forcing and its reduced-order bases, and the parameterizations (drag, relaxation, diffusion), with priors and model error to follow; imports only the core | started (#261, #262) |
 | 1 | `sesmax-experiment` | `sesmax_experiment` | runs of models in chunks or from a run spec, their monitors and checkpoints; names no component | the run loop is moving from somax (#186) |
 | 0 | `sesmax-core` | `sesmax_core` | state and parameter types, term algebra, steppers, the forcing slot and covariates, scales, DA adapters, I/O | moved from somax; first release 0.1.0 |
 
@@ -71,6 +71,7 @@ find out whether it exists:
 | Flattening a state pytree into a vector | `state_to_vector`, `make_ensemble` (`sesmax_core.da`), or `jax.flatten_util.ravel_pytree` where the DA stack is not installed |
 | Summing physics contributions by hand in a `vector_field` | `Term`, its `+` and `*` algebra, `TermModel` |
 | Lifting a forcing field onto a tendency component | `ForcingTerm`, `add_to`, `add_vector_to` |
+| A drag, a relaxation toward a reference, or a harmonic or biharmonic diffusion in a tendency | `LinearDrag`, `QuadraticDrag`, `RayleighRelaxation`, `HarmonicDiffusion`, `BiharmonicDiffusion` (`sesmax_param.parameterizations`), added to a `TermModel`'s terms |
 | A known field from outside the model (a wind product, a bathymetry, a mask) read by a term or an observation operator | `Covariates`, with `InterpolatedForcing` for a record in time |
 | A softplus or sigmoid on a parameter, or `stop_gradient` to freeze one | `positive`, `interval`, `frozen`, `trainable_mask` |
 | Non-dimensionalising or standardising a state | `Scales`, `StateAffine`, `ScaledModel` |

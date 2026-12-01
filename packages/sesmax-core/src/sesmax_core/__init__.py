@@ -34,31 +34,6 @@ from sesmax_core._src.forcing import (
     add_to,
     add_vector_to,
 )
-from sesmax_core._src.forcing_ops._base import (
-    AbstractForcing,
-    ForcingProduct,
-    ForcingSum,
-    TimeVaryingForcing,
-)
-from sesmax_core._src.forcing_ops.drag import (
-    LinearDrag2D,
-    LinearDrag3D,
-    QuadraticDrag2D,
-    QuadraticDrag3D,
-)
-from sesmax_core._src.forcing_ops.functional import (
-    linear_drag_tendency,
-    quadratic_drag_tendency,
-    rayleigh_tendency,
-)
-from sesmax_core._src.forcing_ops.rayleigh import (
-    RayleighDamping2D,
-    RayleighDamping3D,
-)
-from sesmax_core._src.forcing_ops.relaxation import (
-    linear_drag,
-    rayleigh_relaxation,
-)
 from sesmax_core._src.gfd.inversion import (
     pressure_from_divergence,
     pv_inversion,
@@ -112,30 +87,21 @@ if TYPE_CHECKING:
 __version__ = "0.3.1"  # x-release-please-version
 
 __all__ = [
-    "AbstractForcing",
     "Accumulated",
     "AccumulatedState",
     "Compose",
     "ConstantForcing",
     "Covariates",
     "Diagnostics",
-    "ForcingProduct",
     "ForcingProtocol",
-    "ForcingSum",
     "ForcingTerm",
     "InterpolatedForcing",
-    "LinearDrag2D",
-    "LinearDrag3D",
     "ModalTransform",
     "Model",
     "NoForcing",
     "OperatorTerm",
     "Params",
     "PhysConsts",
-    "QuadraticDrag2D",
-    "QuadraticDrag3D",
-    "RayleighDamping2D",
-    "RayleighDamping3D",
     "Scaled",
     "ScaledModel",
     "Scales",
@@ -146,7 +112,6 @@ __all__ = [
     "Term",
     "TermFn",
     "TermModel",
-    "TimeVaryingForcing",
     "__version__",
     "add_to",
     "add_vector_to",
@@ -159,16 +124,11 @@ __all__ = [
     "frozen",
     "implicit",
     "interval",
-    "linear_drag",
-    "linear_drag_tendency",
     "load_dataset",
     "partition",
     "positive",
     "pressure_from_divergence",
     "pv_inversion",
-    "quadratic_drag_tendency",
-    "rayleigh_relaxation",
-    "rayleigh_tendency",
     "save_dataset",
     "scales_attrs",
     "snapshots_to_dataset",

@@ -6,7 +6,7 @@ interpolation, no ghost ring, and no masking. The caller supplies every
 field **already at the correct stagger** and is responsible for any
 ghost-ring padding and land/ocean masking afterwards. Moved from
 ``sesmax_core._src.forcing_ops.functional``, whose drag and damping
-primitives stay in the core.
+primitives became the terms of :mod:`sesmax_param.parameterizations`.
 
 Because masking happens afterwards, the inputs must already be finite
 everywhere: a zero thickness on dry cells gives ``0 / 0 = NaN``, and

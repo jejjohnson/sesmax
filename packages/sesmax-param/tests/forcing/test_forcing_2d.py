@@ -1,4 +1,9 @@
-"""Tests for the 2-D forcing module operators."""
+"""Tests for the 2-D wind operators and the drag and damping terms on a C-grid.
+
+The drag and damping tests moved from sesmax-core with the same inputs and
+numbers, and call ``LinearDrag``, ``QuadraticDrag`` and ``RayleighRelaxation``
+through the adapters of ``param_calls`` (sesmax#262).
+"""
 
 from __future__ import annotations
 
@@ -16,16 +21,11 @@ from gridax_inputs import (
     make_u_field_2d,
     make_v_field_2d,
 )
+from param_calls import Flow, linear_drag, quadratic_drag, rayleigh
 
-from sesmax_core.forcing import (
-    AbstractForcing,
-    ForcingSum,
-    LinearDrag2D,
-    QuadraticDrag2D,
-    RayleighDamping2D,
-)
 from sesmax_core.vertical import multilayer
 from sesmax_param.forcing import WindCurl2D, WindStress2D
+from sesmax_param.parameterizations import LinearDrag
 
 
 @pytest.fixture
@@ -46,7 +46,7 @@ def _assert_ghost_ring_zero(arr):
 
 class TestWindStress2D:
     def test_is_forcing(self, grid):
-        assert isinstance(WindStress2D(grid), AbstractForcing)
+        assert isinstance(WindStress2D(grid), eqx.Module)
 
     def test_uniform_stress(self, grid):
         wind = WindStress2D(grid, rho0=1000.0)
@@ -90,7 +90,7 @@ class TestWindStress2D:
 class TestLinearDrag2D:
     def test_scalar_coefficient(self, grid):
         u, v = _ones(grid, 2.0), _ones(grid, -1.0)
-        du, dv = LinearDrag2D(grid)(u, v, r=0.1)
+        du, dv = linear_drag(grid)(u, v, r=0.1)
         np.testing.assert_allclose(du[1:-1, 1:-1], -0.2)
         np.testing.assert_allclose(dv[1:-1, 1:-1], 0.1)
         _assert_ghost_ring_zero(du)
@@ -98,7 +98,7 @@ class TestLinearDrag2D:
 
     def test_spatially_varying_coefficient_interpolated(self, grid):
         r = _ones(grid, 1.0).at[:, 4:].set(3.0)
-        du, dv = LinearDrag2D(grid)(_ones(grid), _ones(grid), r=r)
+        du, dv = linear_drag(grid)(_ones(grid), _ones(grid), r=r)
         np.testing.assert_allclose(du[1:-1, 3], -2.0)
         np.testing.assert_allclose(dv[1:-1, 3], -1.0)
         np.testing.assert_allclose(dv[1:-1, 4], -3.0)
@@ -106,13 +106,13 @@ class TestLinearDrag2D:
     def test_opposes_flow(self):
         grid = make_grid_2d()
         u, v = make_u_field_2d(), make_v_field_2d()
-        du, dv = LinearDrag2D(grid)(u, v, r=1e-3)
+        du, dv = linear_drag(grid)(u, v, r=1e-3)
         assert bool((du[1:-1, 1:-1] * u[1:-1, 1:-1] <= 0).all())
         assert bool((dv[1:-1, 1:-1] * v[1:-1, 1:-1] <= 0).all())
 
     def test_multilayer(self, grid):
         u = jnp.stack([_ones(grid, k + 1.0) for k in range(3)])
-        drag = LinearDrag2D(grid)
+        drag = linear_drag(grid)
         du, _ = multilayer(lambda u_k, v_k: drag(u_k, v_k, 0.5))(u, u)
         assert du.shape == u.shape
         np.testing.assert_allclose(du[2, 1:-1, 1:-1], -1.5)
@@ -120,7 +120,7 @@ class TestLinearDrag2D:
 
 class TestQuadraticDrag2D:
     def test_uniform_zonal_flow(self, grid):
-        du, dv = QuadraticDrag2D(grid)(
+        du, dv = quadratic_drag(grid)(
             _ones(grid, 2.0), _ones(grid, 0.0), cd=1e-3, h_bot=10.0
         )
         np.testing.assert_allclose(du[1:-1, 1:-1], -1e-3 * 2.0 * 2.0 / 10.0)
@@ -129,7 +129,7 @@ class TestQuadraticDrag2D:
 
     def test_speed_uses_both_components(self, grid):
         """|u| = sqrt(3^2 + 4^2) = 5 for uniform flow."""
-        du, dv = QuadraticDrag2D(grid)(
+        du, dv = quadratic_drag(grid)(
             _ones(grid, 3.0), _ones(grid, 4.0), cd=1.0, h_bot=1.0
         )
         np.testing.assert_allclose(du[1:-1, 1:-1], -5.0 * 3.0)
@@ -138,7 +138,7 @@ class TestQuadraticDrag2D:
     def test_quadratic_scaling(self):
         grid = make_grid_2d()
         u, v = make_u_field_2d(), make_v_field_2d()
-        drag = QuadraticDrag2D(grid)
+        drag = quadratic_drag(grid)
         du1, dv1 = drag(u, v, cd=1e-3, h_bot=50.0)
         du2, dv2 = drag(2 * u, 2 * v, cd=1e-3, h_bot=50.0)
         np.testing.assert_allclose(du2, 4.0 * du1, rtol=1e-12)
@@ -147,12 +147,12 @@ class TestQuadraticDrag2D:
     def test_field_coefficients(self, grid):
         cd = _ones(grid, 1.0).at[:, 4:].set(3.0)
         h_bot = _ones(grid, 2.0)
-        du, _ = QuadraticDrag2D(grid)(_ones(grid), _ones(grid, 0.0), cd, h_bot)
+        du, _ = quadratic_drag(grid)(_ones(grid), _ones(grid, 0.0), cd, h_bot)
         np.testing.assert_allclose(du[1:-1, 3], -2.0 / 2.0)
 
     @pytest.mark.slow
     def test_grad_finite_at_rest(self, grid):
-        drag = QuadraticDrag2D(grid)
+        drag = quadratic_drag(grid)
 
         def loss(u):
             du, dv = drag(u, jnp.zeros_like(u), cd=1e-3, h_bot=10.0)
@@ -166,19 +166,19 @@ class TestQuadraticDrag2D:
 class TestRayleighDamping2D:
     def test_pure_damping(self, grid):
         q = _ones(grid, 4.0)
-        dq = RayleighDamping2D(grid)(q, r=0.25)
+        dq = rayleigh(grid)(q, r=0.25)
         np.testing.assert_allclose(dq[1:-1, 1:-1], -1.0)
         _assert_ghost_ring_zero(dq)
 
     def test_reference_state(self):
         grid = make_grid_2d()
         h = make_h_field_2d()
-        dq = RayleighDamping2D(grid)(h, r=0.5, q_ref=h)
+        dq = rayleigh(grid)(h, r=0.5, q_ref=h)
         np.testing.assert_allclose(dq, 0.0)
 
     def test_field_rate_and_reference(self, grid):
         r = jnp.arange(grid.Ny * grid.Nx, dtype=float).reshape(grid.Ny, grid.Nx)
-        dq = RayleighDamping2D(grid)(_ones(grid, 2.0), r, q_ref=1.0)
+        dq = rayleigh(grid)(_ones(grid, 2.0), r, q_ref=1.0)
         np.testing.assert_allclose(dq[1:-1, 1:-1], -r[1:-1, 1:-1])
 
 
@@ -193,18 +193,18 @@ class TestMasks:
                 (mask.wet(at="U"), mask.wet(at="V")),
             ),
             (
-                LinearDrag2D(grid, mask=mask)(u, v, 0.1),
+                linear_drag(grid, mask=mask)(u, v, 0.1),
                 (mask.wet(at="U"), mask.wet(at="V")),
             ),
             (
-                QuadraticDrag2D(grid, mask=mask)(u, v, 1e-3, 1.0),
+                quadratic_drag(grid, mask=mask)(u, v, 1e-3, 1.0),
                 (mask.wet(at="U"), mask.wet(at="V")),
             ),
         ]
         for (du, dv), (mu, mv) in outputs:
             np.testing.assert_array_equal(np.asarray(du)[~np.asarray(mu)], 0.0)
             np.testing.assert_array_equal(np.asarray(dv)[~np.asarray(mv)], 0.0)
-        dq = RayleighDamping2D(grid, mask=mask)(h, 0.1)
+        dq = rayleigh(grid, mask=mask)(h, 0.1)
         np.testing.assert_array_equal(np.asarray(dq)[~np.asarray(mask.wet())], 0.0)
 
     def test_all_ocean_mask_matches_unmasked(self):
@@ -212,9 +212,9 @@ class TestMasks:
         u, v, h = make_u_field_2d(), make_v_field_2d(), make_h_field_2d()
         for op_cls, args in [
             (WindStress2D, (h, h, 10.0)),
-            (LinearDrag2D, (u, v, 0.1)),
-            (QuadraticDrag2D, (u, v, 1e-3, 1.0)),
-            (RayleighDamping2D, (h, 0.1)),
+            (linear_drag, (u, v, 0.1)),
+            (quadratic_drag, (u, v, 1e-3, 1.0)),
+            (rayleigh, (h, 0.1)),
         ]:
             got = op_cls(grid, mask=mask)(*args)
             want = op_cls(grid)(*args)
@@ -223,18 +223,18 @@ class TestMasks:
 
 
 class TestComposition:
-    def test_forcing_sum(self, grid):
-        """Operators with a shared signature compose with ForcingSum."""
+    def test_terms_add(self, grid):
+        """Two drags add as terms, through the core's ``Sum`` (was ``ForcingSum``)."""
         u, v = _ones(grid, 2.0), _ones(grid, -1.0)
-        a, b = LinearDrag2D(grid), LinearDrag2D(grid)
-        du_s, dv_s = ForcingSum(a, b)(u, v, 0.1)
-        du, dv = a(u, v, 0.1)
-        np.testing.assert_allclose(du_s, 2.0 * du)
-        np.testing.assert_allclose(dv_s, 2.0 * dv)
+        a = LinearDrag(coefficient=0.1, grid=grid)
+        total = (a + a)(0.0, Flow(u=u, v=v))
+        single = a(0.0, Flow(u=u, v=v))
+        np.testing.assert_allclose(total.u, 2.0 * single.u)
+        np.testing.assert_allclose(total.v, 2.0 * single.v)
 
     def test_filter_jit_and_grad_wrt_coefficient(self, grid):
         u, v = _ones(grid), _ones(grid)
-        drag = LinearDrag2D(grid)
+        drag = linear_drag(grid)
 
         @eqx.filter_jit
         def loss(r):
@@ -268,7 +268,7 @@ class TestMaskNaNSafety:
         tau = jnp.ones((grid.Ny, grid.Nx))
         for du, dv in [
             WindStress2D(grid, mask=mask)(tau, tau, dz_top=dz),
-            QuadraticDrag2D(grid, mask=mask)(u, v, cd=1e-3, h_bot=dz),
+            quadratic_drag(grid, mask=mask)(u, v, cd=1e-3, h_bot=dz),
         ]:
             assert bool(jnp.isfinite(du).all()) and bool(jnp.isfinite(dv).all())
             np.testing.assert_array_equal(
@@ -291,11 +291,11 @@ class TestMaskNaNSafety:
         nan_land = jnp.where(wet, 1.0, jnp.nan)
         u = jnp.where(np.asarray(mask.wet(at="U")), make_u_field_2d(), jnp.nan)
         v = jnp.where(np.asarray(mask.wet(at="V")), make_v_field_2d(), jnp.nan)
-        dq = RayleighDamping2D(grid, mask=mask)(nan_land, r=0.1)
+        dq = rayleigh(grid, mask=mask)(nan_land, r=0.1)
         np.testing.assert_array_equal(np.asarray(dq)[~wet], 0.0)
         for du, dv in [
-            LinearDrag2D(grid, mask=mask)(u, v, r=0.1),
-            QuadraticDrag2D(grid, mask=mask)(u, v, cd=1e-3, h_bot=10.0),
+            linear_drag(grid, mask=mask)(u, v, r=0.1),
+            quadratic_drag(grid, mask=mask)(u, v, cd=1e-3, h_bot=10.0),
         ]:
             np.testing.assert_array_equal(
                 np.asarray(du)[~np.asarray(mask.wet(at="U"))], 0.0
@@ -333,9 +333,9 @@ class TestNaNLandGradients:
     def test_grad_wrt_coefficients_finite(self):
         grid, mask, u, v, q = self._nan_land()
         tau = jnp.where(np.asarray(mask.wet()), 0.1, jnp.nan)
-        lin = LinearDrag2D(grid, mask=mask)
-        quad = QuadraticDrag2D(grid, mask=mask)
-        damp = RayleighDamping2D(grid, mask=mask)
+        lin = linear_drag(grid, mask=mask)
+        quad = quadratic_drag(grid, mask=mask)
+        damp = rayleigh(grid, mask=mask)
         wind = WindStress2D(grid, mask=mask)
         losses = [
             lambda c: sum(jnp.sum(t) for t in lin(u, v, c)),
@@ -351,7 +351,7 @@ class TestNaNLandGradients:
     def test_quadratic_coastal_faces_match_zero_land(self):
         """NaN land behaves like zero land velocity, so coastal drag survives."""
         grid, mask, u, v, _ = self._nan_land()
-        quad = QuadraticDrag2D(grid, mask=mask)
+        quad = quadratic_drag(grid, mask=mask)
         du, dv = quad(u, v, cd=1e-3, h_bot=10.0)
         du_ref, dv_ref = quad(
             jnp.nan_to_num(u, nan=0.0), jnp.nan_to_num(v, nan=0.0), 1e-3, 10.0

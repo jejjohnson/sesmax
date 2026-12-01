@@ -18,7 +18,7 @@ The [capability index](capabilities.md) lists every public name on one page, wit
 |---|---|
 | [Types and models](core.md) | `State`, `Params`, `PhysConsts`, `Diagnostics`; `positive`, `interval`, `frozen`, `as_parameter`, `trainable_mask`; `Model`, `TermModel`; `Accumulated`, `AccumulatedState` |
 | [Terms](terms.md) | `Term`, `TermFn`, `Sum`, `Scaled`, `Compose`, `explicit`, `implicit`, `partition`, `build_diffrax_terms`, `OperatorTerm` |
-| [Forcing](forcing.md) | `ForcingProtocol` and the constant and interpolated forcings; `ForcingTerm`, `add_to`, `add_vector_to`; `Covariates`; `AbstractForcing`, `ForcingSum`, `ForcingProduct`, `TimeVaryingForcing`, the drag and Rayleigh operators and their tendency functions, `linear_drag`, `rayleigh_relaxation` |
+| [Forcing](forcing.md) | `ForcingProtocol` and the constant and interpolated forcings; `ForcingTerm`, `add_to`, `add_vector_to`; `Covariates` |
 | [Scales](scales.md) | `Scales`, `StateAffine`, `ScaledModel` |
 | [Layered fluids](gfd.md) | `StratificationProfile`, `ModalTransform`, `streamfunction_from_vorticity`, `pressure_from_divergence`, `pv_inversion`; `resolve_burger`, `burger_to_g_prime`, `resolve_burger_spherical` |
 | [Vertical modes](vertical.md) | `build_coupling_matrix`, `decompose_vertical_modes`, `layer_to_mode`, `mode_to_layer`, `multilayer`, `barotropic_filter` |
@@ -50,6 +50,7 @@ The [capability index](capabilities.md) lists every public name on one page, wit
 |---|---|
 | [Bases](param_basis.md) | `SpatialBasis`, `TemporalBasis`, `BasisForcing`, `TransformedForcing`, `control_filter`, the vector versions; `ConstantInTime`, `FourierInTime`, `HatInTime`, `GaussianWindowsInTime`; the `spatial_from_*` constructors, `tile_in_time`, `matern_spectral_density` |
 | [Forcing](param_forcing.md) | `WindStress2D`, `WindStress3D`, `WindCurl2D`, `wind_stress_tendency`, `SeasonalWindForcing` |
+| [Parameterizations](param_parameterizations.md) | `Parameterization`, `LinearDrag`, `QuadraticDrag`, `RayleighRelaxation`, `HarmonicDiffusion`, `BiharmonicDiffusion` |
 
 ### sesmax-ocean
 

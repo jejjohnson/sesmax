@@ -13,11 +13,12 @@ from functax.interp import Cubic, CubicSpline, Linear, Pchip
 from sesmax_core import (
     ConstantForcing,
     ForcingProtocol,
+    ForcingTerm,
     InterpolatedForcing,
     Model,
     NoForcing,
+    add_to,
 )
-from sesmax_core.forcing import TimeVaryingForcing
 from sesmax_core.solvers import imex_stepsize_controller
 
 
@@ -133,6 +134,10 @@ class TestInterpolatedForcing:
             InterpolatedForcing.from_data(ts, values, method="spline")
 
 
+class _Scalar(eqx.Module):
+    x: jax.Array
+
+
 class _Forced(Model):
     """dx/dt = -x + u(t)."""
 
@@ -197,11 +202,12 @@ class TestInterpolatedForcingSchemes:
         with pytest.raises(ValueError, match="CubicSpline or Pchip"):
             InterpolatedForcing.from_data(ts, ts, method=Cubic())
 
-    def test_feeds_a_time_varying_forcing(self):
+    def test_feeds_a_forcing_term(self):
+        """A record read in time enters a tendency through ``ForcingTerm``."""
         ts = jnp.asarray(self.ts, dtype=jnp.float32)
         forcing = InterpolatedForcing.from_data(ts, ts**2, method=Pchip())
-        operator = TimeVaryingForcing(lambda u, q: u * q, forcing.path.evaluate)
-        assert jnp.isclose(operator(2.0, jnp.array(3.0)), 12.0)
+        term = ForcingTerm(forcing, place=add_to("x"))
+        assert jnp.isclose(term(2.0, _Scalar(x=jnp.array(3.0))).x, 4.0)
 
     @pytest.mark.parametrize(
         "method", [CubicSpline(), Pchip()], ids=["spline", "pchip"]

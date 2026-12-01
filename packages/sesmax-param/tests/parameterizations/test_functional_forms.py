@@ -1,48 +1,18 @@
-"""Tests for the Layer 0 functional forcing primitives."""
+"""Tests of the pointwise drag and relaxation, once the Layer 0 functions.
+
+Moved from sesmax-core's ``tests/forcing_ops/test_forcing_functional.py``
+with the same inputs and numbers; ``linear_drag_tendency``,
+``quadratic_drag_tendency`` and ``rayleigh_tendency`` are now the terms
+``LinearDrag``, ``QuadraticDrag`` and ``RayleighRelaxation`` without a grid
+(sesmax#262), called through the adapters of ``param_calls``.
+"""
 
 from __future__ import annotations
 
 import jax
 import jax.numpy as jnp
 import numpy as np
-from gridax.stencils import interior
-
-from sesmax_core.forcing import (
-    linear_drag_tendency,
-    quadratic_drag_tendency,
-    rayleigh_tendency,
-)
-from sesmax_param.forcing import wind_stress_tendency
-
-
-class TestWindStressTendency:
-    def test_scalar_normalization(self):
-        tau = 0.1 * jnp.ones((4, 5))
-        du = wind_stress_tendency(tau, rho0=1025.0, dz_top=50.0)
-        assert du.shape == tau.shape
-        np.testing.assert_allclose(du, 0.1 / (1025.0 * 50.0), rtol=1e-12)
-
-    def test_spatially_varying_thickness(self):
-        tau = jnp.ones((2, 3))
-        dz = jnp.arange(1.0, 7.0).reshape(2, 3)
-        du = wind_stress_tendency(tau, rho0=2.0, dz_top=dz)
-        np.testing.assert_allclose(du, 1.0 / (2.0 * dz), rtol=1e-12)
-
-    def test_linear_in_stress(self):
-        tau = jnp.linspace(-1.0, 1.0, 7)
-        du = wind_stress_tendency(tau, rho0=1000.0, dz_top=10.0)
-        du2 = wind_stress_tendency(2.0 * tau, rho0=1000.0, dz_top=10.0)
-        np.testing.assert_allclose(du2, 2.0 * du, rtol=1e-12)
-
-    def test_power_user_pattern(self):
-        """Interior slice -> primitive -> interior() pad back."""
-        u = jnp.zeros((6, 7))
-        tau_on_u = jnp.ones((6, 7))
-        du = interior(wind_stress_tendency(tau_on_u[1:-1, 1:-1], 1.0, 2.0), u)
-        assert du.shape == u.shape
-        np.testing.assert_allclose(du[1:-1, 1:-1], 0.5)
-        np.testing.assert_allclose(du[0], 0.0)
-        np.testing.assert_allclose(du[:, -1], 0.0)
+from param_calls import linear_drag_tendency, quadratic_drag_tendency, rayleigh_tendency
 
 
 class TestLinearDragTendency:
