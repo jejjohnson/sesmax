@@ -402,6 +402,62 @@ class NonlinearShallowWater2D(Model):
         return model, scales
 
     @staticmethod
+    def from_reduced_gravity(
+        g_prime: float, H: float, **create_kw: Any
+    ) -> NonlinearShallowWater2D:
+        r"""Build the one-layer model of a thermocline over a deep resting layer.
+
+        The layer below is deep and at rest, so the fast external wave goes and
+        the model is the same system with the reduced gravity :math:`g'` in
+        place of :math:`g` and the depth :math:`H` of the upper layer in place
+        of ``H0``. No equation changes. The gravity waves travel at
+        :math:`c = \sqrt{g' H}`, which bounds the step by
+        :math:`\Delta t \le \Delta x / \sqrt{g' H}` up to the constant of
+        the scheme, so against the free-surface model of
+        the same depth, whose waves travel at :math:`\sqrt{g H}`, the stable
+        step grows by :math:`\sqrt{g / g'}`. The deformation radius is
+        :math:`R_d = \sqrt{g' H} / f_0`. For more than one moving layer, use
+        :class:`~sesmax_ocean.swm.MultilayerShallowWater2D`, whose ``g_prime``
+        holds one reduced gravity per interface.
+
+        ``g_prime`` is a static constant of the model (``consts.gravity``), as
+        ``g`` is, so ``jax.grad`` does not reach it.
+
+        Args:
+            g_prime: Reduced gravity :math:`g' = g \Delta\rho / \rho_0` across
+                the thermocline (m/s²).
+            H: Resting depth of the upper layer (m).
+            **create_kw: Forwarded to :meth:`create` (the grid, ``f0``,
+                ``beta``, the friction, the wind, ``bc``, ``scheme``, ``mask``).
+
+        Returns:
+            The model with ``consts.gravity == g_prime`` and
+            ``consts.H0 == H``.
+
+        Raises:
+            ValueError: If ``g_prime`` or ``H`` is not finite and positive, or
+                if ``g`` or ``H0`` is passed in ``create_kw``.
+
+        Examples:
+            >>> import math
+            >>> model = NonlinearShallowWater2D.from_reduced_gravity(
+            ...     g_prime=0.025, H=400.0, nx=8, ny=8
+            ... )
+            >>> c = math.sqrt(model.consts.gravity * model.consts.H0)
+            >>> print(f"{c:.2f} m/s")
+            3.16 m/s
+        """
+        context = "NonlinearShallowWater2D.from_reduced_gravity"
+        clash = sorted(set(create_kw) & {"g", "H0"})
+        if clash:
+            raise ValueError(
+                f"{context}: {clash} is set by g_prime and H and cannot be "
+                f"passed through to create(); drop it, or call create() directly."
+            )
+        require_positive(context, g_prime=g_prime, H=H)
+        return NonlinearShallowWater2D.create(g=g_prime, H0=H, **create_kw)
+
+    @staticmethod
     def create(
         nx: int = 64,
         ny: int = 64,
