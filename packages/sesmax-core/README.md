@@ -217,7 +217,7 @@ Every name below is public in the module named beside it. The [capability index]
 |---|---|---|
 | `sesmax_core` | `Model`, `TermModel`, `State`, `Params`, `PhysConsts`, `Diagnostics`, `positive`, `interval`, `frozen`, `trainable_mask`, `solve_pde` | The model contract, the types and the constraints |
 | `sesmax_core.terms` | `Term`, `TermFn`, `Sum`, `Scaled`, `Compose`, `OperatorTerm`, `explicit`, `implicit`, `partition`, `build_diffrax_terms` | The term algebra and the IMEX split |
-| `sesmax_core.forcing` | `ForcingProtocol`, `ForcingTerm`, `add_to`, `InterpolatedForcing`, `Covariates`, `QuadraticDrag2D`, `RayleighDamping2D` and the rest | The slot of a forcing, tabulated forcing and covariates, and drag and relaxation operators; the bases and the wind terms are in `sesmax_param` |
+| `sesmax_core.forcing` | `ForcingProtocol`, `ForcingTerm`, `add_to`, `add_vector_to`, `InterpolatedForcing`, `Covariates` | The slot of a forcing, tabulated forcing and covariates; the bases, the wind terms, drag and damping are in `sesmax_param` |
 | `sesmax_core.scales` | `Scales`, `StateAffine`, `ScaledModel` | Nondimensional and standardised models |
 | `sesmax_core.solvers` | `imex_solver`, `imex_stepsize_controller`, `stable_step` | Stiff stepping and the explicit step bound, from integrix |
 | `sesmax_core.train` | `rollout`, `rollout_loss`, `state_mse`, `ModelStep` | One scan over a window, with checkpointing |

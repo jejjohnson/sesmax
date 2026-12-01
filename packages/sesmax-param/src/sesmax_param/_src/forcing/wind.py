@@ -21,6 +21,7 @@ References
 
 from __future__ import annotations
 
+import equinox as eqx
 import jax.numpy as jnp
 from geophysix.seawater import LINEAR_EOS
 from gridax import (
@@ -35,8 +36,7 @@ from gridax import (
 from gridax.stencils import interior
 from jaxtyping import Array, Float
 
-from sesmax_core.forcing import AbstractForcing
-from sesmax_param._src.forcing._utils import (
+from sesmax_param._src._cgrid import (
     interior_or_scalar,
     mask_where,
     on_face_interior,
@@ -45,7 +45,7 @@ from sesmax_param._src.forcing._utils import (
 from sesmax_param._src.forcing.functional import wind_stress_tendency
 
 
-class WindStress2D(AbstractForcing):
+class WindStress2D(eqx.Module):
     """Surface wind-stress forcing on a 2-D Arakawa C-grid.
 
     Computes the momentum tendency of the top layer:
@@ -162,7 +162,7 @@ class WindStress2D(AbstractForcing):
         return mask_where(du_wind, mu), mask_where(dv_wind, mv)
 
 
-class WindCurl2D(AbstractForcing):
+class WindCurl2D(eqx.Module):
     """Wind-stress curl forcing of the vorticity / QG potential vorticity.
 
     The vorticity tendency of a layer of thickness ``H`` driven by the
@@ -265,7 +265,7 @@ class WindCurl2D(AbstractForcing):
         return mask_where(out, mx)
 
 
-class WindStress3D(AbstractForcing):
+class WindStress3D(eqx.Module):
     """Surface wind-stress forcing on a 3-D Arakawa C-grid.
 
     Applies the :class:`WindStress2D` stencil to the **top interior

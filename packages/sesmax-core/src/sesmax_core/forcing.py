@@ -5,8 +5,8 @@ interpolated from data. :class:`ForcingTerm` places a forcing into a model's
 tendency as a term, onto the components :func:`add_to` or
 :func:`add_vector_to` name, and :class:`Covariates` holds the known fields a
 term reads. The reduced-order bases, ``BasisForcing`` and the wind-stress
-terms are in ``sesmax_param`` (sesmax#261). The drag and damping operators
-are still here.
+terms are in ``sesmax_param`` (sesmax#261), and so are drag, damping and
+diffusion, as terms (sesmax#262).
 
 All names are also importable from the top-level ``sesmax_core``.
 """
@@ -23,55 +23,15 @@ from sesmax_core._src.forcing import (
     add_to,
     add_vector_to,
 )
-from sesmax_core._src.forcing_ops._base import (
-    AbstractForcing,
-    ForcingProduct,
-    ForcingSum,
-    TimeVaryingForcing,
-)
-from sesmax_core._src.forcing_ops.drag import (
-    LinearDrag2D,
-    LinearDrag3D,
-    QuadraticDrag2D,
-    QuadraticDrag3D,
-)
-from sesmax_core._src.forcing_ops.functional import (
-    linear_drag_tendency,
-    quadratic_drag_tendency,
-    rayleigh_tendency,
-)
-from sesmax_core._src.forcing_ops.rayleigh import (
-    RayleighDamping2D,
-    RayleighDamping3D,
-)
-from sesmax_core._src.forcing_ops.relaxation import (
-    linear_drag,
-    rayleigh_relaxation,
-)
 
 
 __all__ = [
-    "AbstractForcing",
     "ConstantForcing",
     "Covariates",
-    "ForcingProduct",
     "ForcingProtocol",
-    "ForcingSum",
     "ForcingTerm",
     "InterpolatedForcing",
-    "LinearDrag2D",
-    "LinearDrag3D",
     "NoForcing",
-    "QuadraticDrag2D",
-    "QuadraticDrag3D",
-    "RayleighDamping2D",
-    "RayleighDamping3D",
-    "TimeVaryingForcing",
     "add_to",
     "add_vector_to",
-    "linear_drag",
-    "linear_drag_tendency",
-    "quadratic_drag_tendency",
-    "rayleigh_relaxation",
-    "rayleigh_tendency",
 ]

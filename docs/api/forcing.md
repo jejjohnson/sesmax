@@ -1,9 +1,6 @@
 # Forcing
 
-The slot a forcing enters a model through: `ForcingProtocol`, a field of time and place, and `ForcingTerm`, which lifts it onto the state components that `add_to` or `add_vector_to` name. The reduced-order bases (`BasisForcing` and the `spatial_from_*` constructors) and the wind-stress terms moved to [`sesmax_param`](param_basis.md) in sesmax#261.
-
-The module also holds the drag and damping operators, which take the fields they act on and return a tendency: linear and quadratic bottom drag, Rayleigh damping, their raw tendency functions, and the mask-free `linear_drag` and `rayleigh_relaxation`.
-A `ForcingProtocol` is a field of time and place, and an `AbstractForcing` is an operator on a state, so a model uses the first as an input and the second inside its tendency.
+The slot a forcing enters a model through: `ForcingProtocol`, a field of time and place, and `ForcingTerm`, which lifts it onto the state components that `add_to` or `add_vector_to` name. The reduced-order bases (`BasisForcing` and the `spatial_from_*` constructors) and the wind-stress terms moved to [`sesmax_param`](param_basis.md) in sesmax#261. Drag, damping and diffusion, which read the state, are [parameterizations](param_parameterizations.md) there since sesmax#262, and `AbstractForcing` with its own sum and product is gone: every contribution to a tendency is a `Term`.
 
 `InterpolatedForcing.from_data` reads samples of a forcing between their times.
 `method="linear"` and `method="cubic"` build diffrax's paths, and a functax 1-D scheme (`CubicSpline()` for a C² spline, `Pchip()` for a reconstruction that stays between neighbouring samples, ...) builds an integrix `SampledPath`.

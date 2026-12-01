@@ -1,4 +1,7 @@
-"""Private helpers shared by the forcing module operators."""
+"""Private helpers of the C-grid stencils of the forcing and parameterization terms.
+
+Moved from ``sesmax_core._src.forcing_ops._utils`` (sesmax#261, sesmax#262).
+"""
 
 from __future__ import annotations
 
@@ -56,21 +59,6 @@ def on_face_interior(
     return interpolate(x, grid, src="T", dst=face)[1:-1, 1:-1]
 
 
-def safe_speed(
-    a: Float[Array, " ..."],
-    b: Float[Array, " ..."],
-) -> Float[Array, " ..."]:
-    """Exact ``sqrt(a**2 + b**2)`` with finite (zero) gradient at rest.
-
-    The double-``where`` keeps ``jax.grad`` from evaluating the infinite
-    derivative of ``sqrt`` at zero, so quadratic drag stays differentiable
-    for fluid at rest.
-    """
-    s2 = a * a + b * b
-    positive = s2 > 0
-    return jnp.where(positive, jnp.sqrt(jnp.where(positive, s2, 1.0)), 0.0)
-
-
 def safe_denominator(
     x: Float[Array, " ..."],
     face_mask: Array | None,
@@ -107,3 +95,18 @@ def mask_where(arr: Float[Array, " ..."], mask: Array | None) -> Float[Array, " 
     if mask is None:
         return arr
     return jnp.where(mask, arr, 0.0)
+
+
+def safe_speed(
+    a: Float[Array, " ..."],
+    b: Float[Array, " ..."],
+) -> Float[Array, " ..."]:
+    """Exact ``sqrt(a**2 + b**2)`` with finite (zero) gradient at rest.
+
+    The double-``where`` keeps ``jax.grad`` from evaluating the infinite
+    derivative of ``sqrt`` at zero, so quadratic drag stays differentiable
+    for fluid at rest.
+    """
+    s2 = a * a + b * b
+    positive = s2 > 0
+    return jnp.where(positive, jnp.sqrt(jnp.where(positive, s2, 1.0)), 0.0)

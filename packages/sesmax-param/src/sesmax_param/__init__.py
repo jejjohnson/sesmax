@@ -1,14 +1,17 @@
 """sesmax-param: the terms of a right-hand side whose form is ours to choose.
 
 A model is a sum of terms: the resolved dynamics, which a component writes,
-and the parametric rest, which lives here. In this first step the package
-holds the forcing that moved out of ``sesmax_core`` (sesmax#261):
+and the parametric rest, which lives here. It holds the forcing that moved
+out of ``sesmax_core`` (sesmax#261) and the parameterizations:
 
 - :mod:`sesmax_param.basis`: :class:`BasisForcing` and its vector version,
   the spatial and temporal bases with their per-mode priors, and the
   ``spatial_from_*`` constructors over functax's bases.
 - :mod:`sesmax_param.forcing`: the wind-stress and wind-curl operators and
   :class:`SeasonalWindForcing`.
+- :mod:`sesmax_param.parameterizations`: the terms that read the state, as
+  :class:`Parameterization` subclasses: linear and quadratic drag, Rayleigh
+  relaxation, and harmonic and biharmonic diffusion (sesmax#262).
 
 The slot they plug into stays in the core: ``Term`` and its algebra,
 ``ForcingProtocol``, ``ForcingTerm``, ``add_to`` and ``add_vector_to``.
@@ -46,16 +49,30 @@ from sesmax_param.forcing import (
     WindStress3D,
     wind_stress_tendency,
 )
+from sesmax_param.parameterizations import (
+    BiharmonicDiffusion,
+    HarmonicDiffusion,
+    LinearDrag,
+    Parameterization,
+    QuadraticDrag,
+    RayleighRelaxation,
+)
 
 
 __version__ = "0.0.0"  # x-release-please-version
 
 __all__ = [
     "BasisForcing",
+    "BiharmonicDiffusion",
     "ConstantInTime",
     "FourierInTime",
     "GaussianWindowsInTime",
+    "HarmonicDiffusion",
     "HatInTime",
+    "LinearDrag",
+    "Parameterization",
+    "QuadraticDrag",
+    "RayleighRelaxation",
     "SeasonalWindForcing",
     "SpatialBasis",
     "TemporalBasis",

@@ -1,0 +1,32 @@
+"""Parameterizations: the terms of a right-hand side that read the state.
+
+Drag, Rayleigh relaxation and diffusion, each a `Term` of the core whose
+coefficient is a leaf, so a model is a sum such as
+``dynamics + wind + drag + diffusion`` and a law is replaced in one line.
+They replace the ``AbstractForcing`` operators of sesmax-core (sesmax#262):
+on a C-grid they give the same numbers as ``LinearDrag2D``,
+``QuadraticDrag2D``, ``RayleighDamping2D`` and their 3-D versions, and
+without a grid the same as the pointwise functions.
+
+All names are also importable from the top-level ``sesmax_param``.
+"""
+
+from __future__ import annotations
+
+from sesmax_param._src.parameterizations._base import Parameterization
+from sesmax_param._src.parameterizations.damping import (
+    BiharmonicDiffusion,
+    HarmonicDiffusion,
+    RayleighRelaxation,
+)
+from sesmax_param._src.parameterizations.drag import LinearDrag, QuadraticDrag
+
+
+__all__ = [
+    "BiharmonicDiffusion",
+    "HarmonicDiffusion",
+    "LinearDrag",
+    "Parameterization",
+    "QuadraticDrag",
+    "RayleighRelaxation",
+]

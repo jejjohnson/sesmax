@@ -84,6 +84,7 @@ nav:
   - Forcing: forcing.md
   - "Param: bases": param_basis.md
   - "Param: forcing": param_forcing.md
+  - "Param: parameterizations": param_parameterizations.md
   - Scales: scales.md
   - Layered fluids: gfd.md
   - Vertical modes: vertical.md

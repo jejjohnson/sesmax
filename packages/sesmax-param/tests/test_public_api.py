@@ -15,7 +15,7 @@ import pytest
 import sesmax_param
 
 
-SUBMODULES = ["basis", "forcing"]
+SUBMODULES = ["basis", "forcing", "parameterizations"]
 
 
 def test_version_is_a_dotted_string() -> None:

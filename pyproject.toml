@@ -172,11 +172,13 @@ markers = [
 ]
 # The moved gridax tests share one input module (grids, masks and fields),
 # which sits on the path as ``gridax_inputs``; the ocean's tests read somax's
-# numbers through ``somax_reference``; the runner's share their run specs.
+# numbers through ``somax_reference``; the runner's share their run specs; and
+# the parameterization tests call the terms through ``param_calls``.
 pythonpath = [
     "packages/sesmax-core/tests/support",
     "packages/sesmax-experiment/tests/support",
     "packages/sesmax-ocean/tests/support",
+    "packages/sesmax-param/tests/support",
 ]
 # importlib mode lets two packages each have a tests/test_public_api.py.
 addopts = """\
