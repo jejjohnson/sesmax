@@ -35,6 +35,12 @@ class TestValidation:
         with pytest.raises(ValueError, match="increasing and after t0"):
             Window(dt=0.1, ts=ts)
 
+    @pytest.mark.parametrize(("dt", "ts"), [(0.1, (1e-8, 0.2)), (1.0, (5e-7, 2.0))])
+    def test_the_first_time_is_a_step_after_t0(self, dt, ts):
+        """A time that rounds to step 0 would read the state at t0 as saved."""
+        with pytest.raises(ValueError, match="more than ON_GRID steps after t0"):
+            Window(dt=dt, ts=ts)
+
     def test_times_from_an_array(self):
         window = Window(dt=0.1, ts=jnp.array([0.25, 0.5]))
         assert window.ts == (0.25, 0.5)

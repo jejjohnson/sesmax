@@ -57,7 +57,8 @@ class Window(eqx.Module):
 
     Raises:
         ValueError: If neither or both of ``n_steps`` and ``ts`` are given,
-            or the times are not increasing and after ``t0``.
+            or the times are not increasing and after ``t0``, or the first
+            is within ``ON_GRID`` steps of ``t0``.
     """
 
     dt: float = eqx.field(static=True)
@@ -76,6 +77,13 @@ class Window(eqx.Module):
                 raise ValueError(
                     "A Window's ts must be increasing and after t0; "
                     f"got t0={self.t0} and ts={self.ts}."
+                )
+            # a time within ON_GRID steps of t0 would round to step 0, the state at t0
+            if self.ts[0] - self.t0 <= ON_GRID * self.dt:
+                raise ValueError(
+                    "A Window's first save time must be more than ON_GRID steps "
+                    f"after t0, or it is the state at t0; got t0={self.t0}, "
+                    f"dt={self.dt} and ts[0]={self.ts[0]}."
                 )
 
     @property

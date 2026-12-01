@@ -26,8 +26,10 @@ from sesmax_experiment.problem import (
     Gaussian,
     LeastSquares,
     Minimise,
+    Observations,
     Problem,
     Variational,
+    Window,
     estimate,
 )
 from sesmax_testing import Lorenz96
@@ -185,6 +187,38 @@ class TestVariational:
         gap = _rms(result.estimate["state"].x, reference.estimate["state"].x)
         assert gap < 5e-3
         assert _rms(result.estimate["state"].x, truth.x) < 0.35
+
+    def test_on_grid_times_are_the_step_window_with_steps_masked(self, state_only):
+        """``ts`` on the step grid is the ``n_steps`` window with the others unseen."""
+        _, problem = state_only
+        steps = jnp.array([2, 3, 7, 12, 20])
+        obs = problem.observations
+        masked = jnp.zeros(obs.values.shape, bool).at[steps - 1].set(True)
+        picked = Observations(
+            values=obs.values[steps - 1], std=obs.std, operator=obs.operator
+        )
+        method = Variational(
+            vdx.StrongFourDVar, {"minimiser": BFGS, "max_steps": 10_000}
+        )
+        with jax.enable_x64(True):
+            every = dataclasses.replace(
+                problem, observations=dataclasses.replace(obs, mask=masked)
+            )
+            on_grid = dataclasses.replace(
+                problem,
+                window=Window(dt=WINDOW.dt, ts=WINDOW.dt * steps),
+                observations=picked,
+            )
+            reference = estimate(every, method=method)
+            result = estimate(on_grid, method=method)
+        np.testing.assert_allclose(result.white, reference.white, atol=1e-10)
+        np.testing.assert_allclose(result.cost_end, reference.cost_end, rtol=1e-10)
+
+    def test_off_grid_times_are_refused(self, state_only):
+        _, problem = state_only
+        off = dataclasses.replace(problem, window=Window(dt=0.05, ts=(0.07, 0.2)))
+        with pytest.raises(ValueError, match="on the step grid"):
+            estimate(off, method=Variational(vdx.StrongFourDVar))
 
     def test_only_the_state_is_accepted(self, joint):
         _, problem = joint

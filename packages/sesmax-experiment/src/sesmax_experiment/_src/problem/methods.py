@@ -135,12 +135,14 @@ class Variational(eqx.Module):
     The problem's model is driven through ``sesmax_core.da.VardaxForwardModel``,
     which passes the window's ``t0`` to every step, so it is exact for an
     autonomous model. Its window of ``T`` steps is vardax's window of ``T + 1``
-    times with nothing seen at the first; its one ``Observations`` gives the
-    operator, the values, the mask and a diagonal error that is the same at
-    every step. The prior of ``"state"`` gives the background and a diagonal
-    background covariance. ``WeakFourDVar`` also needs ``model_err_cov_op``
-    in ``settings``; its model errors come back as
-    ``Result.estimate["model_error"]``, shape ``(T, D_x)``.
+    times with nothing seen at the first; a window of ``ts`` on the step grid,
+    up to step ``N``, is one of ``N + 1`` times with nothing seen at the steps
+    between them. Its one ``Observations`` gives the operator, the values, the
+    mask and a diagonal error that is the same at every step. The prior of
+    ``"state"`` gives the background and a diagonal background covariance.
+    ``WeakFourDVar`` also needs ``model_err_cov_op`` in ``settings``; its model
+    errors come back as ``Result.estimate["model_error"]``, shape
+    ``(N, D_x)`` with ``N`` the last step.
 
     vardax reports no status or step count, so ``converged`` says only that
     the analysis is finite and ``n_evaluations`` is 0. ``cost_end`` is the
@@ -174,9 +176,11 @@ class Variational(eqx.Module):
                 "Variational estimates the initial state only: give "
                 f"unknowns={{'state': ...}}, not {sorted(unknowns)}."
             )
-        if problem.window.ts is not None:
+        steps = problem.window._on_grid()
+        if steps is None or len(set(steps)) != len(steps):
             raise ValueError(
-                "Variational needs a window of n_steps steps of dt, not one of ts."
+                "Variational needs a window on the step grid: n_steps, or ts "
+                "that each fall on a different step of dt."
             )
         sets = problem.observation_sets()
         if len(sets) != 1 or not isinstance(sets[0], Observations):
@@ -192,9 +196,11 @@ class Variational(eqx.Module):
         mean = jnp.broadcast_to(ravel_pytree(prior.mean)[0], flat.shape)
         std = jnp.broadcast_to(ravel_pytree(prior.std)[0], flat.shape)
         mask = jnp.ones_like(obs.values) if obs.mask is None else obs.mask
-        # vardax's window holds x_0 .. x_T; nothing is seen at x_0
-        values = jnp.concatenate([jnp.zeros((1, n_obs)), obs.values])[None]
-        seen = jnp.concatenate([jnp.zeros((1, n_obs)), mask.astype(values.dtype)])
+        # vardax's window holds x_0 .. x_N; nothing is seen at x_0 or between ts
+        rows = jnp.asarray(steps)
+        grid = jnp.zeros((steps[-1] + 1, n_obs), obs.values.dtype)
+        values = grid.at[rows].set(obs.values)[None]
+        seen = grid.at[rows].set(mask.astype(grid.dtype))
         settings = {"cov_solver": lx.AutoLinearSolver(well_posed=True)}
         settings.update(self.settings)
         method = self.variational(
