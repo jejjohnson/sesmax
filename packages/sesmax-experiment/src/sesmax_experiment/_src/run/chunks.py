@@ -163,14 +163,16 @@ def run_chunks(
             *stages,
         ]
     )
-    watch.start(state0, spec=spec)
     ok = False
     try:
+        watch.start(state0, spec=spec)
         if first.info.is_snapshot:
             take(first)
         frame, _ = Cycle(step_op=chunk, n_steps=timeline.n_chunks)(first, 0)
         ok = True
     finally:
+        # Only the monitors whose start returned are ended, so one whose start
+        # raises does not leave an earlier one (a signal handler) installed.
         watch.end(last[0].state, ok=ok)
     return ChunkedRun(frame=frame, snapshots=tuple(kept))
 

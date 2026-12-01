@@ -72,6 +72,7 @@ FORBIDDEN: dict[str, set[str]] = {
         "sesmax_ocean",
         "sesmax_atmos",
         "sesmax_experiment",
+        "sesmax_param",
         "somax",
         "finitevolx",
     },

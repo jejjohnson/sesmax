@@ -420,3 +420,26 @@ def test_a_signal_stops_the_run_at_the_next_edge() -> None:
         model, stop.frame.state, timeline.after(stop.frame.info.t1), dt=0.01
     )
     np.testing.assert_array_equal(rest.state.x, whole.state.x)
+
+
+class _BadStart(BaseMonitor):
+    name = "bad_start"
+
+    def on_run_start(self, model: Any, state0: Any, *, spec: Any) -> None:
+        raise ValueError("bad monitor")
+
+
+def test_a_monitor_whose_start_raises_ends_the_ones_already_started() -> None:
+    """The signal handlers come back even when a later monitor fails to start."""
+    model, state = _lorenz()
+    before = (signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT))
+    with pytest.raises(ValueError, match="bad monitor"):
+        run_chunks(
+            model,
+            state,
+            Timeline.build(0.0, 0.2, chunk=0.1),
+            dt=0.01,
+            monitors=[SignalMonitor(), _BadStart()],
+        )
+    after = (signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT))
+    assert after == before
