@@ -4,7 +4,8 @@
 T-points and invert it for the streamfunction, ∇²ψ = q for one layer and mode by
 mode for several. :class:`ReparameterizedQG` steps the thickness and the velocity
 of :class:`sesmax_ocean.swm.MultilayerShallowWater2D` and projects them onto
-geostrophic balance.
+geostrophic balance. :func:`spectral_energy_budget` splits the energy of a layered
+state by wavenumber and says which terms change it, with what they leave over.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from sesmax_ocean._src.qg.barotropic import (
     BarotropicQGPhysConsts,
     BarotropicQGState,
 )
+from sesmax_ocean._src.qg.budget import EnergyBudget, spectral_energy_budget
 from sesmax_ocean._src.qg.reparameterized import (
     ReparameterizedQG,
     ReparamQGDiagnostics,
@@ -40,6 +42,8 @@ __all__ = [
     "BarotropicQGParams",
     "BarotropicQGPhysConsts",
     "BarotropicQGState",
+    "EnergyBudget",
     "ReparamQGDiagnostics",
     "ReparameterizedQG",
+    "spectral_energy_budget",
 ]
