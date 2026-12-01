@@ -131,6 +131,11 @@ def initial_iterate(
     )
 
 
+def _finite(iterate: Iterate) -> bool:
+    """Whether the cost and the control of ``iterate`` are finite."""
+    return bool(jnp.isfinite(iterate.cost) & jnp.all(jnp.isfinite(iterate.white)))
+
+
 def _combine(verdicts: dict[str, MonitorVerdict]) -> tuple[str | None, bool]:
     """The reason to stop, if any monitor asks, and whether the state is good."""
     asking = {name: v for name, v in verdicts.items() if v.terminate}
@@ -156,7 +161,9 @@ def stepped_minimise(
     until it terminates or ``max_steps`` iterations are taken), so the control
     equals that of one compiled ``optx.minimise``. After each iteration every
     monitor is asked, the record gets a line and the checkpoint is written if
-    due; the fit stops with ``RunStopped`` if a monitor asks.
+    due; the fit stops with ``RunStopped`` if a monitor asks. As in
+    optimistix's loop, a non-finite control stops the fit as failed, and so
+    does a non-finite cost.
 
     Returns:
         The last iterate and whether the minimiser converged.
@@ -182,6 +189,8 @@ def stepped_minimise(
         fn, iterate.white, None, {}, iterate.solver_state, _TAGS
     )
     done, ok = bool(done), result == optx.RESULTS.successful
+    if not _finite(iterate):
+        done, ok = True, jnp.asarray(False)
     for monitor in monitors:
         monitor.on_run_start(problem, iterate, spec=None)
     while not done and iterate.index < max_steps:
@@ -197,6 +206,9 @@ def stepped_minimise(
             n_obs=iterate.n_obs,
         )
         done, ok = bool(done_), ok_
+        if not _finite(iterate):
+            # optimistix's RESULTS.nonfinite: stop, and the fit has failed
+            done, ok = True, jnp.asarray(False)
         info = ChunkInfo(
             index=iterate.index - 1,
             n_chunks=max_steps,

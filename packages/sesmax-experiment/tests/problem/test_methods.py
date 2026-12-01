@@ -21,6 +21,7 @@ import pytest
 from argminax.solve import GaussNewtonCG
 from lorenz96_twin import N_Y, WINDOW, twin
 
+from sesmax_core.train import rollout
 from sesmax_experiment.problem import (
     Ensemble,
     Gaussian,
@@ -32,7 +33,7 @@ from sesmax_experiment.problem import (
     Window,
     estimate,
 )
-from sesmax_testing import Lorenz96
+from sesmax_testing import L96State, Lorenz96
 
 
 fx = pytest.importorskip("filterax")
@@ -117,11 +118,12 @@ class TestOneProblemThreeMethods:
         """The account of ``docs/api/experiment_problem.md``.
 
         The three gradient methods find one minimum of J (cost 200.0 here,
-        against 0.5 N_y = 200). The ensemble inversion has no gradient: its 50
-        members stay in their own span, the scheduler had not reached its
-        pseudo-time of 1 after its 50 iterations, and it ends far above that
-        minimum (2168 here) with a state barely closer to the truth than the
-        background (RMS 0.88 against 0.93), though F is within its spread.
+        against 0.5 N_y = 200). The ensemble inversion has no gradient: on
+        this nonlinear window its scheduler had not reached its pseudo-time of
+        1 after its 50 iterations, and it ends above that minimum (2164 here)
+        with a state barely closer to the truth than the background (RMS 0.88
+        against 0.93), though F is within its spread. What it should do, reach
+        the minimum when r is linear, is tested in ``TestLinearGaussian``.
         """
         truth, problem = joint
         gradient = ("bfgs", "lm", "gauss_newton_cg")
@@ -130,13 +132,67 @@ class TestOneProblemThreeMethods:
             assert abs(float(result.cost_end) - 0.5 * N_Y) < 3 * np.sqrt(0.5 * N_Y)
             assert _rms(result.estimate["state"].x, truth.x) < 0.35
         eki = results["eki"]
-        assert float(eki.cost_end) > 5 * float(results["bfgs"].cost_end)
         assert float(eki.cost_end) < float(eki.cost_start)
         assert eki.n_evaluations == 50
         prior = _rms(problem.state.x, truth.x)
         assert _rms(eki.estimate["state"].x, truth.x) < prior
         for result in results.values():
             np.testing.assert_allclose(result.expected_cost, 0.5 * N_Y)
+
+
+def _linear_problem(std=3.0) -> tuple[Problem, jnp.ndarray]:
+    """A linear-Gaussian problem, and its exact minimum in the whitened control.
+
+    Lorenz-96 without advection, dx/dt = F - x, is linear in the state: five
+    variables, all seen at four steps (N_y = 20) with noise of standard
+    deviation 3, and a prior of standard deviation 2 on the state. The
+    misfit is r(w) = r_0 + J w, so the minimum of J is
+    w* = -(I + J^T J)^-1 J^T r_0.
+    """
+    model = Lorenz96.create(F=1.0, advection=False)
+    truth = L96State(x=jnp.arange(5.0))
+    seen = rollout(model, truth, dt=0.1, n_steps=4).x
+    values = seen + 3.0 * jax.random.normal(jax.random.key(1), seen.shape)
+    background = L96State(x=truth.x + 2.0 * jax.random.normal(jax.random.key(2), (5,)))
+    problem = Problem(
+        model=model,
+        state=background,
+        window=Window(dt=0.1, n_steps=4),
+        observations=Observations(values=values, std=std, operator=lambda s: s.x),
+        unknowns={"state": Gaussian(background, 2.0)},
+    )
+    zero = jnp.zeros(problem.size)
+    r0, jac = problem.misfit(zero), jax.jacrev(problem.misfit)(zero)
+    minimum = -jnp.linalg.solve(jnp.eye(problem.size) + jac.T @ jac, jac.T @ r0)
+    return problem, minimum
+
+
+@pytest.mark.slow
+class TestLinearGaussian:
+    def test_the_ensemble_mean_is_near_the_exact_minimum(self):
+        """With 400 prior members EKI at pseudo-time 1 is the posterior.
+
+        Measured over seeds 0 to 3: the distance from the exact minimum is
+        0.11 to 0.22 with G = -r, and 0.42 to 0.49 when w is fitted as data as
+        well (G = (w, -r)), which counts the prior twice. 0.3 separates them.
+        """
+        with jax.enable_x64(True):
+            problem, minimum = _linear_problem()
+            result = estimate(problem, method=Ensemble(fx.EKI, n_members=400))
+        assert bool(result.converged)
+        assert float(jnp.linalg.norm(result.white - minimum)) < 0.3
+
+    def test_variational_takes_a_std_of_one_row(self):
+        """A std of shape (1, D_y) is the same error at every step."""
+        with jax.enable_x64(True):
+            problem, minimum = _linear_problem(std=jnp.full((1, 5), 3.0))
+            result = estimate(
+                problem,
+                method=Variational(
+                    vdx.StrongFourDVar, {"minimiser": BFGS, "max_steps": 10_000}
+                ),
+            )
+        np.testing.assert_allclose(result.white, minimum, atol=1e-6)
 
 
 @pytest.fixture(scope="module")
