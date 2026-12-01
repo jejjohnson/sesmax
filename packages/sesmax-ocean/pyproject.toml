@@ -33,6 +33,9 @@ dependencies = [
     "gaussx @ git+https://github.com/jejjohnson/gaussx@v0.8.1",
     # The Coriolis parameter of the beta-plane, the radius of the Earth.
     "geophysix @ git+https://github.com/jejjohnson/geophysix@v0.0.10",
+    # The scores of physical balance (diagnostix.skill); the tag sesmax-experiment
+    # holds, the last on gridax 0.3.
+    "diagnostix @ git+https://github.com/jejjohnson/diagnostix@v0.0.9",
 ]
 
 [project.optional-dependencies]

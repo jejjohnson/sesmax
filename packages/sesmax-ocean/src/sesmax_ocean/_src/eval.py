@@ -39,7 +39,8 @@ from typing import Any
 
 import jax.numpy as jnp
 import paramax
-from gridax import CartesianCGrid2D, CField, GridOps, SphericalCGrid2D
+from diagnostix import skill
+from gridax import CartesianCGrid2D, CField, GridOps, Mask2D, SphericalCGrid2D
 from jaxtyping import Array, Float
 
 from sesmax_core import State
@@ -194,13 +195,7 @@ def geostrophic_imbalance(
     return residual / (scale + eps)
 
 
-def qg_balance_residual(
-    model: Any,
-    state: State,
-    *,
-    interior: bool = True,
-    eps: float = 1e-30,
-) -> Float[Array, ""]:
+def qg_balance_residual(model: Any, state: State) -> Float[Array, ""]:
     r"""Dimensionless PV-inversion residual for a **barotropic** QG model.
 
     The QG balance analog of :func:`geostrophic_imbalance` for vorticity /
@@ -212,11 +207,12 @@ def qg_balance_residual(
 
     .. math::
 
-        \frac{\lVert \hat q - q \rVert}{\lVert q \rVert + \epsilon},
+        \frac{\langle (\hat q - q)^2 \rangle^{1/2}}{\langle q^2 \rangle^{1/2}},
 
-    reduced over the grid interior. For a freshly inverted state this is
-    ~machine-eps; a large value flags a state inconsistent with the model's
-    elliptic operator.
+    which is :func:`diagnostix.skill.qg_balance_residual` with ``f0 = 1`` and
+    a mask on the cells the inversion solves for (see :func:`pv_unknowns`). For
+    a freshly inverted state this is ~machine-eps; a large value flags a state
+    inconsistent with the model's elliptic operator.
 
     Restricted to barotropic QG (a 2-D PV field). Baroclinic / reparameterized
     QG invert a *modal Helmholtz* operator ``q = nabla^2 psi - f0^2 A psi``;
@@ -230,21 +226,18 @@ def qg_balance_residual(
     Args:
         model: The constructed barotropic QG model.
         state: A state carrying a 2-D PV field ``q``.
-        interior: Reduce over the inversion's unknowns only (the interior,
-            less the X-point wall row / column for ``"dst"`` / ``"dct"``).
-            Defaults True.
-        eps: Small constant guarding the normalisation.
 
     Returns:
         Scalar dimensionless residual.
     """
     q = values(state.q)
     psi = model._invert_pv(q)
-    q_hat = model.ops.laplacian(psi, at="T")
-    trim = pv_unknowns(model) if interior else (...,)
-    resid = (q_hat - q)[trim]
-    ref = q[trim]
-    return jnp.linalg.norm(resid) / (jnp.linalg.norm(ref) + eps)
+    unknowns = jnp.full(q.shape, jnp.nan, dtype=q.dtype).at[pv_unknowns(model)].set(1.0)
+    residual = skill.qg_balance_residual(
+        q, psi, model.grid, f0=1.0, mask=Mask2D.from_center(unknowns)
+    )
+    # a state of rest closes its own inversion; the score is 0 / 0 there
+    return jnp.where(jnp.all(q[pv_unknowns(model)] == 0), 0.0, residual)
 
 
 def pv_unknowns(model: Any) -> tuple[slice, slice]:
