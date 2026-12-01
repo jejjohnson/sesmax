@@ -68,4 +68,10 @@ def test_no_two_components_offer_one_model() -> None:
 def test_the_scenarios_are_listed(capsys: pytest.CaptureFixture[str]) -> None:
     app(["list-scenarios"], result_action="return_value")
     out = capsys.readouterr().out
-    assert "ocean:\n  - double_gyre: barotropic_qg, multilayer_nonlinear_swm" in out
+    lines = out.splitlines()
+    assert "ocean:" in lines
+    assert "  - decaying_turbulence: barotropic_qg" in lines
+    double_gyre = next(line for line in lines if line.startswith("  - double_gyre: "))
+    assert {"barotropic_qg", "multilayer_nonlinear_swm"} <= set(
+        double_gyre.removeprefix("  - double_gyre: ").split(", ")
+    )

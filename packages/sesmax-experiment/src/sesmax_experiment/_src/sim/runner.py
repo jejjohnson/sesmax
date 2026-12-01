@@ -796,7 +796,10 @@ def open_run(path: str | Path) -> Any:
     continues as ``parent`` in its manifest. This follows those links back and
     joins the snapshots in time; where two runs have a snapshot at the same time,
     the later run's is kept. A run without a manifest, or with one written before
-    ``parent`` was recorded, is read alone.
+    ``parent`` was recorded, is read alone. The chain also ends at a parent with no
+    time (``parent.t`` null), as a restart from a ``final_state.zarr`` records: that
+    restart starts a new window, so its parent stays in the manifest but is not
+    joined.
 
     Args:
         path: The directory of a run.
@@ -829,7 +832,7 @@ def open_run(path: str | Path) -> Any:
         if not manifest_path.is_file():
             break
         parent = json.loads(manifest_path.read_text()).get("parent")
-        if not parent or not parent.get("path"):
+        if not parent or not parent.get("path") or parent.get("t") is None:
             break
         directory = directory / parent["path"]
     if len(parts) == 1:

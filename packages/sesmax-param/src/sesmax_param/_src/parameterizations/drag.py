@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import equinox as eqx
+import jax.numpy as jnp
 from gridax import CartesianCGrid2D, CartesianCGrid3D, Mask2D, Mask3D
 from jaxtyping import Array, Float, PyTree
 
+from sesmax_core import as_parameter
 from sesmax_param._src._cgrid import safe_speed
 from sesmax_param._src.parameterizations._base import Parameterization, tendency_of
 from sesmax_param._src.parameterizations._stencils import (
@@ -15,6 +17,23 @@ from sesmax_param._src.parameterizations._stencils import (
     quadratic_drag_2d,
     quadratic_drag_3d,
 )
+
+
+def _thickness(value: str | object) -> object:
+    """A field name stays a name; a number becomes a leaf, like a coefficient."""
+    return value if isinstance(value, str) else as_parameter(value)
+
+
+def _pointwise_drag(r: Array, x: Array) -> Array:
+    """``-r x``, and an exact zero wherever ``r`` is zero, even over NaN.
+
+    A profile of rates that drags one layer is zero in the others, and a
+    NaN there (land) would otherwise give a NaN tendency. The inner
+    ``where`` keeps the gradient finite at those points too.
+    """
+    off = r == 0
+    # dx/dt = -r x, and 0 where r = 0
+    return jnp.where(off, 0.0, -r * jnp.where(off, 0.0, x))
 
 
 def _check_pair(name: str, fields: tuple[str, ...], grid: object) -> None:
@@ -40,8 +59,11 @@ class LinearDrag(Parameterization):
     and ``linear_drag_tendency`` of sesmax-core, with the same numbers.
 
     Attributes:
-        coefficient: The rate ``r`` [1/s], a leaf; store it with
-            ``positive()`` to keep it positive.
+        coefficient: The rate ``r`` [1/s], a leaf (a number is stored as
+            an array); store it with ``positive()`` to keep it positive.
+            Where ``r`` is zero the pointwise tendency is an exact zero,
+            so a profile that drags one layer leaves NaN (land) in the
+            other layers out.
         fields: The names of the fields it acts on.
         grid: A 2-D or 3-D C-grid, or ``None`` for a pointwise drag.
         mask: The wet points of ``grid``, or ``None``.
@@ -58,7 +80,7 @@ class LinearDrag(Parameterization):
         [0.5, 0.5]
     """
 
-    coefficient: float | Float[Array, "*field"]
+    coefficient: Float[Array, "*field"] = eqx.field(converter=as_parameter)
     fields: tuple[str, ...] = eqx.field(static=True, default=("u", "v"))
     grid: CartesianCGrid2D | CartesianCGrid3D | None = None
     mask: Mask2D | Mask3D | None = None
@@ -70,8 +92,9 @@ class LinearDrag(Parameterization):
         """The drag tendency, zero in the fields it does not name."""
         r = self.coefficient
         if self.grid is None:
-            # dx/dt = -r x
-            return tendency_of(state, {f: -r * getattr(state, f) for f in self.fields})
+            return tendency_of(
+                state, {f: _pointwise_drag(r, getattr(state, f)) for f in self.fields}
+            )
         u, v = (getattr(state, f) for f in self.fields)
         if isinstance(self.grid, CartesianCGrid3D):
             du, dv = linear_drag_3d(u, v, r, self.grid, self.mask)
@@ -96,10 +119,11 @@ class QuadraticDrag(Parameterization):
     ``quadratic_drag_tendency`` of sesmax-core, with the same numbers.
 
     Attributes:
-        coefficient: The dimensionless drag coefficient ``C_d``, a leaf.
+        coefficient: The dimensionless drag coefficient ``C_d``, a leaf (a
+            number is stored as an array).
         fields: The velocity components, at U and at V on a C-grid.
         thickness: The name of the state field that holds the layer
-            thickness ``h`` [m], or a constant thickness.
+            thickness ``h`` [m], or a constant thickness, stored as a leaf.
         grid: A 2-D or 3-D C-grid, or ``None`` for collocated fields.
         mask: The wet points of ``grid``, or ``None``.
 
@@ -115,9 +139,11 @@ class QuadraticDrag(Parameterization):
         [-3.0]
     """
 
-    coefficient: float | Float[Array, "*field"]
+    coefficient: Float[Array, "*field"] = eqx.field(converter=as_parameter)
     fields: tuple[str, str] = eqx.field(static=True, default=("u", "v"))
-    thickness: str | float = eqx.field(static=True, default="h")
+    thickness: str | Float[Array, "*field"] = eqx.field(
+        default="h", converter=_thickness
+    )
     grid: CartesianCGrid2D | CartesianCGrid3D | None = None
     mask: Mask2D | Mask3D | None = None
 
@@ -141,7 +167,7 @@ class QuadraticDrag(Parameterization):
             # du/dt = -C_d |u| u / h
             du, dv = -cd * speed * u / h, -cd * speed * v / h
         elif isinstance(self.grid, CartesianCGrid3D):
-            if not isinstance(h, int | float) and h.ndim == 3:
+            if jnp.ndim(h) == 3:
                 h = h[K_BOT]
             du, dv = quadratic_drag_3d(u, v, cd, h, self.grid, self.mask)
         else:
