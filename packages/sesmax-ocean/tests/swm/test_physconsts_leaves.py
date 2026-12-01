@@ -89,3 +89,17 @@ def test_a_new_constant_value_does_not_retrace() -> None:
     tendency(model)
     tendency(eqx.tree_at(lambda m: m.consts.gravity, model, jnp.asarray(3.0)))
     assert len(traces) == 1
+
+
+@pytest.mark.parametrize("cls", ["SphericalQG", "SphericalSWM"])
+def test_the_sphere_radius_is_static(cls: str) -> None:
+    # The grid's metric terms are built from the radius and no step reads it
+    # from the constants, so it is not a leaf: as one, its gradient would be
+    # silently zero.
+    import sesmax_ocean.spherical as spherical
+
+    model = getattr(spherical, cls).create(nx=8, ny=6)
+    leaves = jax.tree_util.tree_leaves(model.consts)
+    assert isinstance(model.consts.radius, float)
+    assert all(leaf is not model.consts.radius for leaf in leaves)
+    assert len(leaves) == len(type(model.consts).__dataclass_fields__) - 1
