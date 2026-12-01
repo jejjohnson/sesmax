@@ -815,6 +815,55 @@ The gradient agrees with a central difference of the outer loss, 8.287e-04 at a 
 
 Not covered: `Problem` itself (the prototype is a 30-line class), model error as an unknown, `twin`, filters, the three maps composed on a model, a footprint, an estimate in a basis, and any model with a spatial grid.
 
+## Checked against plumax and radtrax
+
+Two estimation problems already exist by hand in the stack: plumax's `les_fvm` 4D-Var and radtrax's `var3d`. sesmax#239 asked whether `Problem` can express both, or whether the design changes before it is built. The answer is option A of that issue: `Problem` as designed, with the gaps below fixed. Option B (each library keeps its own problem) would keep three copies of the same whitening and prior maths. Option C (the problem object moves down to vardax) is not needed, because what `Problem` adds beyond vardax is the model, the window, the rollout and priors by path, which are sesmax's contracts. The one low layer all three share, a prior with a scale operator, belongs in gaussx (jejjohnson/gaussx#888), so radtrax can use it without depending on sesmax.
+
+The code was read on 1 December 2026, plumax at `f439904` (`src/plumax/les_fvm/_src/fourdvar.py`, written `F` below) and radtrax at `f5c9040` (`src/radtrax/retrieval/var3d/` and `src/radtrax/forward_model.py`).
+
+### plumax's 4D-Var
+
+| plumax | What it is | Held by | Verdict |
+| --- | --- | --- | --- |
+| `forward` (`F:857`) | the transport, fixed except the control | `model`, `state` | fits once the transport is a sesmax `Model` (jejjohnson/plumax#232) |
+| `prior_mean`, `prior_chol` (`F:858–859`) | S_b and a dense L with B = L Lᵀ | `unknowns` | fits once `Gaussian` takes a scale operator (sesmax#320) |
+| `prior_sqrt_op` (`F:863`) | a structured L, a lineax operator | `unknowns` | gap: `Gaussian` is diagonal (sesmax#320) |
+| `observations`, `obs_variance` (`F:860–861`) | y of shape `(n_t, n_obs)`, a diagonal R | `Observations` | fits |
+| `TemporalControl` (`F:101`) | an emission rate in time, dense B | a path to the source rate | fits with sesmax#320 |
+| `SpatialControl` with `mask` (`F:116`, `F:170`) | a flux on the active cells only | "The control in other coordinates" | fits as a custom map; a ready one is sesmax#324 |
+| `SpatialControl` with `time_basis` (`F:174`) | coefficients of a time basis, Kronecker prior | a forcing's temporal basis | fits with sesmax#325 |
+| `BackgroundControl` (`F:388`) | an initial increment, and a scale per inflow face with prior 𝒩(1, 0.1²) | `"state"`, and a path to the scale | fits once the scale is a leaf of the model |
+| `save_times`, `t0`, `t1` (`F:545–548`) | observation times of its own | `Window` | gap: `Window` is T steps of dt (sesmax#322) |
+| `predict` (`F:604`) | a solve, then the observation operator per time | `run`, `Observations.operator` | fits |
+| the twin (`tests/les_fvm/test_fourdvar.py:99–119`) | noise-free y from the same forward | `twin` | fits; `twin` with its own truth is the stricter test |
+
+The block-diagonal prior that plumax assembles for a source with a background (`F:1238–1244`) is what `Problem` gets by stacking entries of `unknowns`, so it needs no field of its own. Its three solvers (`"lbfgs"`, `"gauss_newton"`, `"psas"`, `F:1548`) are `Minimise`, `LeastSquares` and `Variational` of "The methods".
+
+### radtrax's var3d
+
+| radtrax | What it is | Held by | Verdict |
+| --- | --- | --- | --- |
+| `Cost`, `build_cost_xi` (`cost.py:62`, `:140`) | ½ξᵀξ + ½rᵀR⁻¹r, its gradient and Hessian-vector product | `cost` | fits |
+| `WhiteningTransform` (`control.py:78`) | δx = U ξ, U from `gaussx.cholesky` | the whitening of `unknowns` | fits with sesmax#320 |
+| the diagonal background (`background.py:58`) | a diagonal B | `Gaussian` | fits |
+| the Kronecker AR(1) and low-rank backgrounds (`background.py:100`, `:139`) | `gx.Kronecker`, `gx.LowRankUpdate` | `unknowns` | gap until sesmax#320 |
+| `RadianceObservationModel.forward` (`obs_operator.py:225`) | a field to a cube of band values | `Observations.operator` | fits; `PointObservations` does not, see below |
+| `ForwardModel.__call__(state, surface, geometry)` (`forward_model.py:124`) | covariates per pixel, instrument leaves | a closure in `Observations.operator` | fits, but its leaves cannot be estimated (sesmax#323) |
+| one image | no model and no time | `Window`, `model` | gap (sesmax#321) |
+
+In its default form `RadianceObservationModel.forward` applies exp(−δτ) per fine pixel before the PSF and the ground-sample average (`obs_operator.py:256–260`; `linear=True` uses 1 − δτ). It is then not h = m ∘ L ∘ o with a linear footprint, so it fits the plain `Observations.operator` callable and not `PointObservations` (sesmax#326).
+
+### The six cases of sesmax#239
+
+| Case | Answer |
+| --- | --- |
+| a prior that is an operator | a gap until `Gaussian` takes gaussx's scale operator (sesmax#320, after jejjohnson/gaussx#888) |
+| an unknown on a masked subset of cells | a path alone is not enough; a map from the active cells, as in "The control in other coordinates" (sesmax#324) |
+| a boundary inflow scale | the boundary values stay a covariate, and the scale that multiplies them is a parameter named by path |
+| no time dimension | a gap: a problem with no model and one time (sesmax#321) |
+| an observation operator with covariates | a closure reads them today; estimating one of their leaves is sesmax#323, with `Covariates` (sesmax#238) |
+| a separable space–time prior | one mechanism for plumax's `time_basis` and vardax's `ModelErrorBasis`: a temporal basis with a Kronecker prior on its coefficients (sesmax#325) |
+
 ## Steps and gates
 
 | Step | Pull request | Gate |
@@ -844,6 +893,7 @@ Not covered: `Problem` itself (the prototype is a 30-line class), model error as
 | SE-9 | The default in time | the linear blend of two steps | the nearest step, which is cheaper and first order |
 | SE-10 | Who names the observables? | the component, as `Component.observables` | each experiment writes its own function of the state |
 | SE-11 | Is `unwhiten` renamed `decode`, now that whitening is one map of several? | yes | keep the name |
+| SE-12 | Does `Problem` serve plumax and radtrax, or does each keep its own? | `Problem`, with the gaps of "Checked against plumax and radtrax" fixed (sesmax#239) | each library keeps its own, or the problem moves down to vardax |
 
 ## References
 
