@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import signal
@@ -27,6 +28,7 @@ from sesmax_experiment.sim import (
     Checkpointing,
     CheckpointStore,
     IntegrationDivergedError,
+    open_run,
     restart,
     simulate,
 )
@@ -330,3 +332,97 @@ def test_a_killed_run_restarts(tmp_path: Path) -> None:
     whole = simulate(_spec(), tmp_path / "all")
     rest = restart(_spec(), tmp_path / "rest", restart_from=tmp_path / "run")
     np.testing.assert_array_equal(rest.state.h, whole.state.h)
+
+
+class _StopAt(BaseMonitor):
+    """Stops a run resumably at the end of a chunk that ends at a time."""
+
+    name = "stop_at"
+
+    def __init__(self, t: float) -> None:
+        self.t = t
+
+    def on_chunk_end(self, model, state, info) -> MonitorVerdict:
+        due = info.t1 == self.t
+        return MonitorVerdict(
+            terminate=due, reason="enough" if due else None, resumable=True
+        )
+
+
+class TestLineage:
+    @pytest.mark.slow
+    def test_three_jobs_read_as_one_run(self, tmp_path: Path) -> None:
+        whole = simulate(_spec(), tmp_path / "whole")
+        first = simulate(_spec(), tmp_path / "one", monitors=[_StopAt(200.0)])
+        second = restart(
+            _spec(),
+            tmp_path / "two",
+            restart_from=tmp_path / "one",
+            monitors=[_StopAt(400.0)],
+        )
+        third = restart(_spec(), tmp_path / "three", restart_from=tmp_path / "two")
+        assert (first.status, second.status, third.status) == (
+            "stopped",
+            "stopped",
+            "finished",
+        )
+        joined = open_run(tmp_path / "three")
+        expected = io.load_dataset(whole.snapshots_path)
+        np.testing.assert_array_equal(joined["time"], expected["time"])
+        np.testing.assert_array_equal(joined["h"], expected["h"])
+        np.testing.assert_array_equal(third.state.h, whole.state.h)
+
+        manifest = json.loads((tmp_path / "two" / "manifest.json").read_text())
+        parent = json.loads((tmp_path / "one" / "manifest.json").read_text())
+        assert manifest["parent"] == {
+            "path": "../one",
+            "config_sha256": parent["config_sha256"],
+            "step": 2,
+            "t": 200.0,
+        }
+        assert parent["parent"] is None
+
+    @pytest.mark.slow
+    def test_the_options_are_recorded(self, tmp_path: Path) -> None:
+        simulate(
+            _spec(t1=200.0),
+            tmp_path,
+            diagnostics_per_save=2,
+            checkpointing=Checkpointing(every_chunks(3), keep_last=2, keep_every=6),
+        )
+        options = json.loads((tmp_path / "manifest.json").read_text())["options"]
+        assert options == {
+            "diagnostics_per_save": 2,
+            "checkpointing": {
+                "due": "every_chunks(3)",
+                "keep_last": 2,
+                "keep_every": 6,
+            },
+        }
+
+    @pytest.mark.slow
+    def test_a_restart_from_a_final_state_reads_alone(self, tmp_path: Path) -> None:
+        first = simulate(_spec(t1=200.0), tmp_path / "one")
+        later = _spec(t1=200.0)
+        later.timestepping = dataclasses.replace(
+            later.timestepping, t0=1000.0, t1=1200.0
+        )
+        restart(later, tmp_path / "two", restart_from=first.final_state_path)
+        manifest = json.loads((tmp_path / "two" / "manifest.json").read_text())
+        assert manifest["parent"]["path"] == "../one"
+        assert manifest["parent"]["t"] is None
+        ds = open_run(tmp_path / "two")
+        np.testing.assert_array_equal(ds["time"], [1000.0, 1100.0, 1200.0])
+
+    def test_a_run_from_before_reads_alone(self, tmp_path: Path) -> None:
+        simulate(_spec(t1=200.0), tmp_path)
+        path = tmp_path / "manifest.json"
+        old = json.loads(path.read_text())
+        del old["parent"], old["options"]
+        path.write_text(json.dumps(old))
+        ds = open_run(tmp_path)
+        np.testing.assert_array_equal(ds["time"], [0.0, 100.0, 200.0])
+
+    def test_a_run_without_snapshots_raises(self, tmp_path: Path) -> None:
+        with pytest.raises(FileNotFoundError, match=r"no snapshots\.zarr"):
+            open_run(tmp_path)

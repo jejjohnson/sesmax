@@ -7,6 +7,7 @@ import pytest
 from sesmax_experiment.monitor import ChunkInfo
 from sesmax_experiment.run import (
     ChunkFrame,
+    Due,
     at_snapshots,
     every_chunks,
     every_sim_seconds,
@@ -89,3 +90,10 @@ def test_schedules_combine_and_keep_counting() -> None:
 def test_a_schedule_that_is_never_or_always_due_is_rejected(make) -> None:
     with pytest.raises(ValueError):
         make()
+
+
+def test_a_schedule_says_what_it_is() -> None:
+    assert every_chunks(20).label == "every_chunks(20)"
+    both = every_chunks(20) | every_wall_seconds(1800.0)
+    assert both.label == "every_chunks(20) | every_wall_seconds(1800)"
+    assert (at_snapshots() & Due(lambda frame: True)).label is None
