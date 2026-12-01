@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, ClassVar
 
 import equinox as eqx
 import jax.numpy as jnp
@@ -172,6 +172,10 @@ class BaroclinicQG(Model):
     y_offset: Float[Array, "Ny Nx"]
     wind_forcing: Float[Array, "Ny Nx"]
     poisson_bc: str = eqx.field(static=True, default="dst")
+    #: The discretisation of the advection J(psi, q), which a manifest records:
+    #: Arakawa's (1966) average of three forms, which conserves energy and
+    #: enstrophy in the discrete sum (``gridax.arakawa_jacobian``).
+    jacobian: ClassVar[str] = "arakawa_three_term"
 
     @property
     def beta_y(self) -> Float[Array, "Ny Nx"]:

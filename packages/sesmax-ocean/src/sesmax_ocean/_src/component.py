@@ -33,7 +33,7 @@ _VORTICITY = {"q": "1/s"}
 _QG = ("barotropic_qg", "multilayer_qg", "spherical_qg")
 
 #: What decides a model's numbers beside its equations.
-_SETTINGS = ("bc_type", "poisson_bc", "scheme", "cg_tol", "cg_max_steps")
+_SETTINGS = ("bc_type", "poisson_bc", "scheme", "jacobian", "cg_tol", "cg_max_steps")
 
 
 def _describe_numerics(model: Model) -> dict[str, Any]:
