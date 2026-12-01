@@ -15,22 +15,29 @@ import jax
 import numpy as np
 import paramax
 from loguru import logger
-from pipekit_ops import Operator, Tap
+from pipekit_ops import Branch, Identity, Lambda, Operator, Tap
 
-from sesmax_core import Model, io
+from sesmax_core import Accumulated, Model, io
 from sesmax_core.component import BuiltRun, Component
 from sesmax_core.fields import values
 from sesmax_core.operators import ModelOp
 from sesmax_experiment._src.components import find_model
-from sesmax_experiment._src.monitor import Monitor, default_monitors
+from sesmax_experiment._src.monitor import (
+    BaseMonitor,
+    ChunkInfo,
+    Monitor,
+    MonitorVerdict,
+    default_monitors,
+)
 from sesmax_experiment._src.run.chunks import run_chunks
 from sesmax_experiment._src.run.frame import ChunkFrame, RunStopped
-from sesmax_experiment._src.run.schedules import Due
+from sesmax_experiment._src.run.schedules import Due, at_snapshots
 from sesmax_experiment._src.run.timeline import Timeline
 from sesmax_experiment._src.sim.artifacts import (
     SnapshotStore,
     flat_diagnostics,
     manifest,
+    means_dataset,
     run_attrs,
     write_json,
 )
@@ -221,6 +228,87 @@ class _Observers:
             self.store(frame)
 
 
+def _same(frame: ChunkFrame) -> ChunkFrame:
+    return frame
+
+
+class _OnInner(BaseMonitor):
+    """A monitor that sees the model and the state without their integrals."""
+
+    def __init__(self, monitor: Monitor, model: Model) -> None:
+        self.monitor, self.model = monitor, model
+        self.name = monitor.name
+
+    def on_run_start(self, model: Any, state0: Any, *, spec: Any) -> None:
+        self.monitor.on_run_start(self.model, state0.state, spec=spec)
+
+    def on_chunk_end(self, model: Any, state: Any, info: ChunkInfo) -> MonitorVerdict:
+        return self.monitor.on_chunk_end(self.model, state.state, info)
+
+    def on_run_end(self, model: Any, final_state: Any, *, ok: bool) -> None:
+        self.monitor.on_run_end(self.model, final_state.state, ok=ok)
+
+
+class _Means:
+    """The means of ``output.means``: carried by the solve, written at snapshots.
+
+    A window runs from one snapshot, or the start of the run, to the next. A
+    checkpoint holds the state alone, so a run restarted between two snapshots
+    starts its window at the restart.
+    """
+
+    def __init__(
+        self,
+        model: Model,
+        state0: Any,
+        names: Sequence[str],
+        store: SnapshotStore,
+        t0: float,
+    ) -> None:
+        quantities = {name: _quantity(model, state0, name) for name in names}
+        self.model = Accumulated.create(model, quantities)
+        self.store = store
+        self.start = t0
+
+    @staticmethod
+    def inner(frame: ChunkFrame) -> ChunkFrame:
+        """The frame with the model's own state."""
+        return dataclasses.replace(frame, state=frame.state.state)
+
+    def write(self, frame: ChunkFrame) -> None:
+        """The means of the window that ends at a snapshot."""
+        t = frame.info.t1
+        if t > self.start:
+            means = self.model.means(frame.state, t - self.start)
+            self.store.append(means_dataset(means, time=t, start=self.start))
+        self.start = t
+
+    def reset(self, frame: ChunkFrame) -> ChunkFrame:
+        """The frame with its integrals zero."""
+        return dataclasses.replace(frame, state=self.model.reset(frame.state))
+
+
+def _quantity(model: Model, state0: Any, name: str) -> Callable[[Any], Any]:
+    """A field of the state, or of the model's diagnostics, by name."""
+    fields = [field.name for field in dataclasses.fields(state0)]
+    if name in fields:
+        return lambda state: values(getattr(state, name))
+    unwrapped = paramax.unwrap(model)
+    diagnostics = unwrapped.diagnose(state0)
+    known = (
+        [field.name for field in dataclasses.fields(diagnostics)]
+        if dataclasses.is_dataclass(diagnostics)
+        else []
+    )
+    if name in known:
+        return lambda state: values(getattr(unwrapped.diagnose(state), name))
+    raise ValueError(
+        f"output.means names {name!r}, which is neither a field of the state "
+        f"({', '.join(fields)}) nor a diagnostic of the model "
+        f"({', '.join(known) or 'none'})"
+    )
+
+
 def _integrate(
     spec: RunSpec,
     model: Model,
@@ -232,17 +320,36 @@ def _integrate(
     seen: _Observers,
     due: Due | None,
     checkpoint: Callable[[ChunkFrame], Any],
+    means: _Means | None = None,
 ) -> tuple[Any, RunStopped | None]:
     """The chunks of a run: its last state, and the stop if it was resumable.
 
-    A complete stop is returned too: the run ended early, and is finished.
+    A complete stop is returned too: the run ended early, and is finished. With
+    ``means`` the model carries its integrals, and everything but the means sees
+    the model's own state.
     """
-    stages: list[Operator] = [Tap(seen.chunk)]
+    inner = _same if means is None else means.inner
+
+    def snapshot(frame: ChunkFrame) -> None:
+        seen.snapshot(inner(frame))
+        if means is not None:
+            means.write(frame)
+
+    stages: list[Operator] = [Tap(lambda frame: seen.chunk(inner(frame)))]
     if due is not None:
-        stages.append(checkpoint_stage(checkpoint, due, seen.log.warning))
+
+        def write(frame: ChunkFrame) -> None:
+            checkpoint(inner(frame))
+
+        stages.append(checkpoint_stage(write, due, seen.log.warning))
     if 0 not in timeline.snapshots:
         start = float(timeline.edges[0])
         seen.log.debug(f"starting between two snapshots, at t={start:g}")
+    if means is not None:
+        # After a snapshot the next window starts from zero.
+        stages.append(Branch(at_snapshots(), Lambda(means.reset), Identity()))
+        monitors = [_OnInner(monitor, model) for monitor in monitors]
+        model, state0 = means.model, means.model.init(state0)
     try:
         run = run_chunks(
             model,
@@ -250,27 +357,28 @@ def _integrate(
             timeline,
             dt=spec.timestepping.dt,
             monitors=monitors,
-            on_snapshot=seen.snapshot,
+            on_snapshot=snapshot,
             stages=stages,
             spec=spec,
             **stepper_kwargs(spec.timestepping),
         )
     except RunStopped as stop:
-        seen.chunk(stop.frame)
-        bad = _not_finite(stop.frame.state)
+        frame = inner(stop.frame)
+        seen.chunk(frame)
+        bad = _not_finite(frame.state)
         if bad or not stop.resumable:
             raise _diverged(mode, stop) from stop
-        if stop.complete or stop.frame.info.index + 1 == timeline.n_chunks:
+        if stop.complete or frame.info.index + 1 == timeline.n_chunks:
             # It has reached what it was for, or its time was up as it ended:
             # there is nothing to resume, and its last state is a snapshot.
-            seen.snapshot(stop.frame)
-            return stop.frame.state, stop if stop.complete else None
-        checkpoint(stop.frame)
-        return stop.frame.state, stop
+            snapshot(stop.frame)
+            return frame.state, stop if stop.complete else None
+        checkpoint(frame)
+        return frame.state, stop
     except eqx.EquinoxRuntimeError as exc:
         # A guard inside the tendency halted the step that went wrong.
         raise _diverged(mode, exc) from exc
-    return run.state, None
+    return inner(run.frame).state, None
 
 
 def _metrics(
@@ -296,6 +404,9 @@ def _clear(output_dir: Path) -> None:
     remove_stale(output_dir)
     if (output_dir / "final_state.zarr").exists():
         shutil.rmtree(output_dir / "final_state.zarr")
+    for name in ("means.zarr", "means.partial.zarr"):
+        if (output_dir / name).exists():
+            shutil.rmtree(output_dir / name)
     for name in ("metrics.json", "manifest.json"):
         (output_dir / name).unlink(missing_ok=True)
 
@@ -326,6 +437,10 @@ def _run(
     snapshots = SnapshotStore(output_dir, attrs)
     writes_snapshots = spec.output.write_snapshots and not only_final
     writes_metrics = spec.output.write_metrics and not only_final
+    means = None
+    if spec.output.means and not only_final:
+        store = SnapshotStore(output_dir, attrs, name="means")
+        means = _Means(model, state0, spec.output.means, store, t0)
     keep = checkpointing or Checkpointing(due=Due(lambda frame: False))
     checkpoints = CheckpointStore(
         output_dir / DIRECTORY, keep_last=keep.keep_last, keep_every=keep.keep_every
@@ -369,6 +484,7 @@ def _run(
             seen=seen,
             due=None if checkpointing is None else checkpointing.due,
             checkpoint=checkpoint,
+            means=means,
         )
         wall_seconds = time.perf_counter() - start
         stopped = stop is not None and not stop.complete
@@ -399,6 +515,8 @@ def _run(
             if writes_metrics:
                 metrics_path = write_json(output_dir / "metrics.json", metrics)
         snapshots_path = snapshots.finish() if writes_snapshots else None
+        if means is not None and means.store.partial.exists():
+            means.store.finish()
         if not stopped:
             final_state_path = output_dir / "final_state.zarr"
             io.save_dataset(
@@ -422,6 +540,7 @@ def _run(
                     **({} if describe is None else describe(model)),
                     # What ran, so the spec's block wins over the component's.
                     **spec.timestepping.stepper(),
+                    **({"means": list(spec.output.means)} if means else {}),
                 },
             ),
         )
@@ -459,7 +578,8 @@ def simulate(
     ``run.log`` and ``metrics.jsonl``, a line of numbers per chunk, are written as
     the run goes, and snapshots are streamed to ``snapshots.partial.zarr``. A run
     that succeeds leaves ``snapshots.zarr``, ``final_state.zarr``, ``metrics.json``,
-    ``resolved.yaml`` and ``manifest.json``; one that fails leaves none of these. One
+    ``resolved.yaml`` and ``manifest.json``, and ``means.zarr`` if the spec's
+    ``output.means`` names quantities; one that fails leaves none of these. One
     that a monitor stops resumably, as ``WatchdogMonitor`` does, leaves a checkpoint
     in place of ``final_state.zarr`` and ``metrics.json``. One that a monitor ends
     early as complete, as ``SteadyStateMonitor`` does, is finished: it writes all of

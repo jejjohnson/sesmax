@@ -72,11 +72,14 @@ class SnapshotStore:
     Args:
         output_dir: The directory of the run.
         attrs: The attributes of the store.
+        name: The name of the store, ``<name>.zarr``.
     """
 
-    def __init__(self, output_dir: Path, attrs: dict[str, Any]) -> None:
-        self.path = output_dir / "snapshots.zarr"
-        self.partial = output_dir / "snapshots.partial.zarr"
+    def __init__(
+        self, output_dir: Path, attrs: dict[str, Any], name: str = "snapshots"
+    ) -> None:
+        self.path = output_dir / f"{name}.zarr"
+        self.partial = output_dir / f"{name}.partial.zarr"
         self.attrs = attrs
         self._started = False
         for stale in (self.path, self.partial):
@@ -85,7 +88,11 @@ class SnapshotStore:
 
     def __call__(self, frame: ChunkFrame) -> None:
         """Append one snapshot."""
-        ds = io.state_to_dataset(frame.state, time=frame.info.t1, attrs=self.attrs)
+        self.append(io.state_to_dataset(frame.state, time=frame.info.t1))
+
+    def append(self, ds: Any) -> None:
+        """Append a dataset with one time, with the attributes of the store."""
+        ds = ds.assign_attrs(self.attrs)
         if self._started:
             io.append_to_dataset(ds, self.partial)
         else:
@@ -96,6 +103,33 @@ class SnapshotStore:
         """Give the store its name, a new one, so nothing is overwritten."""
         self.partial.rename(self.path)
         return self.path
+
+
+#: The dims of a field by its rank, as ``sesmax_core.io`` names those of a state.
+_DIMS = {0: (), 1: ("x",), 2: ("y", "x"), 3: ("layer", "y", "x")}
+
+
+def means_dataset(means: dict[str, Any], *, time: float, start: float) -> Any:
+    """The means of one window, at the time it ends.
+
+    Args:
+        means: ``name -> mean``, each an array.
+        time: The end of the window, the time of its snapshot.
+        start: Its start.
+
+    Returns:
+        An ``xarray.Dataset`` with one time, and the start of the window as the
+        coordinate ``window_start``.
+    """
+    import xarray as xr
+
+    data = {}
+    for name, value in means.items():
+        array = np.asarray(value)
+        dims = _DIMS.get(array.ndim, tuple(f"{name}_{i}" for i in range(array.ndim)))
+        data[name] = (("time", *dims), array[None])
+    coords = {"time": ("time", [float(time)]), "window_start": ("time", [start])}
+    return xr.Dataset(data, coords=coords)
 
 
 def flat_diagnostics(diagnostics: Any) -> dict[str, float]:

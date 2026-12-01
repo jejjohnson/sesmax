@@ -12,13 +12,14 @@ import re
 from pathlib import Path
 
 import equinox as eqx
+import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 from jaxtyping import PyTree
 from run_specs import lorenz96, shallow_water
 
-from sesmax_core import Model, io
+from sesmax_core import Accumulated, Model, io
 from sesmax_core.component import AssertionFailedError, BuiltRun, Component
 from sesmax_experiment.monitor import (
     BaseMonitor,
@@ -44,6 +45,10 @@ from sesmax_testing import L96State, Lorenz96
 
 def _json(path: Path) -> dict:
     return json.loads(path.read_text())
+
+
+def _last(solution):
+    return jax.tree.map(lambda y: y[-1], solution.ys)
 
 
 def _chunk_lines(directory: Path) -> int:
@@ -509,3 +514,43 @@ class TestEndEarly:
         with pytest.raises(IntegrationDivergedError, match="non-finite"):
             simulate(_toy_spec(), tmp_path, among=among, monitors=[_Complete()])
         assert not (tmp_path / "final_state.zarr").exists()
+
+
+class TestMeans:
+    def _spec(self, **output) -> RunSpec:
+        return lorenz96(output=OutputSpec(means=["x", "energy"], **output))
+
+    @pytest.mark.slow
+    def test_the_means_of_each_window_are_written(self, tmp_path: Path) -> None:
+        plain = simulate(lorenz96(), tmp_path / "plain")
+        result = simulate(self._spec(), tmp_path / "means")
+        # The integrals do not enter the model: the state is the same, bit for bit.
+        np.testing.assert_array_equal(result.state.x, plain.state.x)
+        ds = io.load_dataset(tmp_path / "means" / "means.zarr")
+        np.testing.assert_allclose(ds["time"], [0.2, 0.4])
+        np.testing.assert_allclose(ds["window_start"], [0.0, 0.2])
+        assert ds["x"].shape == (2, 12) and ds["energy"].shape == (2,)
+        # The second window is independent of the first: its integral restarts.
+        model = Lorenz96.create(F=8.0)
+        bar = Accumulated.create(model, {"x": lambda s: s.x})
+        snapshots = io.load_dataset(tmp_path / "plain" / "snapshots.zarr")
+        start = L96State(x=jnp.asarray(snapshots["x"][1].values))
+        end = bar.integrate(bar.init(start), 0.2, 0.4, 0.01)
+        np.testing.assert_allclose(
+            ds["x"][1], bar.means(_last(end), 0.2)["x"], rtol=1e-5, atol=1e-6
+        )
+        numerics = _json(tmp_path / "means" / "manifest.json")["numerics"]
+        assert numerics["means"] == ["x", "energy"]
+
+    @pytest.mark.slow
+    def test_chunks_give_the_same_means(self, tmp_path: Path) -> None:
+        simulate(self._spec(), tmp_path / "one")
+        simulate(self._spec(), tmp_path / "four", diagnostics_per_save=4)
+        one = io.load_dataset(tmp_path / "one" / "means.zarr")
+        four = io.load_dataset(tmp_path / "four" / "means.zarr")
+        for name in ("x", "energy"):
+            np.testing.assert_allclose(four[name], one[name], rtol=1e-5, atol=1e-6)
+
+    def test_an_unknown_quantity_is_refused(self, tmp_path: Path) -> None:
+        with pytest.raises(ValueError, match="neither a field of the state"):
+            simulate(lorenz96(output=OutputSpec(means=["ssh"])), tmp_path)

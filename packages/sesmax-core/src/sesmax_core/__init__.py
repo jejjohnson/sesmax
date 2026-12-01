@@ -3,7 +3,8 @@
 ``sesmax_core`` holds the model-agnostic machinery moved from somax (at
 commit ``9cb19b3``): the state and parameter types and their constraints,
 the model base classes, the term algebra, non-dimensionalisation and
-standardisation (``Scales``, ``StateAffine``, ``ScaledModel``), the
+standardisation (``Scales``, ``StateAffine``, ``ScaledModel``), means carried by
+the solve (``Accumulated``), the
 layered-fluid pieces (``ModalTransform``), and forcing
 with its reduced-order bases. The data-assimilation adapters, the flowjax
 bridge and rollouts are in their own submodules, some behind an extra
@@ -20,6 +21,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from sesmax_core._src.accumulated import Accumulated, AccumulatedState
 from sesmax_core._src.basis import (
     BasisForcing,
     ConstantInTime,
@@ -142,6 +144,8 @@ __version__ = "0.3.1"  # x-release-please-version
 
 __all__ = [
     "AbstractForcing",
+    "Accumulated",
+    "AccumulatedState",
     "BasisForcing",
     "Compose",
     "ConstantForcing",
