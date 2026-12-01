@@ -39,6 +39,10 @@ dependencies = [
     "argminax @ git+https://github.com/jejjohnson/argminax@v0.0.4",
     # The scores of a twin (diagnostix.skill); the last tag on gridax 0.3.
     "diagnostix @ git+https://github.com/jejjohnson/diagnostix@v0.0.9",
+    # The axes of the observation operator (sesmax_experiment.problem.observations)
+    # and the time stepping of Problem; sesmax-core's tags.
+    "functax[jax] @ git+https://github.com/jejjohnson/functax@v0.0.13",
+    "integrix @ git+https://github.com/jejjohnson/integrix@v0.0.11",
 ]
 
 [project.optional-dependencies]
@@ -46,6 +50,8 @@ dependencies = [
 # ``sesmax_experiment.problem``, through sesmax-core's extra.
 da = [
     "sesmax-core[da]",
+    # Imported by the Variational method itself, not only through the core.
+    "vardax @ git+https://github.com/jejjohnson/vardax@v0.3.5",
 ]
 # The orbax checkpointer in ``sesmax_experiment.checkpoint``.
 checkpoint = [

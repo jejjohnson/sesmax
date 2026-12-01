@@ -2992,6 +2992,8 @@ dependencies = [
     { name = "diagnostix" },
     { name = "diffrax" },
     { name = "equinox" },
+    { name = "functax", extra = ["jax"] },
+    { name = "integrix" },
     { name = "jax" },
     { name = "jaxtyping" },
     { name = "numpy" },
@@ -3009,6 +3011,7 @@ checkpoint = [
 ]
 da = [
     { name = "sesmax-core", extra = ["da"] },
+    { name = "vardax" },
 ]
 sim = [
     { name = "cyclopts" },
@@ -3025,6 +3028,8 @@ requires-dist = [
     { name = "diagnostix", git = "https://github.com/jejjohnson/diagnostix?rev=v0.0.9" },
     { name = "diffrax", specifier = ">=0.7.2" },
     { name = "equinox", specifier = ">=0.13.8" },
+    { name = "functax", extras = ["jax"], git = "https://github.com/jejjohnson/functax?rev=v0.0.13" },
+    { name = "integrix", git = "https://github.com/jejjohnson/integrix?rev=v0.0.11" },
     { name = "jax", specifier = ">=0.10.2" },
     { name = "jaxtyping", specifier = ">=0.3.9" },
     { name = "loguru", marker = "extra == 'sim'", specifier = ">=0.7.3" },
@@ -3038,6 +3043,7 @@ requires-dist = [
     { name = "sesmax-core", editable = "packages/sesmax-core" },
     { name = "sesmax-core", extras = ["da"], marker = "extra == 'da'", editable = "packages/sesmax-core" },
     { name = "sesmax-param", editable = "packages/sesmax-param" },
+    { name = "vardax", marker = "extra == 'da'", git = "https://github.com/jejjohnson/vardax?rev=v0.3.5" },
     { name = "xarray", marker = "extra == 'sim'", specifier = ">=2026.4.0" },
     { name = "zarr", marker = "extra == 'sim'", specifier = ">=3.1.6" },
 ]
@@ -3048,6 +3054,7 @@ name = "sesmax-ocean"
 version = "0.0.0"
 source = { editable = "packages/sesmax-ocean" }
 dependencies = [
+    { name = "diagnostix" },
     { name = "equinox" },
     { name = "gaussx" },
     { name = "geophysix" },
@@ -3070,6 +3077,7 @@ data = [
 [package.metadata]
 requires-dist = [
     { name = "cyclopts", marker = "extra == 'data'", specifier = ">=4.0" },
+    { name = "diagnostix", git = "https://github.com/jejjohnson/diagnostix?rev=v0.0.9" },
     { name = "equinox", specifier = ">=0.13.8" },
     { name = "gaussx", git = "https://github.com/jejjohnson/gaussx?rev=v0.8.1" },
     { name = "geophysix", git = "https://github.com/jejjohnson/geophysix?tag=v0.0.10" },
@@ -3123,6 +3131,8 @@ dependencies = [
     { name = "gridax", extra = ["jax", "pipekit"] },
     { name = "jax" },
     { name = "jaxtyping" },
+    { name = "pipekit-array", extra = ["compat", "numpy"] },
+    { name = "pipekit-jax" },
     { name = "sesmax-core" },
     { name = "spectraldiffx" },
 ]
@@ -3135,6 +3145,8 @@ requires-dist = [
     { name = "gridax", extras = ["jax", "pipekit"], git = "https://github.com/jejjohnson/gridax?subdirectory=packages%2Fgridax&tag=gridax-v0.3.4" },
     { name = "jax", specifier = ">=0.10.2" },
     { name = "jaxtyping", specifier = ">=0.3.9" },
+    { name = "pipekit-array", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-array&rev=pipekit-array-v0.3.3" },
+    { name = "pipekit-jax", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-jax&rev=pipekit-array-v0.3.3" },
     { name = "sesmax-core", editable = "packages/sesmax-core" },
     { name = "spectraldiffx", git = "https://github.com/jejjohnson/spectraldiffx.git?tag=0.1.2" },
 ]
