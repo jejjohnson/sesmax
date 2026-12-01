@@ -97,16 +97,22 @@ class SphericalSWMPhysConsts(PhysConsts):
     meridional gradient follows from the geometry rather than being a
     free constant — which is the whole point of leaving the beta plane.
 
+    ``gravity``, ``omega`` and ``H0`` are array leaves that ``jax.grad``
+    reaches. ``radius`` stays static: the grid's metric terms are built from
+    it, and no step reads it from here, so as a leaf its gradient would be
+    silently zero and a new value would change nothing. Rebuild the model to
+    change the radius.
+
     Args:
         gravity: Gravitational acceleration g (m/s^2).
         omega: Planet angular velocity (rad/s).
-        radius: Planet radius (m).
+        radius: Planet radius (m), static; the grid holds it.
         H0: Mean layer depth (m).
     """
 
     gravity: Array = eqx.field(converter=jnp.asarray, default=9.81)
     omega: Array = eqx.field(converter=jnp.asarray, default=SPHERE.rotation_rate)
-    radius: Array = eqx.field(converter=jnp.asarray, default=SPHERE.semi_major)
+    radius: float = eqx.field(static=True, default=SPHERE.semi_major)
     H0: Array = eqx.field(converter=jnp.asarray, default=1000.0)
 
 
@@ -169,7 +175,9 @@ class SphericalSWM(Model):
 
     Args:
         params: Differentiable parameters.
-        consts: Physical constants, array leaves that ``jax.grad`` reaches.
+        consts: Physical constants; all but ``radius`` are leaves that
+            ``jax.grad`` reaches, and ``radius`` is static, since the grid
+            holds it.
         grid: Spherical Arakawa C-grid.
         ops: gridax's operations on the grid and the mask.
         mask: Optional land/ocean mask (``None`` = all-ocean).

@@ -84,13 +84,18 @@ class SphericalQGParams(Params):
 class SphericalQGPhysConsts(PhysConsts):
     """Physical constants for the spherical QG model.
 
+    ``omega`` is an array leaf that ``jax.grad`` reaches. ``radius`` stays
+    static: the grid's metric terms are built from it, and no step reads it
+    from here, so as a leaf its gradient would be silently zero and a new value
+    would change nothing. Rebuild the model to change the radius.
+
     Args:
         omega: Planet angular velocity (rad/s).
-        radius: Planet radius (m).
+        radius: Planet radius (m), static; the grid holds it.
     """
 
     omega: Array = eqx.field(converter=jnp.asarray, default=SPHERE.rotation_rate)
-    radius: Array = eqx.field(converter=jnp.asarray, default=SPHERE.semi_major)
+    radius: float = eqx.field(static=True, default=SPHERE.semi_major)
 
 
 class SphericalQGDiagnostics(Diagnostics):
@@ -144,7 +149,8 @@ class SphericalQG(Model):
 
     Args:
         params: Differentiable parameters.
-        consts: Physical constants, array leaves that ``jax.grad`` reaches.
+        consts: Physical constants; ``omega`` is a leaf that ``jax.grad``
+            reaches and ``radius`` is static, since the grid holds it.
         grid: Spherical Arakawa C-grid.
         ops: gridax's operations on the grid and the mask.
         mask: Optional land/ocean mask (``None`` = all-ocean).

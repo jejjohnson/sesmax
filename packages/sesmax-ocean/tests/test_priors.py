@@ -14,6 +14,7 @@ import jax.numpy as jnp
 import numpy as np
 import optimistix as optx
 import pytest
+from gridax import Mask2D
 
 from sesmax_core.train import rollout
 from sesmax_ocean._src.component import COMPONENT
@@ -146,12 +147,57 @@ def test_the_models_of_the_component_are_all_covered() -> None:
     assert COMPONENT.priors is ocean_priors
 
 
-def test_a_field_at_rest_is_held_at_the_background() -> None:
+def _at_rest() -> tuple[NonlinearShallowWater2D, NonlinearSW2DState]:
     model = NonlinearShallowWater2D.create(**_BOX)
     rest = jnp.zeros((model.grid.Ny, model.grid.Nx))
-    background = NonlinearSW2DState(h=rest + 100.0, u=rest, v=rest)
+    h = 100.0 + jax.random.normal(jax.random.key(0), rest.shape)
+    return model, NonlinearSW2DState(h=h, u=rest, v=rest)
+
+
+def test_a_field_at_rest_is_refused() -> None:
+    model, background = _at_rest()
+    with pytest.raises(ValueError, match=r"'u' has no spread.*scales="):
+        ocean_priors(model, background)
+
+
+def test_a_given_scale_replaces_the_derived_one() -> None:
+    model, background = _at_rest()
+    std = ocean_priors(model, background, scales={"u": 0.1, "v": 0.2})["state"].std
+    assert std.u.shape == std.h.shape == (1, 1)
+    assert std.u.item() == pytest.approx(0.1)
+    assert std.v.item() == pytest.approx(0.2)
+    interior = np.asarray(background.h)[1:-1, 1:-1]
+    assert std.h.item() == pytest.approx(interior.std(), rel=1e-6)
+
+
+def test_a_scale_for_a_field_the_state_lacks_is_refused() -> None:
+    model, background = _at_rest()
+    with pytest.raises(ValueError, match="'w'"):
+        ocean_priors(model, background, scales={"u": 0.1, "v": 0.1, "w": 1.0})
+
+
+def test_inside_a_trace_the_check_is_left_to_the_concrete_call() -> None:
+    # A Problem may build its priors again inside a traced solve; the spread is
+    # not known there, so the refusal is made where the values are concrete.
+    model, background = _at_rest()
+    std = jax.jit(lambda b: ocean_priors(model, b)["state"].std)(background)
+    assert std.u.item() == 0.0
+
+
+def test_with_a_mask_the_spread_is_over_the_wet_cells() -> None:
+    wet = np.ones((10, 10), dtype=bool)
+    wet[[0, -1], :] = wet[:, [0, -1]] = False
+    wet[4:6, 3:7] = False
+    mask = Mask2D.from_mask(wet)
+    model = NonlinearShallowWater2D.create(**_BOX, mask=mask)
+    noise = jax.random.normal(jax.random.key(0), wet.shape)
+    # Land holds a value far from the ocean's, which would dominate the spread.
+    h = jnp.where(wet, 100.0 + noise, 1.0e4)
+    background = NonlinearSW2DState(h=h, u=noise, v=noise)
     std = ocean_priors(model, background)["state"].std
-    assert std.u.item() == float(jnp.finfo(rest.dtype).eps)
+    interior = np.asarray(h)[1:-1, 1:-1][wet[1:-1, 1:-1]]
+    assert std.h.item() == pytest.approx(interior.std(), rel=1e-6)
+    np.testing.assert_array_less(std.h, 10.0)
 
 
 def test_a_model_of_another_component_gets_none() -> None:

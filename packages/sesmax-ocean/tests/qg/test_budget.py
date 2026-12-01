@@ -5,7 +5,9 @@ rings sums to the energy in physical space (the sine transform is orthonormal),
 the named terms sum to the rate from the model's whole tendency (the residual
 is round-off, measured at 5e-16 of the largest term of a ring), the three
 advective terms carry energy between scales but sum to zero (Arakawa's Jacobian
-conserves energy), and with no forcing and no dissipation those terms vanish.
+conserves energy), with no forcing and no dissipation the total rate is
+round-off, and the total rate is that of the energy over a short step of the
+model, forward and back.
 """
 
 from __future__ import annotations
@@ -23,6 +25,10 @@ _FORCED = {"lateral_viscosity": 100.0, "bottom_drag": 1.0e-7, "wind_amplitude": 
 #: The bound on round-off: the measured 5e-16, with room for another order of
 #: summation on another machine.
 _ROUND_OFF = 1.0e-14
+#: The step of the finite difference in time (s), and the bound on its
+#: truncation error relative to the rate (measured 1.7e-9).
+_DT = 300.0
+_STEP_ERROR = 1.0e-8
 
 
 @pytest.fixture(autouse=True, scope="module")
@@ -68,11 +74,31 @@ def test_advection_moves_energy_between_scales_and_conserves_it() -> None:
     assert abs(total) < _ROUND_OFF * _largest(budget)
 
 
-def test_unforced_and_inviscid_the_forcing_and_dissipation_vanish() -> None:
+def test_unforced_and_inviscid_the_total_rate_is_round_off() -> None:
     _, _, budget = _budget(lateral_viscosity=0.0, bottom_drag=0.0, wind_amplitude=0.0)
-    for name in ("wind", "bottom_drag", "lateral_viscosity"):
-        assert float(jnp.abs(budget.terms[name]).max()) == 0.0
     assert float(budget.imbalance) < _ROUND_OFF
+
+
+def test_the_total_rate_is_the_rate_of_a_short_step() -> None:
+    # The residual is small by construction (the terms are the tendency's own
+    # pieces), so the total rate is checked against the energy of the model's
+    # own steps: (E(dt) - E(-dt)) / (2 dt), one step forward and one back. A
+    # central difference is second order in dt: the gap to the budget was
+    # measured at 1.7e-9 of the rate at dt = 300 s and fell by four with each
+    # halving of dt (6.7e-9 at 600 s, 4.1e-10 at 150 s), so it is truncation,
+    # and _STEP_ERROR bounds it with a factor of six.
+    model, state, budget = _budget(**_FORCED)
+    rate = float(budget.tendency.sum())
+
+    def energy(dt: float) -> float:
+        stepped = model.step(state, dt)
+        return float(spectral_energy_budget(model, stepped).energy.sum())
+
+    difference = (energy(_DT) - energy(-_DT)) / (2.0 * _DT)
+    assert difference == pytest.approx(rate, rel=_STEP_ERROR)
+    assert rate == pytest.approx(
+        sum(float(term.sum()) for term in budget.terms.values()), rel=_STEP_ERROR
+    )
 
 
 def test_forced_the_dissipation_drains_energy() -> None:

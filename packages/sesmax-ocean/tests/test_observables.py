@@ -8,6 +8,7 @@ checked by the dot-product test.
 
 from __future__ import annotations
 
+import equinox as eqx
 import gridax
 import jax
 import jax.numpy as jnp
@@ -223,3 +224,35 @@ def test_the_adjoint_of_the_qg_height_passes_the_dot_product_test() -> None:
         lhs, rhs = jnp.vdot(forward, dy), jnp.vdot(dq, backward)
         # Both sides are sums of the same products in another order: round-off.
         assert float(lhs) == pytest.approx(float(rhs), rel=1e-10)
+
+
+def test_a_prior_on_f0_or_h0_reads_as_the_plain_model() -> None:
+    # A prior on a leaf wraps it in a paramax.AbstractUnwrappable, which the
+    # observables must unwrap before f psi / g or sum h - H0.
+    from sesmax_param import Gaussian, with_prior
+
+    qg = BarotropicQG.create(**_BOX)
+    state = qg.apply_boundary_conditions(
+        BarotropicQGState(q=1.0e-5 * _field(qg.grid.shape))
+    )
+    f0 = qg.consts.f0
+    wrapped = eqx.tree_at(
+        lambda m: m.consts.f0, qg, with_prior(f0, Gaussian(f0, 0.1 * f0))
+    )
+    np.testing.assert_array_equal(
+        ocean_observables(wrapped)["ssh"].read(state).data,
+        ocean_observables(qg)["ssh"].read(state).data,
+    )
+
+    swm = NonlinearShallowWater2D.create(**_BOX, H0=100.0)
+    shape = swm.grid.shape
+    sw_state = NonlinearSW2DState(
+        h=101.0 + _field(shape), u=_field(shape, 1), v=_field(shape, 2)
+    )
+    wrapped = eqx.tree_at(
+        lambda m: m.consts.H0, swm, with_prior(100.0, Gaussian(100.0, 10.0))
+    )
+    np.testing.assert_array_equal(
+        ocean_observables(wrapped)["ssh"].read(sw_state).data,
+        ocean_observables(swm)["ssh"].read(sw_state).data,
+    )

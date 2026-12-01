@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Mapping
+from typing import Any
 
+import jax
 import jax.numpy as jnp
+import numpy as np
+from gridax import Mask2D, apply_mask
 from jaxtyping import Array, PyTree
 
 from sesmax_core import Model
-from sesmax_core.fields import values
+from sesmax_core.fields import each, is_field, values
 from sesmax_ocean._src.qg.baroclinic import BaroclinicQG
 from sesmax_ocean._src.qg.barotropic import BarotropicQG
 from sesmax_ocean._src.qg.reparameterized import ReparameterizedQG
@@ -32,28 +37,56 @@ OCEAN_MODELS = (
     SphericalQG,
 )
 
+#: The point of each plain-array field of an ocean state; a field carries its own.
+_POINT = {"q": "T", "h": "T", "u": "U", "v": "V"}
 
-def _spread(field: Array) -> Array:
+
+def _spread(field: Any, mask: Mask2D | None, point: str | None) -> Array:
     """The standard deviation of a field over its interior cells, per layer.
 
-    A field with no spread (a state at rest) gets the machine epsilon of its
-    dtype, in its own units, so the prior holds it at the background.
+    With a mask, only the wet cells of the field's point count.
     """
     interior = values(field)[..., 1:-1, 1:-1]
-    spread = jnp.std(interior, axis=(-2, -1), keepdims=True)
-    return jnp.where(spread > 0.0, spread, jnp.finfo(spread.dtype).eps)
+    if mask is None:
+        return jnp.std(interior, axis=(-2, -1), keepdims=True)
+    ones = each(jnp.ones_like, field)
+    wet = values(apply_mask(ones, mask, at=None if is_field(field) else point))
+    weight = wet[..., 1:-1, 1:-1]
+    count = jnp.sum(weight, axis=(-2, -1), keepdims=True)
+    mean = jnp.sum(weight * interior, axis=(-2, -1), keepdims=True) / count
+    variance = jnp.sum(weight * (interior - mean) ** 2, axis=(-2, -1), keepdims=True)
+    return jnp.sqrt(variance / count)
 
 
-def ocean_priors(model: Model, background: PyTree) -> dict[str, Gaussian]:
+def _check_spread(name: str, spread: Array) -> None:
+    """Refuse a field with no spread, when its values are concrete."""
+    if isinstance(spread, jax.core.Tracer):
+        return
+    if np.any(np.asarray(spread) <= 0.0):
+        raise ValueError(
+            f"The background field {name!r} has no spread (a field at rest), so "
+            "it says nothing about its scale: give one with "
+            f"ocean_priors(..., scales={{{name!r}: ...}}), in the field's units."
+        )
+
+
+def ocean_priors(
+    model: Model, background: PyTree, scales: Mapping[str, Any] | None = None
+) -> dict[str, Gaussian]:
     r"""The prior of an ocean model's initial state, centred on a background.
 
     ``x0 ~ N(mu_x, sigma_x^2)`` per field: the mean :math:`\mu_x` is
     ``background`` and :math:`\sigma_x` is the field's own spread, the standard
     deviation of the background field over the interior cells (per layer in the
-    layered models), so each scale is in the field's own units. A field with no
-    spread (a velocity at rest) says nothing about its scale; it gets the
-    machine epsilon of its dtype, which holds it at the background, and an
-    entry of ``Problem.unknowns`` gives it a prior of its own.
+    layered models), so each scale is in the field's own units. With a mask,
+    only the wet cells of the field's point count. An entry of ``scales``
+    replaces the derived scale of its field.
+
+    A field with no spread (a velocity at rest) says nothing about its scale,
+    so it is refused: give its scale in ``scales``. The check runs on concrete
+    values, when the priors are built outside a trace (as ``Problem.size``
+    builds them before any solve); inside a trace the spread is not known and
+    the derived scale is used as it is.
 
     The priors of drag, viscosity and wind sit in ``sesmax-param``, on the
     leaves of the terms. The layer depths get none here: they reach the
@@ -63,10 +96,17 @@ def ocean_priors(model: Model, background: PyTree) -> dict[str, Gaussian]:
     Args:
         model: The model. One that is not the ocean's gets no priors.
         background: The background state, the prior's mean.
+        scales: The scale of a field by its name, in the field's units, in
+            place of its spread: a number, or an array that broadcasts to
+            one scale per layer.
 
     Returns:
         ``{"state": Gaussian}``, or an empty dict for a model of another
         component.
+
+    Raises:
+        ValueError: If a field without an entry in ``scales`` has no spread
+            on a layer, or ``scales`` names a field the state does not have.
 
     Examples:
         >>> import jax.numpy as jnp
@@ -81,6 +121,21 @@ def ocean_priors(model: Model, background: PyTree) -> dict[str, Gaussian]:
     if not isinstance(model, OCEAN_MODELS):
         return {}
     names = [field.name for field in dataclasses.fields(background)]
-    spreads = {name: _spread(getattr(background, name)) for name in names}
+    scales = dict(scales or {})
+    unknown = sorted(set(scales) - set(names))
+    if unknown:
+        raise ValueError(f"scales names {unknown}, not fields of {names}.")
+    mask = model.mask
+    spreads = {}
+    for name in names:
+        field = getattr(background, name)
+        if name in scales:
+            spread = jnp.broadcast_to(
+                jnp.asarray(scales[name]), _spread(field, None, None).shape
+            )
+        else:
+            spread = _spread(field, mask, _POINT.get(name))
+            _check_spread(name, spread)
+        spreads[name] = spread
     std = dataclasses.replace(background, **spreads)
     return {"state": Gaussian(mean=background, std=std)}
