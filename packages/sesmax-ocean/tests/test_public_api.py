@@ -22,6 +22,7 @@ SUBMODULES: list[str] = [
     "checks",
     "eval",
     "forcing",
+    "priors",
     "qg",
     "resolution",
     "scenarios",

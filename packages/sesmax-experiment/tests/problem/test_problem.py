@@ -285,8 +285,12 @@ class TestProblem:
         fixed = dataclasses.replace(problem, unknowns={})
         assert fixed.size == 0
 
-    def test_registered_components_declare_no_priors(self):
-        """``Component.priors`` defaults to None: only the terms' priors come back."""
-        assert all(c.priors is None for c in components().values())
+    def test_a_component_without_priors_gives_only_the_terms_priors(self):
+        """``Component.priors`` defaults to None: only the terms' priors come back.
+
+        The testing component declares none; the ocean declares its own
+        (``ocean_priors``, #295), which its own tests cover.
+        """
+        assert components()["testing"].priors is None
         model = Lorenz96.create(F=8.0)
         assert priors(model, L96State(x=jnp.ones(40))) == {}
