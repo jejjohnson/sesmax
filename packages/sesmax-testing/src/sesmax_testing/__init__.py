@@ -11,7 +11,8 @@ of the others. The linear shallow-water models (1D and 2D, monolithic and as ter
 and the 1D nonlinear one, with the gravity-wave, inertial-oscillation and
 geostrophic-adjustment cases, are the linear geophysical test problems.
 The checks of :mod:`sesmax_testing.checks` (``Case``, ``Report``,
-``conservation``, ``translation``, ``boundary``, ``contract``, ``reference``)
+``conservation``, ``translation``, ``boundary``, ``contract``, ``reference``,
+``adjoint``, ``gradient``, ``convergence``, ``horizon``)
 take any sesmax model, and are exported here too, with the ready case
 ``lorenz96_two_tier``.
 
@@ -121,11 +122,15 @@ from sesmax_testing._src.toys.swm import (
 from sesmax_testing.checks import (
     Case,
     Report,
+    adjoint,
     boundary,
     check_all,
     checks_for,
     conservation,
     contract,
+    convergence,
+    gradient,
+    horizon,
     lorenz96_two_tier,
     reference,
     run_id,
@@ -212,13 +217,17 @@ __all__ = [
     "PoissonSolver2D",
     "Report",
     "__version__",
+    "adjoint",
     "boundary",
     "check_all",
     "checks_for",
     "conservation",
     "contract",
+    "convergence",
     "geostrophic_adjustment_2d",
+    "gradient",
     "gravity_wave_1d",
+    "horizon",
     "inertial_oscillation_1d",
     "lorenz96_two_tier",
     "reference",

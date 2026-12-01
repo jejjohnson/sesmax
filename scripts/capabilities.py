@@ -136,6 +136,10 @@ ALLOWED_SHARED_NAMES: dict[str, str] = {
         "sesmax_ocean.eval.kinetic_energy is the domain integral of a state, "
         "gridax.kinetic_energy the field at T"
     ),
+    "gradient": (
+        "sesmax_testing.gradient is the Taylor test of a case's gradient, named "
+        "by the testing design (sesmax#105), and gridax.gradient a stencil"
+    ),
 }
 
 _AUTOREF = re.compile(r"\[([^\]]+)\]\[[^\]]*\]")

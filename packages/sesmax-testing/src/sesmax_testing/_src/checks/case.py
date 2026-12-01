@@ -14,6 +14,7 @@ from typing import Any
 
 import equinox as eqx
 import jax
+import jax.flatten_util
 import jax.numpy as jnp
 import numpy as np
 from gridax import Mask2D
@@ -211,3 +212,29 @@ def leaf_names(tree: Any) -> list[str]:
     """The names of a tree's leaves, such as ``h`` or ``u``, in leaf order."""
     paths = jax.tree_util.tree_flatten_with_path(tree)[0]
     return [jax.tree_util.keystr(path).lstrip(".") or "x" for path, _ in paths]
+
+
+def window_map(
+    model: Any, state: Any, dt: float, n_steps: int, **kw: Any
+) -> tuple[Callable[[Array], Array], Array]:
+    """``m``: the flat state at the start of a window to the flat state at its end.
+
+    Args:
+        model: The model.
+        state: The state at the start; its structure and the point.
+        dt: The step.
+        n_steps: The number of steps of the window.
+        **kw: Passed to ``Model.integrate`` (``adjoint``, ``solver``).
+
+    Returns:
+        ``m`` on flat arrays, and the flat state.
+    """
+    flat, unravel = jax.flatten_util.ravel_pytree(state)
+
+    def m(x: Array) -> Array:
+        end = model.integrate(unravel(x), t0=0.0, t1=n_steps * dt, dt=dt, **kw)
+        return jax.flatten_util.ravel_pytree(
+            jax.tree.map(lambda leaf: leaf[-1], end.ys)
+        )[0]
+
+    return m, flat

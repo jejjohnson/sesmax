@@ -253,12 +253,19 @@ def test_a_run_matches_its_stored_reference(tmp_path) -> None:
 
 
 def test_the_checks_of_a_case() -> None:
-    assert sxt.checks_for(_lorenz()) == (sxt.translation, sxt.boundary, sxt.contract)
+    derivatives = (sxt.adjoint, sxt.gradient)
+    assert sxt.checks_for(_lorenz()) == (
+        sxt.translation,
+        sxt.boundary,
+        sxt.contract,
+        *derivatives,
+    )
     assert sxt.checks_for(_toy()) == (
         sxt.conservation,
         sxt.translation,
         sxt.boundary,
         sxt.contract,
+        *derivatives,
     )
     assert sxt.checks_for(_toy("wall"))[0] is sxt.conservation
     assert [sxt.run_id(x) for x in (sxt.boundary, _lorenz())] == [
@@ -275,6 +282,8 @@ def test_check_all_runs_every_check_of_a_ring() -> None:
         "boundary:interior",
         "boundary:ghosts",
         "contract",
+        "adjoint",
+        "gradient",
     ]
     for report in reports:
         report.raise_if_failed()
