@@ -90,24 +90,30 @@ class SphericalSWMParams(Params):
 
 
 class SphericalSWMPhysConsts(PhysConsts):
-    """Frozen physical constants for the spherical shallow water model.
+    """Physical constants for the spherical shallow water model.
 
     Note the absence of ``f0`` and ``beta``. On a sphere the Coriolis
     parameter is a *field*, ``f(phi) = 2 Omega sin(phi)``, and its
     meridional gradient follows from the geometry rather than being a
     free constant — which is the whole point of leaving the beta plane.
 
+    ``gravity``, ``omega`` and ``H0`` are array leaves that ``jax.grad``
+    reaches. ``radius`` stays static: the grid's metric terms are built from
+    it, and no step reads it from here, so as a leaf its gradient would be
+    silently zero and a new value would change nothing. Rebuild the model to
+    change the radius.
+
     Args:
         gravity: Gravitational acceleration g (m/s^2).
         omega: Planet angular velocity (rad/s).
-        radius: Planet radius (m).
+        radius: Planet radius (m), static; the grid holds it.
         H0: Mean layer depth (m).
     """
 
-    gravity: float = eqx.field(static=True, default=9.81)
-    omega: float = eqx.field(static=True, default=SPHERE.rotation_rate)
+    gravity: Array = eqx.field(converter=jnp.asarray, default=9.81)
+    omega: Array = eqx.field(converter=jnp.asarray, default=SPHERE.rotation_rate)
     radius: float = eqx.field(static=True, default=SPHERE.semi_major)
-    H0: float = eqx.field(static=True, default=1000.0)
+    H0: Array = eqx.field(converter=jnp.asarray, default=1000.0)
 
 
 class SphericalSWMDiagnostics(Diagnostics):
@@ -169,12 +175,14 @@ class SphericalSWM(Model):
 
     Args:
         params: Differentiable parameters.
-        consts: Frozen physical constants.
+        consts: Physical constants; all but ``radius`` are leaves that
+            ``jax.grad`` reaches, and ``radius`` is static, since the grid
+            holds it.
         grid: Spherical Arakawa C-grid.
         ops: gridax's operations on the grid and the mask.
         mask: Optional land/ocean mask (``None`` = all-ocean).
-        f_field: Precomputed Coriolis field at T-points, which the PV averages
-            to its corners.
+        sin_lat: ``sin(lat)`` at T-points; ``2 Omega`` times it is the Coriolis
+            field, which the PV averages to its corners.
         free_slip: The potential vorticity on the walls and coasts.
         wind_stress_x: Normalised zonal wind-stress pattern.
         wind_stress_y: Normalised meridional wind-stress pattern.
@@ -182,15 +190,20 @@ class SphericalSWM(Model):
     """
 
     params: SphericalSWMParams
-    consts: SphericalSWMPhysConsts = eqx.field(static=True)
+    consts: SphericalSWMPhysConsts
     grid: SphericalCGrid2D
     ops: GridOps
     mask: Mask2D | None
-    f_field: Float[Array, "Ny Nx"]
+    sin_lat: Float[Array, "Ny Nx"]
     free_slip: FreeSlip
     wind_stress_x: Float[Array, "Ny Nx"]
     wind_stress_y: Float[Array, "Ny Nx"]
     scheme: Scheme = eqx.field(static=True, default=UPWIND)
+
+    @property
+    def f_field(self) -> Float[Array, "Ny Nx"]:
+        """The Coriolis field ``2 Omega sin(lat)`` at T-points, from ``consts``."""
+        return 2.0 * self.consts.omega * self.sin_lat
 
     def _masked(self, field: Float[Array, "Ny Nx"], at: str) -> Float[Array, "Ny Nx"]:
         """``field`` zeroed on land at the given C-grid stagger."""
@@ -202,8 +215,9 @@ class SphericalSWM(Model):
 
     def _potential_vorticity(self, u: Any, v: Any, h: Any) -> Any:
         """``(zeta + f) / h`` at X-points, with ``f / h`` on walls and coasts."""
-        q = self.ops.sw_potential_vorticity(u, v, h, placed(self.f_field, h, "T"))
-        q = each(lambda array: self.free_slip(array, values(h)), q)
+        f = self.f_field
+        q = self.ops.sw_potential_vorticity(u, v, h, placed(f, h, "T"))
+        q = each(lambda array: self.free_slip(array, values(h), f), q)
         return self._wrap(q, "X")
 
     def _laplacian(self, velocity: Any, at: str) -> Any:
@@ -527,7 +541,8 @@ class SphericalSWM(Model):
         # Coriolis on T-points: f = 2 Omega sin(lat). The PV averages it to the
         # corners, as it does the thickness.
         lat_T = latitudes(grid)
-        f_field = 2.0 * omega * jnp.sin(lat_T)
+        sin_lat = jnp.sin(lat_T)
+        f_field = 2.0 * omega * sin_lat
 
         if wind_stress_x is None:
             if wind_profile == "none":
@@ -550,7 +565,7 @@ class SphericalSWM(Model):
             grid=grid,
             ops=GridOps(grid, mask),
             mask=mask,
-            f_field=f_field,
+            sin_lat=sin_lat,
             free_slip=FreeSlip.build(grid, mask, _BAND["h"], f_field, walls="y"),
             wind_stress_x=wind_stress_x,
             wind_stress_y=wind_stress_y,

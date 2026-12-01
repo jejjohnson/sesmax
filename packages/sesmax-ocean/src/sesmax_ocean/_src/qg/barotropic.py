@@ -65,15 +65,15 @@ class BarotropicQGParams(Params):
 
 
 class BarotropicQGPhysConsts(PhysConsts):
-    """Frozen physical constants for the barotropic QG model.
+    """Physical constants for the barotropic QG model.
 
     Args:
         f0: Reference Coriolis parameter.
         beta: Meridional gradient of f.
     """
 
-    f0: float = eqx.field(static=True, default=1e-4)
-    beta: float = eqx.field(static=True, default=1.6e-11)
+    f0: Array = eqx.field(converter=jnp.asarray, default=1e-4)
+    beta: Array = eqx.field(converter=jnp.asarray, default=1.6e-11)
 
 
 class BarotropicQGDiagnostics(Diagnostics):
@@ -125,23 +125,28 @@ class BarotropicQG(Model):
 
     Args:
         params: Differentiable parameters.
-        consts: Frozen physical constants.
+        consts: Physical constants, array leaves that ``jax.grad`` reaches.
         grid: 2D Arakawa C-grid.
         ops: gridax's operations on the grid and the mask.
         mask: Optional Arakawa C-grid mask (``None`` = all-ocean).
-        beta_y: Precomputed β·y field.
+        y_offset: ``y - y0`` at the T-points, from the middle of the domain.
         wind_forcing: Precomputed wind stress curl pattern (normalised).
         poisson_bc: Spectral solver BC type for PV inversion.
     """
 
     params: BarotropicQGParams
-    consts: BarotropicQGPhysConsts = eqx.field(static=True)
+    consts: BarotropicQGPhysConsts
     grid: CartesianCGrid2D
     ops: GridOps
     mask: Mask2D | None
-    beta_y: Float[Array, "Ny Nx"]
+    y_offset: Float[Array, "Ny Nx"]
     wind_forcing: Float[Array, "Ny Nx"]
     poisson_bc: str = eqx.field(static=True, default="dst")
+
+    @property
+    def beta_y(self) -> Float[Array, "Ny Nx"]:
+        """The planetary vorticity ``beta (y - y0)``, read from ``consts.beta``."""
+        return self.consts.beta * self.y_offset
 
     def _invert_pv(self, q: Float[Array, "Ny Nx"]) -> Float[Array, "Ny Nx"]:
         r"""Recover streamfunction from PV anomaly via Poisson inversion.
@@ -401,11 +406,11 @@ class BarotropicQG(Model):
         )
         consts = BarotropicQGPhysConsts(f0=f0, beta=beta)
 
-        # Precompute β·y field
+        # y - y0, which consts.beta multiplies
         y = jnp.arange(grid.Ny) * grid.spacing("y")
         y0 = Ly / 2.0
         Y = jnp.broadcast_to(y[:, None], (grid.Ny, grid.Nx))
-        beta_y = beta * (Y - y0)
+        y_offset = Y - y0
 
         # Wind forcing profile (normalised curl of wind stress)
         if wind_profile == "single":
@@ -420,7 +425,7 @@ class BarotropicQG(Model):
             grid=grid,
             ops=GridOps(grid, mask),
             mask=mask,
-            beta_y=beta_y,
+            y_offset=y_offset,
             wind_forcing=wind_forcing,
             poisson_bc="dst",
         )

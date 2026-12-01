@@ -114,12 +114,10 @@ class ReparameterizedQG(Model):
 
     Args:
         swm: The underlying multilayer shallow water model.
-        helmholtz_lambdas: f0^2 * eigenvalues per mode.
         poisson_bc: Spectral solver BC type for Helmholtz.
     """
 
     swm: MultilayerShallowWater2D
-    helmholtz_lambdas: Array
     poisson_bc: str = eqx.field(static=True, default="dst")
 
     # --- Delegate properties for convenience ---
@@ -132,6 +130,11 @@ class ReparameterizedQG(Model):
     def consts(self) -> MultilayerSW2DPhysConsts:
         """The constants of the shallow water model."""
         return self.swm.consts
+
+    @property
+    def helmholtz_lambdas(self) -> Array:
+        """``f0^2`` times the modal eigenvalues, read from ``consts.f0``."""
+        return self.consts.f0**2 * self.swm.modal.eigenvalues
 
     @property
     def grid(self) -> CartesianCGrid2D:
@@ -517,10 +520,7 @@ class ReparameterizedQG(Model):
             mask=mask,
         )
 
-        helmholtz_lambdas = f0**2 * swm.modal.eigenvalues
-
         return ReparameterizedQG(
             swm=swm,
-            helmholtz_lambdas=helmholtz_lambdas,
             poisson_bc=poisson_bc,
         )

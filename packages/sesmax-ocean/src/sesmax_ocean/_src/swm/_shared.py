@@ -180,12 +180,12 @@ class FreeSlip(eqx.Module):
     Args:
         corners: The corners on a wall or a coast that have a wet cell.
         wet: The wet cells, with their ghosts filled as the thickness's are.
-        numerator: ``f`` at the corners, times the wet share of the four cells.
+        share: The wet share of the four cells around each corner.
     """
 
     corners: Bool[Array, "Ny Nx"]
     wet: Bool[Array, "Ny Nx"]
-    numerator: Float[Array, "Ny Nx"]
+    share: Float[Array, "Ny Nx"]
 
     @classmethod
     def build(
@@ -203,7 +203,8 @@ class FreeSlip(eqx.Module):
             grid: The grid.
             mask: The wet cells, or ``None`` for all.
             bc: The boundary condition of the thickness.
-            f: The Coriolis parameter at T-points, with its ghost ring.
+            f: The Coriolis parameter at T-points, with its ghost ring; only its
+                shape and dtype are read, since ``f`` is passed at each call.
             walls: The axes the box is closed along, ``"xy"``, ``"y"`` or ``""``.
 
         Returns:
@@ -224,21 +225,26 @@ class FreeSlip(eqx.Module):
         return cls(
             corners=(share > 0.0) & ~computed,
             wet=wet > 0.5,
-            numerator=corner_mean(f) * share,
+            share=share,
         )
 
     def __call__(
-        self, q: Float[Array, "*batch Ny Nx"], h: Float[Array, "*batch Ny Nx"]
+        self,
+        q: Float[Array, "*batch Ny Nx"],
+        h: Float[Array, "*batch Ny Nx"],
+        f: Float[Array, "Ny Nx"],
     ) -> Float[Array, "*batch Ny Nx"]:
         """``q`` with ``f / h`` on the walls and coasts.
 
         Args:
             q: The potential vorticity at X-points.
             h: The thickness at T-points, with its ghosts filled.
+            f: The Coriolis parameter at T-points, with its ghost ring.
 
         Returns:
             The potential vorticity.
         """
+        numerator = corner_mean(f) * self.share
         thickness = corner_mean(jnp.where(self.wet, h, 0.0))
-        slip = self.numerator / jnp.where(self.corners, thickness, 1.0)
+        slip = numerator / jnp.where(self.corners, thickness, 1.0)
         return jnp.where(self.corners, slip, q)

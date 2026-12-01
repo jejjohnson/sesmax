@@ -117,7 +117,7 @@ Every public name in `sesmax_core`, `sesmax_experiment`, `sesmax_ocean`, `sesmax
 |---|---|---|
 | `Diagnostics` | class | Base class for on-demand diagnostic quantities. |
 | `Params` | class | Base class for differentiable model parameters. |
-| `PhysConsts` | class | Base class for frozen physical constants. |
+| `PhysConsts` | class | Base class for a model's physical constants. |
 | `State` | class | Base class for model state vectors. |
 | `as_parameter` | function | Coerce a factory argument into a ``Params`` leaf. |
 | `frozen` | function | Hide a parameter from gradients while keeping it a runtime value. |
@@ -537,7 +537,7 @@ Every public name in `sesmax_core`, `sesmax_experiment`, `sesmax_ocean`, `sesmax
 | `BaroclinicQG` | class | Multilayer quasi-geostrophic model on an Arakawa C-grid. |
 | `BaroclinicQGDiagnostics` | class | Diagnostics for the multilayer QG model. |
 | `BaroclinicQGParams` | class | Differentiable parameters for the multilayer QG model. |
-| `BaroclinicQGPhysConsts` | class | Frozen physical constants for the multilayer QG model. |
+| `BaroclinicQGPhysConsts` | class | Physical constants for the multilayer QG model. |
 | `BaroclinicQGState` | class | State for the multilayer quasi-geostrophic model. |
 
 ### Barotropic quasi-geostrophic model. (`sesmax_ocean._src.qg.barotropic`)
@@ -547,7 +547,7 @@ Every public name in `sesmax_core`, `sesmax_experiment`, `sesmax_ocean`, `sesmax
 | `BarotropicQG` | class | Barotropic quasi-geostrophic model on an Arakawa C-grid. |
 | `BarotropicQGDiagnostics` | class | Diagnostics for the barotropic QG model. |
 | `BarotropicQGParams` | class | Differentiable parameters for the barotropic QG model. |
-| `BarotropicQGPhysConsts` | class | Frozen physical constants for the barotropic QG model. |
+| `BarotropicQGPhysConsts` | class | Physical constants for the barotropic QG model. |
 | `BarotropicQGState` | class | State for the barotropic quasi-geostrophic model. |
 
 ### Reparameterized quasi-geostrophic model (QG = SWM + projection). (`sesmax_ocean._src.qg.reparameterized`)
@@ -606,7 +606,7 @@ Every public name in `sesmax_core`, `sesmax_experiment`, `sesmax_ocean`, `sesmax
 | `SphericalQG` | class | Barotropic quasi-geostrophic flow on a sphere. |
 | `SphericalQGDiagnostics` | class | Diagnostics for the spherical QG model. |
 | `SphericalQGParams` | class | Differentiable parameters for the spherical QG model. |
-| `SphericalQGPhysConsts` | class | Frozen physical constants for the spherical QG model. |
+| `SphericalQGPhysConsts` | class | Physical constants for the spherical QG model. |
 | `SphericalQGState` | class | State for the spherical barotropic QG model. |
 
 ### Single-layer shallow water on a sphere (vector-invariant form). (`sesmax_ocean._src.spherical.swm`)
@@ -616,7 +616,7 @@ Every public name in `sesmax_core`, `sesmax_experiment`, `sesmax_ocean`, `sesmax
 | `SphericalSWM` | class | Shallow water on a sphere, vector-invariant form. |
 | `SphericalSWMDiagnostics` | class | Diagnostics for the spherical shallow water model. |
 | `SphericalSWMParams` | class | Differentiable parameters for the spherical shallow water model. |
-| `SphericalSWMPhysConsts` | class | Frozen physical constants for the spherical shallow water model. |
+| `SphericalSWMPhysConsts` | class | Physical constants for the spherical shallow water model. |
 | `SphericalSWMState` | class | State for the spherical shallow water model. |
 
 ## `sesmax_ocean.swm`
@@ -627,7 +627,7 @@ Every public name in `sesmax_core`, `sesmax_experiment`, `sesmax_ocean`, `sesmax
 |---|---|---|
 | `MultilayerSW2DDiagnostics` | class | Diagnostics for the multilayer 2D shallow water model. |
 | `MultilayerSW2DParams` | class | Differentiable parameters for the multilayer 2D shallow water model. |
-| `MultilayerSW2DPhysConsts` | class | Frozen physical constants for the multilayer 2D shallow water model. |
+| `MultilayerSW2DPhysConsts` | class | Physical constants for the multilayer 2D shallow water model. |
 | `MultilayerSW2DState` | class | State for the multilayer 2D nonlinear shallow water model. |
 | `MultilayerShallowWater2D` | class | Multilayer 2D nonlinear shallow water model (vector-invariant form). |
 
@@ -637,7 +637,7 @@ Every public name in `sesmax_core`, `sesmax_experiment`, `sesmax_ocean`, `sesmax
 |---|---|---|
 | `NonlinearSW2DDiagnostics` | class | Diagnostics for the 2D nonlinear shallow water model. |
 | `NonlinearSW2DParams` | class | Differentiable parameters for the 2D nonlinear shallow water model. |
-| `NonlinearSW2DPhysConsts` | class | Frozen physical constants for the 2D nonlinear shallow water model. |
+| `NonlinearSW2DPhysConsts` | class | Physical constants for the 2D nonlinear shallow water model. |
 | `NonlinearSW2DState` | class | State for the 2D nonlinear shallow water model. |
 | `NonlinearShallowWater2D` | class | 2D nonlinear shallow water model (vector-invariant form). |
 
@@ -944,7 +944,7 @@ Every public name in `sesmax_core`, `sesmax_experiment`, `sesmax_ocean`, `sesmax
 |---|---|---|
 | `LinearSW1DDiagnostics` | class | Diagnostics for the 1D linear shallow water model. |
 | `LinearSW1DParams` | class | Differentiable parameters for the 1D linear shallow water model. |
-| `LinearSW1DPhysConsts` | class | Frozen physical constants for the 1D linear shallow water model. |
+| `LinearSW1DPhysConsts` | class | Physical constants for the 1D linear shallow water model. |
 | `LinearSW1DState` | class | State for the 1D linear shallow water model. |
 | `LinearShallowWater1D` | class | 1D linear shallow water model on an Arakawa C-grid. |
 
@@ -954,7 +954,7 @@ Every public name in `sesmax_core`, `sesmax_experiment`, `sesmax_ocean`, `sesmax
 |---|---|---|
 | `LinearSW2DDiagnostics` | class | Diagnostics for the 2D linear shallow water model. |
 | `LinearSW2DParams` | class | Differentiable parameters for the 2D linear shallow water model. |
-| `LinearSW2DPhysConsts` | class | Frozen physical constants for the 2D linear shallow water model. |
+| `LinearSW2DPhysConsts` | class | Physical constants for the 2D linear shallow water model. |
 | `LinearSW2DState` | class | State for the 2D linear shallow water model. |
 | `LinearShallowWater2D` | class | 2D linear shallow water model on an Arakawa C-grid. |
 
@@ -974,7 +974,7 @@ Every public name in `sesmax_core`, `sesmax_experiment`, `sesmax_ocean`, `sesmax
 |---|---|---|
 | `NonlinearSW1DDiagnostics` | class | Diagnostics for the 1D nonlinear shallow water model. |
 | `NonlinearSW1DParams` | class | Differentiable parameters for the 1D nonlinear shallow water model. |
-| `NonlinearSW1DPhysConsts` | class | Frozen physical constants for the 1D nonlinear shallow water model. |
+| `NonlinearSW1DPhysConsts` | class | Physical constants for the 1D nonlinear shallow water model. |
 | `NonlinearSW1DState` | class | State for the 1D nonlinear shallow water model. |
 | `NonlinearShallowWater1D` | class | 1D nonlinear shallow water model on an Arakawa C-grid. |
 

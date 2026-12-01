@@ -373,10 +373,10 @@ class BarotropicQGParams(Params):
     wind_amplitude: Array
 
 
-# today (sesmax-ocean): static, fixed for a run
+# today (sesmax-ocean): fixed in time, and leaves, so jax.grad reaches them
 class BarotropicQGPhysConsts(PhysConsts):
-    f0: float = eqx.field(static=True, default=1e-4)
-    beta: float = eqx.field(static=True, default=1.6e-11)
+    f0: Array = eqx.field(converter=jnp.asarray, default=1e-4)
+    beta: Array = eqx.field(converter=jnp.asarray, default=1.6e-11)
 
 
 # today (sesmax-ocean)

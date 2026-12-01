@@ -145,6 +145,6 @@ def with_somax_numerics(model: Model) -> Model:
     if isinstance(model, SphericalSWM):
         # f at the corners, which the PV averages to the corners again.
         lat = jnp.asarray(model.grid.coords("y"))[:, None]
-        f = 2.0 * model.consts.omega * jnp.sin(lat + 0.5 * model.grid.dlat)
-        fields["f_field"] = jnp.broadcast_to(f, model.grid.shape)
+        sin_lat = jnp.sin(lat + 0.5 * model.grid.dlat)
+        fields["sin_lat"] = jnp.broadcast_to(sin_lat, model.grid.shape)
     return _CLASSES[type(model)](**fields)
