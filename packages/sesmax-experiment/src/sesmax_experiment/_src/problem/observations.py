@@ -33,6 +33,16 @@ class PointObservations(eqx.Module):
     time by ``in_time``) takes it to the places and times, and the
     ``instrument`` ``m`` takes the values read to what is measured.
 
+    The factorisation holds only for an instrument that is linear between
+    the field and its footprint, such as an altimeter, whose value at a point
+    is the field read at that point. An instrument that applies a nonlinear
+    map to each fine cell before it averages over its footprint does not fit,
+    because the average of the map is not the map of the average. radtrax's
+    ``RadianceObservationModel.forward`` is that case in its default form,
+    which takes ``exp(-δτ)`` per fine pixel before the point-spread function
+    and the ground-sample average. Give such an instrument to the plain
+    ``Observations`` with its ``operator`` callable instead.
+
     Attributes:
         values: The observations ``y``, shape ``(N_y,)``.
         std: Their standard deviation ``sigma_eps``, broadcast to ``values``.
