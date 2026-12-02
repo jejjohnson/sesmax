@@ -37,11 +37,28 @@ A method for state or parameter estimation is only as trustworthy as the model i
 where $`\mathbf{x} \in \mathbb{R}^{D_x}`$ is the state, $`f: \mathbb{R}^{D_x} \times \mathbb{R} \to \mathbb{R}^{D_x}`$ is the tendency and $`\boldsymbol{\theta} \in \mathbb{R}^{D_\theta}`$ holds the parameters. A toy supplies $`f`$ with a known behaviour, and a check asks whether $`f`$, or the map $`m`$ from the state at the start of a window to the state at its end, has a property that the equations demand.
 
 ```python
+import jax
+
+from sesmax_testing import Case, L96State, Lorenz96, check_all
+
 # Shapes: D_x = 40 variables on a ring; a random state in every variable
 
 # today (sesmax-testing)
-# a model, a state to check it at, and what is known about them
-case = Case(name="lorenz96", model=Lorenz96.create(F=8.0), state=state, dt=0.01, ...)
+model = Lorenz96.create(F=8.0)
+# today (sesmax-testing)
+# x: → (D_x,)
+state = L96State(x=jax.random.normal(jax.random.key(0), (40,)))
+# today (sesmax-testing)
+# the model, a state to check it at, and the ring as one periodic axis
+case = Case(
+    name="lorenz96",
+    model=model,
+    state=state,
+    dt=0.01,
+    periodic=("x",),
+    axes=("x",),
+    ghosts=0,
+)
 # today (sesmax-testing)
 # translation, boundary, contract, adjoint and gradient, each with its tolerance
 reports = check_all(case)
@@ -103,12 +120,12 @@ The package has no extras. To work on it, a clone needs no overrides (see Develo
 Lorenz-96 is a ring of $`D_x = 40`$ variables with advection, damping and a constant forcing $`F`$. We start two runs from the same state, one variable apart by $`10^{-8}`$, and follow the distance $`\delta_t = \lVert \mathbf{x}_{b,t} - \mathbf{x}_{a,t} \rVert_2`$ between them. For $`F = 8`$ the system is chaotic, so the distance grows at a rate $`\lambda`$ until the trajectories, which are bounded, can part no further.
 
 ```python
+import einx
 import jax
 import jax.numpy as jnp
 
 from sesmax_core.train import rollout
 from sesmax_testing import L96State, Lorenz96
-
 
 jax.config.update("jax_enable_x64", True)
 
@@ -118,23 +135,27 @@ jax.config.update("jax_enable_x64", True)
 # dxᵢ/dt = (xᵢ₊₁ − xᵢ₋₂) xᵢ₋₁ − xᵢ + F, with F = 8
 model = Lorenz96.create(F=8.0)
 
+# today (sesmax-testing)
 # x_a, a ring at its equilibrium F with one variable moved by 0.01
-# → (D_x,)
+# x: → (D_x,)
 start_a = L96State.init_state(ndim=40, noise=0.01, F=8.0)
-# x_b = x_a + 10⁻⁸ eᵢ, a second state next to the first
-# → (D_x,)
+# today (sesmax-testing)
+# x_b, the same state with variable 20 moved by 10⁻⁸
+# x: → (D_x,)
 start_b = L96State(x=start_a.x.at[20].add(1e-8))
 
 # today (sesmax-core)
-# x_t = step(x_{t−1}), t = 1 … T, for each of the two states
-# → (T, D_x)
+# x_a,t, t = 1 … T, one model step apart
+# x: → (T, D_x)
 run_a = rollout(model, start_a, dt=0.05, n_steps=400)
-# → (T, D_x)
+# today (sesmax-core)
+# x_b,t, t = 1 … T
+# x: → (T, D_x)
 run_b = rollout(model, start_b, dt=0.05, n_steps=400)
 
 # δ_t = ‖x_b,t − x_a,t‖₂, one value per step
 # → (T,)
-gap = jnp.linalg.norm(run_b.x - run_a.x, axis=-1)
+gap = jnp.sqrt(einx.sum("time [k]", (run_b.x - run_a.x) ** 2))
 
 print(jnp.log10(gap[jnp.array([0, 99, 199, 299, 399])]).round(1))
 ```
