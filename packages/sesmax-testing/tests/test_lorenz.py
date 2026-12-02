@@ -6,6 +6,7 @@ import diffrax as dfx
 import equinox as eqx
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from sesmax_core import Diagnostics, Model, Params, State
 from sesmax_testing import (
@@ -360,3 +361,74 @@ class TestLorenz96tModel:
         )
         assert rhs_batch.x.shape == (3, 5)
         assert rhs_batch.y.shape == (3, 50)
+
+
+# ---------------------------------------------------------------------------
+# Lorenz '96 Two-Tier — the equations of Lorenz (1996) (sesmax#356)
+# ---------------------------------------------------------------------------
+
+
+def _lorenz_1996_loop(x, y, F, h, b, c):
+    """Lorenz (1996) written as plain loops over k and j, independently of the code.
+
+    The fast variables are numbered 0 to J K - 1 along one ring, with
+    Y_{j,k} at position k J + j; y is stored with the fast index first,
+    y[j K + k] = Y_{j,k}.
+    """
+    K = x.shape[0]
+    J = y.shape[0] // K
+    n = J * K
+    ring = np.empty(n)
+    for k in range(K):
+        for j in range(J):
+            ring[k * J + j] = y[j * K + k]
+    x_dot = np.empty(K)
+    for k in range(K):
+        sector_sum = sum(y[j * K + k] for j in range(J))
+        x_dot[k] = (
+            x[(k - 1) % K] * (x[(k + 1) % K] - x[(k - 2) % K])
+            - x[k]
+            + F
+            - h * c / b * sector_sum
+        )
+    y_dot = np.empty(n)
+    for k in range(K):
+        for j in range(J):
+            m = k * J + j
+            ring_dot = (
+                -c * b * ring[(m + 1) % n] * (ring[(m + 2) % n] - ring[(m - 1) % n])
+                - c * ring[m]
+                + h * c / b * x[k]
+            )
+            y_dot[j * K + k] = ring_dot
+    return x_dot, y_dot
+
+
+class TestLorenz96tEquations:
+    def test_matches_a_plain_loop_of_lorenz_1996(self):
+        K, J = 5, 4
+        rng = np.random.default_rng(0)
+        x = rng.normal(size=K)
+        y = rng.normal(size=J * K)
+        F, h, b, c = 18.0, 1.0, 10.0, 10.0
+        with jax.enable_x64(True):
+            model = Lorenz96t.create(F=F, h=h, b=b, c=c)
+            rhs = model.vector_field(0.0, L96TState(x=jnp.asarray(x), y=jnp.asarray(y)))
+        x_dot, y_dot = _lorenz_1996_loop(x, y, F, h, b, c)
+        np.testing.assert_allclose(np.asarray(rhs.x), x_dot, rtol=1e-12, atol=1e-12)
+        np.testing.assert_allclose(np.asarray(rhs.y), y_dot, rtol=1e-12, atol=1e-12)
+
+    def test_the_fast_ring_crosses_sectors(self):
+        """Y_{J,k} depends on Y_{1,k+1} and Y_{2,k+1}, the next sector's first two."""
+        K, J = 3, 4
+        y = jnp.asarray(np.random.default_rng(1).normal(size=J * K))
+        model = Lorenz96t.create()
+
+        def last_of_sector_0(y):
+            rhs = model.vector_field(0.0, L96TState(x=jnp.zeros(K), y=y))
+            return rhs.y.reshape(J, K)[J - 1, 0]
+
+        gradient = jax.grad(last_of_sector_0)(y).reshape(J, K)
+        assert float(gradient[0, 1]) != 0.0
+        assert float(gradient[1, 1]) != 0.0
+        assert float(gradient[0, 0]) == 0.0
