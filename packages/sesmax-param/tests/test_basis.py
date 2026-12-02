@@ -14,6 +14,7 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
+import paramax
 import pytest
 from jaxtyping import Array, Float
 
@@ -627,7 +628,7 @@ class TestForcingTermGrid:
 
 
 class TestSeparableKroneckerPrior:
-    """Coefficients (K, M) with a Kronecker prior L_t ⊗ L_s (sesmax#325)."""
+    """Coefficients (K, M) with a Kronecker prior L_t ⊗ L_s on the leaf (sesmax#325)."""
 
     @pytest.fixture(autouse=True)
     def _float64(self):
@@ -635,15 +636,30 @@ class TestSeparableKroneckerPrior:
             yield
 
     def _forcing(self, spatial, scale, K, M, grid_shape):
-        from sesmax_param import OperatorGaussian
+        from sesmax_param import OperatorGaussian, with_prior
 
+        prior = OperatorGaussian(scale, mean=jnp.zeros((K, M)))
         return BasisForcing(
-            coeffs=jnp.zeros((K, M)),
+            coeffs=with_prior(jnp.zeros((K, M)), prior),
             spatial=spatial,
             temporal=HatInTime(knots=jnp.arange(float(K))),
             grid_shape=grid_shape,
-            prior=OperatorGaussian(scale, mean=jnp.zeros((K, M))),
         )
+
+    def test_the_leaf_prior_is_found_by_priors(self):
+        import lineax as lx
+
+        from sesmax_param import priors
+
+        forcing = self._forcing(
+            SpatialBasis.from_array(jnp.eye(3)),
+            lx.DiagonalLinearOperator(jnp.ones(6)),
+            2,
+            3,
+            (3,),
+        )
+        assert list(priors(forcing)) == ["coeffs"]
+        assert priors(forcing)["coeffs"].shape == (2, 3)
 
     def test_diagonal_factors_whiten_as_vardax_model_error_basis(self):
         import lineax as lx
@@ -664,6 +680,7 @@ class TestSeparableKroneckerPrior:
             M,
             (N,),
         )
+        prior = forcing.coeffs.prior
         # χ holds the hats at the window's times, which are the knots
         times = jnp.arange(float(K))
         reference = vardax.ModelErrorBasis(
@@ -673,15 +690,14 @@ class TestSeparableKroneckerPrior:
             spatial_variance=var_s,
         )
         omega = jax.random.normal(jax.random.key(1), (K, M))
-        moved = forcing.whiten(omega.reshape(-1))
-        np.testing.assert_allclose(
-            moved.coeffs, reference.coefficients(omega), rtol=1e-12
-        )
+        coeffs = prior.decode(omega.reshape(-1))
+        np.testing.assert_allclose(coeffs, reference.coefficients(omega), rtol=1e-12)
+        moved = paramax.unwrap(eqx.tree_at(lambda f: f.coeffs.stored, forcing, coeffs))
         np.testing.assert_allclose(
             jax.vmap(moved)(times), reference.errors(omega), rtol=1e-12, atol=1e-12
         )
         np.testing.assert_allclose(
-            moved.regularization(), 0.5 * jnp.sum(omega**2), rtol=1e-12
+            prior.penalty(prior.whiten(coeffs)), 0.5 * jnp.sum(omega**2), rtol=1e-12
         )
 
     def test_a_dense_spatial_covariance_gives_the_dense_kronecker_penalty(self):
@@ -704,32 +720,21 @@ class TestSeparableKroneckerPrior:
             N,
             (N,),
         )
+        prior = forcing.coeffs.prior
         coeffs = jax.random.normal(jax.random.key(3), (K, N))
         sigma = jnp.kron(L_t @ L_t.T, sigma_s)
         expected = (
             0.5 * coeffs.reshape(-1) @ jnp.linalg.solve(sigma, coeffs.reshape(-1))
         )
-        placed = eqx.tree_at(lambda f: f.coeffs, forcing, coeffs)
-        np.testing.assert_allclose(placed.regularization(), expected, rtol=1e-10)
+        np.testing.assert_allclose(
+            prior.penalty(prior.whiten(coeffs)), expected, rtol=1e-10
+        )
+        placed = eqx.tree_at(lambda f: f.coeffs.stored, forcing, coeffs)
         # the field at time t is Φ cᵀ b(t), here the row of c at a knot
-        np.testing.assert_allclose(placed(1.0), coeffs[1], rtol=1e-12)
-        grads = eqx.filter_grad(lambda f: jnp.sum(f(0.5) ** 2))(placed)
-        assert grads.coeffs.shape == (K, N)
-        assert bool(jnp.all(grads.coeffs[2] == 0.0))
-
-    def test_the_prior_must_hold_one_value_per_coefficient(self):
-        import lineax as lx
-
-        from sesmax_param import OperatorGaussian
-
-        with pytest.raises(ValueError, match="one value per coefficient"):
-            BasisForcing(
-                coeffs=jnp.zeros((2, 3)),
-                spatial=SpatialBasis.from_array(jnp.eye(3)),
-                temporal=ConstantInTime(m=2),
-                grid_shape=(3,),
-                prior=OperatorGaussian(lx.DiagonalLinearOperator(jnp.ones(5))),
-            )
+        np.testing.assert_allclose(paramax.unwrap(placed)(1.0), coeffs[1], rtol=1e-12)
+        grads = eqx.filter_grad(lambda f: jnp.sum(paramax.unwrap(f)(0.5) ** 2))(placed)
+        assert grads.coeffs.stored.shape == (K, N)
+        assert bool(jnp.all(grads.coeffs.stored[2] == 0.0))
 
     def test_separable_coefficients_need_one_column_per_spatial_atom(self):
         with pytest.raises(ValueError, match="number of spatial atoms"):
@@ -739,3 +744,34 @@ class TestSeparableKroneckerPrior:
                 temporal=ConstantInTime(m=2),
                 grid_shape=(3,),
             )
+
+    def test_a_leaf_prior_is_checked_by_its_stored_value(self):
+        import lineax as lx
+
+        from sesmax_param import OperatorGaussian, with_prior
+
+        prior = OperatorGaussian(
+            lx.DiagonalLinearOperator(jnp.ones(8)), mean=jnp.zeros((2, 4))
+        )
+        with pytest.raises(ValueError, match="number of spatial atoms"):
+            BasisForcing(
+                coeffs=with_prior(jnp.zeros((2, 4)), prior),
+                spatial=SpatialBasis.from_array(jnp.eye(3)),
+                temporal=ConstantInTime(m=2),
+                grid_shape=(3,),
+            )
+
+    def test_diagonal_whiten_takes_a_flat_control_for_separable_coefficients(self):
+        forcing = BasisForcing(
+            coeffs=jnp.zeros((2, 3)),
+            spatial=SpatialBasis.from_array(jnp.eye(3), std=jnp.array([1.0, 2.0, 3.0])),
+            temporal=ConstantInTime(m=2),
+            grid_shape=(3,),
+        )
+        moved = forcing.whiten(jnp.arange(6.0))
+        np.testing.assert_allclose(
+            moved.coeffs, jnp.array([[0.0, 2.0, 6.0], [3.0, 8.0, 15.0]])
+        )
+        np.testing.assert_allclose(
+            moved.regularization(), 0.5 * jnp.sum(jnp.arange(6.0) ** 2)
+        )

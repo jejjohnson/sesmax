@@ -40,7 +40,7 @@ import numpy as np
 from jaxtyping import Array, Float
 
 from sesmax_core.forcing import ForcingProtocol
-from sesmax_param._src.priors import OperatorGaussian, WithPrior
+from sesmax_param._src.priors import WithPrior
 
 
 class SpatialBasis(eqx.Module):
@@ -269,10 +269,15 @@ class BasisForcing(ForcingProtocol):
     or, given as a ``(K, M)`` array, form a separable frame of ``K`` temporal
     and ``M`` spatial modes, ``u(t) = Φ cᵀ b(t)`` (vardax's ``χ W Φᵀ``), for
     any temporal gate. Their prior is the per-mode ``std`` of the spatial
-    basis, or ``prior``, an :class:`~sesmax_param.priors.OperatorGaussian` on
-    the coefficients flattened row-major: a Kronecker scale ``L_t ⊗ L_s`` is
-    the separable prior ``Σ_t ⊗ Σ_s``, whose spatial factor may be a dense
-    covariance on the grid (``Φ = I``) rather than one value per mode.
+    basis, which :meth:`whiten` and :meth:`regularization` read, or a prior on
+    the leaf itself (sesmax#268): ``coeffs=with_prior(c, OperatorGaussian(L,
+    mean=...))`` with the mean shaped like ``c``. A Kronecker scale
+    ``L_t ⊗ L_s`` on a ``(K, M)`` array is then the separable prior
+    ``Σ_t ⊗ Σ_s`` on the coefficients flattened row-major, whose spatial
+    factor may be a dense covariance on the grid (``Φ = I``) rather than one
+    value per mode. :func:`~sesmax_param.priors.priors` finds it as
+    ``"coeffs"``, an experiment's ``Problem`` estimates it in the shape of the
+    mean, and a ``Model`` unwraps it before the forcing is called.
 
     ``SeasonalWindForcing`` is the special case of a one-column dictionary
     (``Phi = tau0_pattern[:, None]``) with a one-mode :class:`FourierInTime`.
@@ -284,12 +289,10 @@ class BasisForcing(ForcingProtocol):
         temporal: Fixed temporal gate, ``m`` weights or ``K`` for a separable
             frame.
         grid_shape: Field shape ``domain.Nx`` used to reshape the flat synthesis.
-        prior: A prior on the coefficients with a scale operator, or ``None``
-            for the per-mode ``std`` of ``spatial``.
 
     Raises:
-        ValueError: If ``prior`` does not hold one value per coefficient, or a
-            separable frame's ``M`` is not the number of spatial atoms.
+        ValueError: If a separable frame's ``M`` is not the number of spatial
+            atoms.
 
     Examples:
         Two hats in time and three cells in space, with a Kronecker prior:
@@ -297,43 +300,40 @@ class BasisForcing(ForcingProtocol):
         >>> import gaussx
         >>> import jax.numpy as jnp
         >>> import lineax as lx
-        >>> from sesmax_param.priors import OperatorGaussian
+        >>> import paramax
+        >>> from sesmax_param.priors import OperatorGaussian, priors, with_prior
         >>> scale = gaussx.Kronecker(
         ...     lx.DiagonalLinearOperator(jnp.array([1.0, 2.0])),
         ...     lx.DiagonalLinearOperator(jnp.array([1.0, 0.5, 0.5])),
         ... )
+        >>> prior = OperatorGaussian(scale, mean=jnp.zeros((2, 3)))
         >>> forcing = BasisForcing(
-        ...     coeffs=jnp.zeros((2, 3)),
+        ...     coeffs=with_prior(prior.decode(jnp.ones(6)), prior),
         ...     spatial=SpatialBasis.from_array(jnp.eye(3)),
         ...     temporal=HatInTime(knots=jnp.array([0.0, 1.0])),
         ...     grid_shape=(3,),
-        ...     prior=OperatorGaussian(scale, mean=jnp.zeros((2, 3))),
         ... )
-        >>> moved = forcing.whiten(jnp.ones(6))
-        >>> moved.coeffs.tolist()
+        >>> list(priors(forcing))
+        ['coeffs']
+        >>> forcing.coeffs.stored.tolist()
         [[1.0, 0.5, 0.5], [2.0, 1.0, 1.0]]
-        >>> moved(0.5).tolist(), float(moved.regularization())
-        ([1.5, 0.75, 0.75], 3.0)
+        >>> paramax.unwrap(forcing)(0.5).tolist()
+        [1.5, 0.75, 0.75]
     """
 
     coeffs: Float[Array, " m"] | Float[Array, "K M"]
     spatial: SpatialBasis
     temporal: TemporalBasis
     grid_shape: tuple[int, ...] = eqx.field(static=True)
-    prior: OperatorGaussian | None = None
 
     def __check_init__(self) -> None:
-        if self.prior is not None and self.prior.size != jnp.size(self.coeffs):
+        # a leaf with a prior is checked by its stored value
+        coeffs = (
+            self.coeffs.stored if isinstance(self.coeffs, WithPrior) else self.coeffs
+        )
+        if jnp.ndim(coeffs) == 2 and jnp.shape(coeffs)[1] != self.spatial.Phi.shape[1]:
             raise ValueError(
-                f"BasisForcing: the prior holds {self.prior.size} values and "
-                f"coeffs {jnp.size(self.coeffs)}: give a prior with one value "
-                "per coefficient."
-            )
-        if jnp.ndim(self.coeffs) == 2 and (
-            jnp.shape(self.coeffs)[1] != self.spatial.Phi.shape[1]
-        ):
-            raise ValueError(
-                f"BasisForcing: coeffs of shape {jnp.shape(self.coeffs)} are "
+                f"BasisForcing: coeffs of shape {jnp.shape(coeffs)} are "
                 f"(K, M), and the spatial basis has {self.spatial.Phi.shape[1]} "
                 "atoms: give M equal to the number of spatial atoms."
             )
@@ -349,25 +349,23 @@ class BasisForcing(ForcingProtocol):
     def whiten(self, u: Float[Array, " m"]) -> BasisForcing:
         """Return a copy with the coefficients of the whitened control ``u``.
 
-        ``coeffs = Lambda^{1/2} u`` for the diagonal prior, and
-        ``coeffs = μ + L u`` for ``prior``, with ``u`` flat and the
-        coefficients in their own shape. Used to precondition the variational
-        control so the prior term is ``0.5 ||u||^2``.
+        ``coeffs = Lambda^{1/2} u`` for the per-mode ``std`` of the spatial
+        basis, with ``u`` flat and the coefficients in their own shape, so a
+        ``(K, M)`` array scales each column by its mode's ``std``. Used to
+        precondition the variational control so the prior term is
+        ``0.5 ||u||^2``. A prior on the leaf is whitened by its own
+        ``OperatorGaussian`` (``decode``), as an experiment's ``Problem`` does.
         """
-        if self.prior is not None:
-            w = self.prior.decode(u).reshape(jnp.shape(self.coeffs))
-        else:
-            w = self.spatial.prior_std() * u
+        u = jnp.reshape(u, jnp.shape(self.coeffs))
+        w = self.spatial.prior_std() * u
         return eqx.tree_at(lambda f: f.coeffs, self, w)
 
     def regularization(self) -> Float[Array, " "]:
         """Prior penalty ``0.5 * sum (w / sigma)^2`` for the diagonal prior.
 
-        For ``prior`` it is ``0.5 ||L⁻¹ (w - μ)||²``. Added to the variational
-        cost.
+        Added to the variational cost. A prior on the leaf has its own
+        ``penalty``, which an experiment's ``Problem`` adds.
         """
-        if self.prior is not None:
-            return self.prior.penalty(self.prior.whiten(self.coeffs))
         std = self.spatial.prior_std()
         return 0.5 * jnp.sum((self.coeffs / std) ** 2)
 
