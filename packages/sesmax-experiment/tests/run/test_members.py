@@ -216,3 +216,47 @@ def test_members_on_four_devices_are_those_of_one() -> None:
     )
     assert process.returncode == 0, process.stderr
     assert process.stdout.strip() == "ok"
+
+
+class _Steps(BaseMonitor):
+    """Records the step counts each chunk reports, once for the whole run."""
+
+    name = "steps"
+    per_member = False
+
+    def __init__(self) -> None:
+        self.seen: list[tuple[int, int]] = []
+
+    def on_chunk_end(self, model: Any, state: Any, info: Any) -> MonitorVerdict:
+        self.seen.append((info.stats["num_steps"], info.stats["num_rejected_steps"]))
+        return MonitorVerdict()
+
+
+@pytest.mark.slow
+def test_a_held_member_s_steps_are_not_counted() -> None:
+    """The counts of a run with a failed member are those of the run without it."""
+    model, states = _ensemble()
+    states = L96State(x=states.x[:4].at[1].multiply(1e200))
+    adaptive = {
+        "solver": dfx.Tsit5(),
+        "stepsize_controller": dfx.PIDController(rtol=1e-6, atol=1e-9),
+        "max_steps": 256,
+    }
+    with_failed, without = _Steps(), _Steps()
+    run = run_chunks(
+        model,
+        states,
+        TIMELINE,
+        dt=0.01,
+        members=4,
+        monitors=[with_failed],
+        **adaptive,
+    )
+    kept = L96State(x=states.x[jnp.array([0, 2, 3])])
+    alone = run_chunks(
+        model, kept, TIMELINE, dt=0.01, members=3, monitors=[without], **adaptive
+    )
+    assert run.frame.metrics["members.survival"] == 3 / 4
+    assert with_failed.seen == without.seen
+    assert run.frame.info.stats["num_steps"] == alone.frame.info.stats["num_steps"]
+    assert run.frame.info.stats["result_successful"]
