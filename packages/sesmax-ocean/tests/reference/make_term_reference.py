@@ -38,7 +38,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "support"))
 
 from gridax import Mask2D, apply_mask
-from somax_reference import island
+from reference import island
 
 from sesmax_ocean.qg import BaroclinicQG, BarotropicQG, ReparameterizedQG
 from sesmax_ocean.scenarios import (

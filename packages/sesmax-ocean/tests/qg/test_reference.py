@@ -1,8 +1,7 @@
-"""The QG models give somax's numbers, on arrays and on located fields.
+"""The QG models give their reference numbers, on arrays and on located fields.
 
-What somax computed is in ``tests/reference``: from one random PV, the
-tendency, the state after 20 Heun steps and the diagnostics, with and without
-an island.
+The reference is in ``tests/reference``: from one random PV, the tendency, the
+state after 20 Heun steps and the diagnostics, with and without an island.
 """
 
 from __future__ import annotations
@@ -12,7 +11,7 @@ import pytest
 from equality import (
     CASES,
     SIZE,
-    assert_reproduces_somax,
+    assert_reproduces_reference,
     float64,
     initial_state,
     island_mask,
@@ -36,7 +35,7 @@ MODELS = {
 @pytest.mark.parametrize("located", [False, True], ids=["arrays", "cfields"])
 @pytest.mark.parametrize("case", ["nomask", "island"])
 @pytest.mark.parametrize("family", list(MODELS))
-def test_equal_to_somax(family: str, case: str, located: bool) -> None:
+def test_matches_reference(family: str, case: str, located: bool) -> None:
     model_class, state_class, dims = MODELS[family]
     with float64():
         mask = island_mask() if case == "island" else None
@@ -52,7 +51,7 @@ def test_equal_to_somax(family: str, case: str, located: bool) -> None:
             )
             for kind in ("given", "init")
         )
-        assert_reproduces_somax(model, given, state, family, case)
+        assert_reproduces_reference(model, given, state, family, case)
 
 
 @pytest.mark.parametrize("family", list(MODELS))

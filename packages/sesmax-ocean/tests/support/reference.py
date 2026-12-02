@@ -1,14 +1,13 @@
-"""Compare sesmax-ocean with the arrays somax computed.
+"""The cases of the reference gate, and how a result is held to its stored arrays.
 
-The arrays are in ``tests/reference/*.npz``, written by
-``tests/reference/make_reference.py`` with somax at 9cb19b3. That script runs
-in somax's environment and reads the cases from here, so this module imports
-nothing of sesmax.
+The arrays are in ``tests/reference/*.npz``, written by sesmax-ocean itself with
+``tests/reference/make_reference.py``. They hold what the models computed when they
+were written, so a change that moves a number fails here until the PR that makes it
+regenerates the family it moves.
 """
 
 from __future__ import annotations
 
-import math
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -16,28 +15,21 @@ from typing import Any
 
 import jax
 import numpy as np
+import yaml
 
 
 REFERENCE = Path(__file__).resolve().parents[1] / "reference"
-#: The relative difference over the interior cells a port may show in float64.
+#: The run configs of sesmax-ocean.
+CONFIG_DIRECTORY = Path(__file__).resolve().parents[2] / "configs"
+#: The relative difference over the interior cells a result may show in float64.
 RTOL = 1e-12
 
 #: Interior cells of every case.
 SIZE = {"nx": 16, "ny": 12}
 #: Steps of the Heun scheme from ``init`` to ``end``.
 N_STEPS = 20
-#: somax's radius (m) and rotation rate (1/s) of the Earth; sesmax-ocean takes
-#: geophysix's.
-RADIUS = 6_371_200.0
-OMEGA = 2.0 * math.pi / 86_164.0
-#: The band of the models on the sphere (degrees). finitevolX puts the T rows
-#: half a cell too far south (gridax#433), so somax runs half a cell further
-#: north.
+#: The band of the models on the sphere (degrees).
 LAT_RANGE = (-60.0, 60.0)
-HALF_CELL = 0.5 * (LAT_RANGE[1] - LAT_RANGE[0]) / SIZE["ny"]
-#: finitevolX's cell areas are ``R² cos φ Δλ Δφ``; the exact ones that gridax has
-#: are smaller by this factor, everywhere.
-EXACT_AREA = math.sin(math.radians(HALF_CELL)) / math.radians(HALF_CELL)
 #: ``family -> (arguments of create, time step)``.
 CASES: dict[str, tuple[dict[str, Any], float]] = {
     "eval": ({"Lx": 1e6, "Ly": 8e5, "beta": 1e-11, "bc": "wall"}, 0.0),
@@ -94,8 +86,6 @@ CASES: dict[str, tuple[dict[str, Any], float]] = {
     ),
     "spherical_sw": (
         {
-            "radius": RADIUS,
-            "omega": OMEGA,
             "lateral_viscosity": 1e4,
             "bottom_drag": 1e-6,
             "wind_amplitude": 1e-6,
@@ -104,8 +94,6 @@ CASES: dict[str, tuple[dict[str, Any], float]] = {
     ),
     "spherical_qg": (
         {
-            "radius": RADIUS,
-            "omega": OMEGA,
             "lateral_viscosity": 1e4,
             "bottom_drag": 1e-6,
             "wind_amplitude": 1e-12,
@@ -130,7 +118,7 @@ SPHERICAL: dict[str, dict[str, tuple[str, bool]]] = {
 }
 
 #: ``family -> case -> (bc, scheme, island)`` of the shallow-water models; a
-#: scheme is the name somax gives it.
+#: scheme is a key of ``SCHEMES``.
 SHALLOW_WATER: dict[str, dict[str, tuple[str, str, bool]]] = {
     "nonlinear_sw": {
         "periodic-upwind1": ("periodic", "upwind1", False),
@@ -156,6 +144,7 @@ SHALLOW_WATER: dict[str, dict[str, tuple[str, str, bool]]] = {
 #: The run configs, and the cells a side they are compared on. The dimensionless one
 #: refuses a grid on which its Stommel layer is narrower than a cell.
 CONFIGS: dict[str, int] = {
+    "decaying_turbulence_bt_qg": 16,
     "doublegyre_bc_qg": 16,
     "doublegyre_bc_qg_hires": 16,
     "doublegyre_bt_qg": 16,
@@ -167,6 +156,13 @@ CONFIGS: dict[str, int] = {
 }
 #: The steps of the first chunk.
 CHUNK = 20
+
+
+def config_spec(name: str) -> dict[str, Any]:
+    """A run config, on the grid of the reference."""
+    spec = yaml.safe_load((CONFIG_DIRECTORY / f"{name}.yaml").read_text("utf-8"))
+    spec["scenario"]["grid"] |= {"nx": CONFIGS[name], "ny": CONFIGS[name]}
+    return spec
 
 
 def load(family: str) -> dict[str, dict[str, dict[str, np.ndarray]]]:
@@ -182,7 +178,7 @@ def load(family: str) -> dict[str, dict[str, dict[str, np.ndarray]]]:
 def island(shape: tuple[int, int] = (14, 18)) -> np.ndarray:
     """The wet cells of the cases named ``island``, with the ghost ring.
 
-    For ``Mask2D.from_mask``, in gridax and in finitevolX. Not ``from_center``, which
+    For ``Mask2D.from_mask``. Not ``from_center``, which
     takes a field with NaN on land: every cell of a Boolean array is wet to it.
     """
     wet = np.zeros(shape, dtype=bool)
@@ -191,7 +187,7 @@ def island(shape: tuple[int, int] = (14, 18)) -> np.ndarray:
     return wet
 
 
-def assert_equal_to_somax(
+def assert_matches_reference(
     got: object, expected: np.ndarray, name: str, *, rtol: float = RTOL
 ) -> None:
     """``max |got - expected| / max |expected|`` over the interior is below ``rtol``.
@@ -208,7 +204,7 @@ def assert_equal_to_somax(
     scale = np.abs(expected).max()
     difference = np.abs(actual - expected).max()
     assert difference <= rtol * scale, (
-        f"{name}: relative difference {difference / scale:.1e} from somax"
+        f"{name}: relative difference {difference / scale:.1e} from the reference"
     )
 
 

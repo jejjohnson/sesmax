@@ -10,7 +10,7 @@ from __future__ import annotations
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from somax_reference import float64
+from reference import float64
 
 from sesmax_ocean.swm import (
     MultilayerShallowWater2D,

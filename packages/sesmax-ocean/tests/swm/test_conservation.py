@@ -14,8 +14,7 @@ import numpy as np
 import pytest
 from gridax import Mask2D, area_sum
 from gridax.schemes import WENO, Upwind
-from somax_numerics import with_somax_numerics
-from somax_reference import float64
+from reference import float64
 
 import sesmax_testing as sxt
 from sesmax_ocean.spherical import SphericalSWM, SphericalSWMState
@@ -53,7 +52,7 @@ def _masses(layers: tuple[int, ...]) -> dict[str, Any]:
     }
 
 
-def _case(name: str, bc: str | None, scheme, masked: bool, *, somax: bool = False):
+def _case(name: str, bc: str | None, scheme, masked: bool):
     model_class, state_class, layers = MODELS[name]
     kwargs = {} if bc is None else {"bc": bc}
     mask = _mask(bc != "wall") if masked else None
@@ -65,7 +64,7 @@ def _case(name: str, bc: str | None, scheme, masked: bool, *, somax: bool = Fals
         state = state_class(h=jnp.asarray(h), u=jnp.asarray(u), v=jnp.asarray(v))
     return sxt.Case(
         name=name,
-        model=with_somax_numerics(model) if somax else model,
+        model=model,
         state=state,
         dt=600.0,
         invariants=_masses(layers),
@@ -88,22 +87,6 @@ def _case(name: str, bc: str | None, scheme, masked: bool, *, somax: bool = Fals
 def test_the_net_mass_tendency_is_zero(name, bc, scheme, masked) -> None:
     for report in sxt.conservation(_case(name, bc, scheme, masked)):
         report.raise_if_failed()
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize(
-    ("name", "bc"),
-    [
-        ("nonlinear", "periodic"),
-        ("nonlinear", "wall"),
-        ("multilayer", "periodic"),
-        ("multilayer", "wall"),
-    ],
-)
-def test_the_somax_numerics_fail_the_mass_check(name, bc) -> None:
-    """somax lost mass on the outer ring of cells (rho of 2e-3 to 1e-2)."""
-    reports = sxt.conservation(_case(name, bc, Upwind(1), False, somax=True))
-    assert max(report.value for report in reports) > 1e-4
 
 
 def test_mass_is_conserved_through_a_run() -> None:

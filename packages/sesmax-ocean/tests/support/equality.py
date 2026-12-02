@@ -1,14 +1,12 @@
-"""Run a ported model beside the arrays somax computed.
+"""Run a model beside its stored reference arrays.
 
-Apart from `somax_reference`, which the reference script imports in somax's
-environment, because this module imports sesmax.
+`make_reference.py` writes the arrays with `compute_reference`, and the tests hold
+the models to them with `assert_matches_reference`, on arrays and on located fields.
 """
 
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Mapping
-from types import MappingProxyType
 from typing import Any
 
 import diffrax as dfx
@@ -16,13 +14,13 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 from gridax import CField, Mask2D
-from somax_numerics import with_somax_numerics
-from somax_reference import (
+from reference import (
     CASES,
+    CHUNK,
     N_STEPS,
     RTOL,
     SIZE,
-    assert_equal_to_somax,
+    assert_matches_reference,
     float64,
     island,
     load,
@@ -35,7 +33,9 @@ from sesmax_core.fields import values
 __all__ = [
     "CASES",
     "SIZE",
-    "assert_reproduces_somax",
+    "assert_reproduces_reference",
+    "compute_chunk",
+    "compute_reference",
     "float64",
     "initial_state",
     "island_mask",
@@ -82,9 +82,22 @@ def initial_state(
 
 
 @eqx.filter_jit
-def _run(model: Model, given: State, state: State, dt: float) -> dict[str, Any]:
-    """What the reference holds, computed by the ported model."""
-    # Not `integrate`, which fills the ghosts of what it returns, as somax's did not.
+def compute_reference(
+    model: Model, given: State, state: State, dt: float
+) -> dict[str, Any]:
+    """What the reference holds: the filled state, the tendency, the end, diagnostics.
+
+    Args:
+        model: The model of a case.
+        given: The state before its boundary conditions.
+        state: The state after them.
+        dt: The step of the Heun scheme.
+
+    Returns:
+        ``kind -> state or diagnostics``, with the kinds ``init``, ``tendency``,
+        ``end`` and ``diagnostics``.
+    """
+    # The steps of `integrate`, without the ghost fill it gives the saved states.
     solution = dfx.diffeqsolve(
         model.build_terms(),
         dfx.Heun(),
@@ -101,7 +114,19 @@ def _run(model: Model, given: State, state: State, dt: float) -> dict[str, Any]:
     }
 
 
-def assert_reproduces_somax(
+@eqx.filter_jit
+def compute_chunk(model: Model, state: State, dt: float) -> State:
+    """The end of a run config's first chunk, with the default Tsit5 stepper.
+
+    The steps of `integrate`, without the ghost fill it gives the saved states.
+    """
+    solution = dfx.diffeqsolve(
+        model.build_terms(), dfx.Tsit5(), 0.0, CHUNK * dt, dt, state
+    )
+    return jax.tree.map(lambda x: x[-1], solution.ys)
+
+
+def assert_reproduces_reference(
     model: Model,
     given: State,
     state: State,
@@ -109,30 +134,27 @@ def assert_reproduces_somax(
     case: str,
     *,
     rtol: float = RTOL,
-    factors: Mapping[str, float] = MappingProxyType({}),
 ) -> None:
     """The boundary conditions, the tendency, the end state, the diagnostics agree.
 
     Args:
-        model: The ported model.
+        model: The model of the case.
         given: The state of `initial_state` before its boundary conditions.
         state: The state of `initial_state`.
         family: A family of `CASES`.
         case: One of its cases.
         rtol: The relative difference allowed over the interior.
-        factors: What to multiply somax's value of a diagnostic by, where the two
-            differ by a known factor.
     """
     expected = load(family)[case]
-    got = _run(with_somax_numerics(model), given, state, CASES[family][1])
+    got = compute_reference(model, given, state, CASES[family][1])
     for field in dataclasses.fields(state):
         located = isinstance(getattr(state, field.name), CField)
         assert isinstance(getattr(got["tendency"], field.name), CField) == located
     for kind, tree in got.items():
         for field in dataclasses.fields(tree):
-            assert_equal_to_somax(
+            assert_matches_reference(
                 values(getattr(tree, field.name)),
-                expected[kind][field.name] * factors.get(field.name, 1.0),
+                expected[kind][field.name],
                 f"{family}/{case}/{kind}/{field.name}",
                 rtol=rtol,
             )

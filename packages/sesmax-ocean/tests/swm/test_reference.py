@@ -1,6 +1,6 @@
-"""The shallow-water models give somax's numbers, on arrays and located fields.
+"""The shallow-water models give their reference numbers, on arrays and located fields.
 
-What somax computed is in ``tests/reference``: from one random thickness and
+The reference is in ``tests/reference``: from one random thickness and
 velocity, the tendency, the state after 20 Heun steps and the diagnostics, in a
 periodic box, between walls and with an island. `ReparameterizedQG` is here too,
 because its state and its tendency are the multilayer model's.
@@ -13,14 +13,14 @@ import pytest
 from equality import (
     CASES,
     SIZE,
-    assert_reproduces_somax,
+    assert_reproduces_reference,
     float64,
     initial_state,
     island_mask,
 )
 from gridax import CField, StaggerMismatchError
 from gridax.schemes import WENO, Upwind
-from somax_reference import SHALLOW_WATER
+from reference import SHALLOW_WATER
 
 from sesmax_ocean.qg import ReparameterizedQG
 from sesmax_ocean.swm import (
@@ -53,7 +53,7 @@ POINTS = {"h": "T", "u": "U", "v": "V"}
     ("family", "case"),
     [(family, case) for family, cases in SHALLOW_WATER.items() for case in cases],
 )
-def test_equal_to_somax(family: str, case: str, located: bool) -> None:
+def test_matches_reference(family: str, case: str, located: bool) -> None:
     model_class, state_class, dims = MODELS[family]
     bc, scheme, has_island = SHALLOW_WATER[family][case]
     with float64():
@@ -75,7 +75,7 @@ def test_equal_to_somax(family: str, case: str, located: bool) -> None:
             )
             for kind in ("given", "init")
         )
-        assert_reproduces_somax(model, given, state, family, case)
+        assert_reproduces_reference(model, given, state, family, case)
 
 
 @pytest.mark.parametrize("family", list(MODELS))

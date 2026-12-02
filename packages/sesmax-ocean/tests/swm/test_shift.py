@@ -15,8 +15,7 @@ import numpy as np
 import pytest
 from gridax import Mask2D
 from gridax.schemes import WENO, Upwind
-from somax_numerics import with_somax_numerics
-from somax_reference import float64
+from reference import float64
 
 import sesmax_testing as sxt
 from sesmax_ocean.spherical import SphericalSWM, SphericalSWMState
@@ -84,7 +83,7 @@ def _interiors(name: str) -> dict[str, np.ndarray]:
     return interiors
 
 
-def _case(name: str, scheme: Any, *, somax: bool = False) -> sxt.Case:
+def _case(name: str, scheme: Any) -> sxt.Case:
     model_class, state_class, _, kwargs, _ = MODELS[name]
     with float64():
         model = model_class.create(nx=NX, ny=NY, scheme=scheme, **kwargs)
@@ -93,7 +92,7 @@ def _case(name: str, scheme: Any, *, somax: bool = False) -> sxt.Case:
         )
     return sxt.Case(
         name=name,
-        model=with_somax_numerics(model) if somax else model,
+        model=model,
         state=state,
         dt=600.0,
         periodic=("x",) if name == "spherical" else ("y", "x"),
@@ -104,15 +103,6 @@ def _case(name: str, scheme: Any, *, somax: bool = False) -> sxt.Case:
 @pytest.mark.parametrize("name", list(MODELS))
 def test_a_shifted_state_has_the_shifted_tendency(name, scheme) -> None:
     sxt.translation(_case(name, scheme)).raise_if_failed()
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("name", ["nonlinear", "multilayer"])
-def test_the_somax_numerics_fail_the_shift(name) -> None:
-    """somax's tendency was a quarter short in the first column (0.81 and 0.87)."""
-    report = sxt.translation(_case(name, Upwind(1), somax=True))
-    assert not report.passed
-    assert report.value > 0.1
 
 
 @pytest.mark.parametrize("scheme", [Upwind(1), WENO(5)], ids=["upwind1", "weno5"])
