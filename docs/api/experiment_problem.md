@@ -165,6 +165,32 @@ problem = sxe.Problem(
 values = sxe.observation_operator(track, model, window)(sxe.simulate(problem))
 ```
 
+## Learn a prior scale
+
+`bilevel` learns scales $\nu$ of a problem (a prior standard deviation, an error variance) by the gradient of an outer loss $\mathcal{L}(\hat{z}(\nu))$ through the estimate $\hat{z}(\nu) = \mathrm{argmin}_z \mathcal{J}(z; \nu)$, with argminax's `hypergradient` and an optax transform for $\nu$. The gradient is implicit, one linear solve with the inner Hessian per outer step, so the window needs forward-mode products: give the problem `adjoint=diffrax.DirectAdjoint()`, or argminax raises a `ValidationError` that names the default `RecursiveCheckpointAdjoint`. A gradient through an inner solve that did not converge is refused. Here $\nu$ is the logarithm of the prior standard deviation of the state, and the outer loss is the misfit on the observations held out of the inner cost; `misfit` is the square of `diagnostix.skill.rmse` over them.
+
+```python
+import optax
+
+# held_out: a (T, D_y) mask of the values left out of the inner cost
+inner = dataclasses.replace(
+    problem,
+    observations=dataclasses.replace(observations, mask=~held_out),
+    adjoint=dfx.DirectAdjoint(),
+)
+tuned = sxe.bilevel(
+    inner,
+    outer=lambda p, w: sxe.misfit(p, w, held_out),
+    # σ_x = e^ν
+    over=lambda p, nu: sxe.with_prior_std(p, "state", jnp.exp(nu[0])),
+    nu0=jnp.zeros(1),
+    method=sxe.Minimise(optx.BFGS(rtol=1e-10, atol=1e-10), posterior=False),
+    optimiser=optax.adam(0.2),
+    n_steps=20,
+)
+result = sxe.estimate(tuned.problem, method=sxe.Minimise(optx.BFGS(rtol=1e-8, atol=1e-8)))
+```
+
 A `Result` holds the estimate by path, the whitened Gauss–Newton posterior covariance $P = (I + J_r^\top J_r)^{-1}$ and the degrees of freedom for signal $d_s = D_z - \operatorname{tr} P$ (both from argminax), and the cost at the start, at the end and its expectation $\frac{1}{2} N_y$.
 
 ::: sesmax_experiment.problem
