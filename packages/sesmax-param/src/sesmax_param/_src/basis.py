@@ -204,6 +204,58 @@ class HatInTime(TemporalBasis):
         return jax.vmap(lambda values: jnp.interp(t, self.knots, values))(unit_values)
 
 
+class PiecewiseConstantInTime(TemporalBasis):
+    """Gate that holds one row of values over each step of a uniform time grid.
+
+        b_c(t) = V_kc,   k = ⌊(t - t₀) / Δt⌋,   t₀ + k Δt ≤ t < t₀ + (k + 1) Δt
+
+    Before the first step the first row is held, and after the last step the
+    last row. The values are fixed (not part of the control); they are stored as
+    an array leaf but excluded from gradients by :func:`control_filter`.
+
+    Attributes:
+        values: Values V of shape ``(T, m)``, one row per step.
+        t0: Start t₀ of the first step, a Python number.
+        dt: Length Δt > 0 of a step, a Python number.
+
+    Examples:
+        Two steps of length 0.5 from t = 1, with two atoms:
+
+        >>> import jax.numpy as jnp
+        >>> steps = PiecewiseConstantInTime(
+        ...     values=jnp.array([[1.0, 2.0], [3.0, 4.0]]), t0=1.0, dt=0.5
+        ... )
+        >>> steps.weights(1.2).tolist(), steps.weights(1.7).tolist()
+        ([1.0, 2.0], [3.0, 4.0])
+
+        Past the last step, its row is held:
+
+        >>> steps.weights(5.0).tolist()
+        [3.0, 4.0]
+    """
+
+    values: Float[Array, "T m"] = eqx.field(converter=jnp.asarray)
+    t0: float = eqx.field(static=True)
+    dt: float = eqx.field(static=True)
+
+    def __check_init__(self) -> None:
+        if not self.dt > 0.0:
+            raise ValueError(
+                f"PiecewiseConstantInTime: dt must be strictly positive; got {self.dt}."
+            )
+        if self.values.ndim != 2:
+            raise ValueError(
+                "PiecewiseConstantInTime: values must have shape (steps, atoms); "
+                f"got shape {self.values.shape}."
+            )
+
+    def weights(self, t: float) -> Float[Array, " m"]:
+        # k = ⌊(t - t₀) / Δt⌋, held inside 0, …, T - 1
+        step = jnp.floor((t - self.t0) / self.dt).astype(jnp.int32)
+        step = jnp.clip(step, 0, self.values.shape[0] - 1)
+        return self.values[step]
+
+
 class BasisForcing(ForcingProtocol):
     """Reduced-order forcing: a fixed space-time frame driven by a coefficient vector.
 

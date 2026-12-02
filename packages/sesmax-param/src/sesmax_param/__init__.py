@@ -7,6 +7,11 @@ out of ``sesmax_core`` (sesmax#261) and the parameterizations:
 - :mod:`sesmax_param.basis`: :class:`BasisForcing` and its vector version,
   the spatial and temporal bases with their per-mode priors, and the
   ``spatial_from_*`` constructors over functax's bases.
+- :mod:`sesmax_param.error`: :class:`ModelError`, model error as a forcing in
+  tendency units with a separable prior, and :func:`bias` (sesmax#264).
+- :mod:`sesmax_param.da`: :func:`to_vardax`, which hands a model error to
+  vardax with the step folded into the temporal modes, and :func:`coloured`,
+  an AR(1) model error; behind vardax, so not imported here.
 - :mod:`sesmax_param.forcing`: the wind-stress and wind-curl operators and
   :class:`SeasonalWindForcing`.
 - :mod:`sesmax_param.multiscale`: :func:`residual`, the subgrid tendency
@@ -32,6 +37,7 @@ from sesmax_param.basis import (
     FourierInTime,
     GaussianWindowsInTime,
     HatInTime,
+    PiecewiseConstantInTime,
     SpatialBasis,
     TemporalBasis,
     TransformedForcing,
@@ -49,6 +55,7 @@ from sesmax_param.basis import (
     spatial_from_wavelet,
     tile_in_time,
 )
+from sesmax_param.error import ModelError, bias
 from sesmax_param.forcing import (
     SeasonalWindForcing,
     WindCurl2D,
@@ -95,8 +102,10 @@ __all__ = [
     "LearnedViscosity",
     "LinearDrag",
     "MaskedGaussian",
+    "ModelError",
     "NeuralTendency",
     "Parameterization",
+    "PiecewiseConstantInTime",
     "QuadraticDrag",
     "RayleighRelaxation",
     "SeasonalWindForcing",
@@ -111,6 +120,7 @@ __all__ = [
     "WindStress3D",
     "WithPrior",
     "__version__",
+    "bias",
     "control_filter",
     "lognormal",
     "matern_spectral_density",

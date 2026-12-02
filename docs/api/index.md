@@ -49,8 +49,10 @@ The [capability index](capabilities.md) lists every public name on one page, wit
 
 | Page | Contents |
 |---|---|
-| [Bases](param_basis.md) | `SpatialBasis`, `TemporalBasis`, `BasisForcing`, `TransformedForcing`, `control_filter`, the vector versions; `ConstantInTime`, `FourierInTime`, `HatInTime`, `GaussianWindowsInTime`; the `spatial_from_*` constructors, `tile_in_time`, `matern_spectral_density` |
+| [Bases](param_basis.md) | `SpatialBasis`, `TemporalBasis`, `BasisForcing`, `TransformedForcing`, `control_filter`, the vector versions; `ConstantInTime`, `FourierInTime`, `HatInTime`, `PiecewiseConstantInTime`, `GaussianWindowsInTime`; the `spatial_from_*` constructors, `tile_in_time`, `matern_spectral_density` |
 | [Forcing](param_forcing.md) | `WindStress2D`, `WindStress3D`, `WindCurl2D`, `wind_stress_tendency`, `SeasonalWindForcing` |
+| [Model error](param_error.md) | `ModelError`, `bias` |
+| [Model error in vardax](param_da.md) | `to_vardax`, `coloured` (needs vardax) |
 | [Multiscale](param_multiscale.md) | `residual` |
 | [Parameterizations](param_parameterizations.md) | `Parameterization`, `LinearDrag`, `QuadraticDrag`, `RayleighRelaxation`, `HarmonicDiffusion`, `BiharmonicDiffusion`, `Hyperviscosity`, `NeuralTendency`, `Smagorinsky`, `LearnedViscosity` |
 | [Priors](param_priors.md) | `Gaussian`, `WithPrior`, `with_prior`, `lognormal`, `priors`, `path_name` |
