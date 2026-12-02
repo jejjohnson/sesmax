@@ -149,9 +149,23 @@ jobs:
       - name: Install dependencies
         # The dev group installs every workspace package (as editable members).
         run: uv sync --group dev
+      # Most of a fast test's time is JAX compiling a model. JAX's persistent
+      # compilation cache keeps the compiled programs between runs; an entry is
+      # keyed by the program and the JAX version, so a stale one is never used.
+      - name: Restore the JAX compilation cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/jax-cache
+          key: jax-${{ matrix.package }}-${{ matrix.python }}-${{ hashFiles('uv.lock') }}-${{ github.sha }}
+          restore-keys: |
+            jax-${{ matrix.package }}-${{ matrix.python }}-${{ hashFiles('uv.lock') }}-
+            jax-${{ matrix.package }}-${{ matrix.python }}-
       - name: Run tests with coverage
         env:
           PACKAGE: ${{ matrix.package }}
+          JAX_COMPILATION_CACHE_DIR: ${{ runner.temp }}/jax-cache
+          JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS: "0"
+          JAX_PERSISTENT_CACHE_MIN_ENTRY_SIZE_BYTES: "0"
         run: |
           module="${PACKAGE//-/_}"
           uv run pytest -m "not slow and not integration" \
