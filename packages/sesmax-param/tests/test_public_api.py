@@ -15,7 +15,18 @@ import pytest
 import sesmax_param
 
 
-SUBMODULES = ["basis", "forcing", "multiscale", "parameterizations", "priors"]
+SUBMODULES = [
+    "basis",
+    "da",
+    "error",
+    "forcing",
+    "multiscale",
+    "parameterizations",
+    "priors",
+]
+
+# Modules behind an optional dependency, kept out of the top-level namespace.
+OPTIONAL = {"da"}
 
 
 def test_version_is_a_dotted_string() -> None:
@@ -47,7 +58,10 @@ def test_submodule_all_is_sorted_and_exported(name: str) -> None:
     module = importlib.import_module(f"sesmax_param.{name}")
     assert module.__all__ == sorted(module.__all__)
     for exported in module.__all__:
-        assert getattr(sesmax_param, exported) is getattr(module, exported)
+        if name in OPTIONAL:
+            assert not hasattr(sesmax_param, exported)
+        else:
+            assert getattr(sesmax_param, exported) is getattr(module, exported)
 
 
 def test_package_is_typed() -> None:
