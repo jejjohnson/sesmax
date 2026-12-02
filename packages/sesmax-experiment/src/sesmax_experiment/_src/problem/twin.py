@@ -27,7 +27,8 @@ class TwinResult(eqx.Module):
     Attributes:
         result: The estimate.
         truth: The true value of each unknown, by path, in the coordinates of
-            the estimate (a leaf that carries a prior in its stored ones).
+            the estimate (a leaf that carries a prior in its stored ones); for
+            a filter, the state at the last saved time.
         rmse: The RMS error of the estimate, by path.
         prior_rmse: The RMS error of the prior mean, by path.
         observations: The synthetic observations the estimate was made from.
@@ -83,7 +84,10 @@ def twin(
     ``y = h(x_truth) + eps`` from its own operator, error and mask, with
     ``key``, and ``method`` estimates the unknowns of the problem from them.
     The model that makes the truth must not be the one that assimilates it,
-    or the twin shows the method in its best case.
+    or the twin shows the method in its best case. A filter, whose result
+    carries a ``trajectory``, estimates the state at the last saved time, so
+    its state is compared with the truth there, and the prior mean of the
+    state with the background run over the window by the problem's model.
 
     A retrieval (``model=None``, ``Window.at``) has no model to make the
     truth: ``truth`` is ``None``, the true state is ``start`` and is observed
@@ -163,6 +167,12 @@ def twin(
     true_problem = dataclasses.replace(problem, model=truth, state=x0)
     prior = problem.decode(jnp.zeros(problem.size))
     truth_by_path = {path: true_problem._target(path) for path in prior}
+    if result.trajectory is not None:
+        # a filter estimates the state at the last saved time: compare it,
+        # and the background run free over the window, with the truth there
+        truth_by_path[STATE] = jax.tree.map(lambda leaf: leaf[-1], trajectory)
+        free = window.run(problem.model, prior[STATE])
+        prior = {**prior, STATE: jax.tree.map(lambda leaf: leaf[-1], free)}
     return TwinResult(
         result=result,
         truth=truth_by_path,
