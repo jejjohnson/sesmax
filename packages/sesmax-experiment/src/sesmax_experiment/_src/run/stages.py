@@ -44,6 +44,42 @@ def n_steps(t0: float, t1: float, dt: float) -> int:
     return max(1, math.ceil((t1 - t0) / dt - _STEP_SLACK))
 
 
+_COUNTS = ("num_steps", "num_accepted_steps", "num_rejected_steps")
+
+
+def _member_counts(solution: dfx.Solution) -> dict[str, tuple[int, ...]]:
+    """Each member's step counts, as ``members_<count>`` tuples."""
+    out: dict[str, tuple[int, ...]] = {}
+    for key in _COUNTS:
+        value = (solution.stats or {}).get(key)
+        if value is not None:
+            out[f"members_{key}"] = tuple(int(n) for n in np.asarray(value).reshape(-1))
+    return out
+
+
+def _live_stats(
+    stats: dict[str, Any], alive: np.ndarray, solved: tuple[bool, ...]
+) -> dict[str, Any]:
+    """The chunk's statistics over the members that were live and solved.
+
+    A held member is still integrated under ``vmap``, so the counts over every
+    member overstate the work of the live ones (sesmax#390). The counts are those
+    of the live member that succeeded and took the most steps, and the result is
+    successful only if every member live at the start of the chunk succeeded.
+    """
+    ok = np.asarray(solved, dtype=bool)
+    counted = alive & ok
+    out = dict(stats)
+    if counted.any():
+        for key in _COUNTS:
+            each = stats.get(f"members_{key}")
+            if each is not None:
+                out[key] = int(np.asarray(each)[counted].max())
+    if alive.any():
+        out["result_successful"] = bool(ok[alive].all())
+    return out
+
+
 def solver_stats(solution: dfx.Solution) -> dict[str, Any]:
     """A solution's statistics as host numbers, as far as there are any.
 
@@ -51,7 +87,7 @@ def solver_stats(solution: dfx.Solution) -> dict[str, Any]:
     took the most steps, and the result is successful only if every member's is.
     """
     out: dict[str, Any] = {}
-    for key in ("num_steps", "num_accepted_steps", "num_rejected_steps"):
+    for key in _COUNTS:
         value = (solution.stats or {}).get(key)
         if value is not None:
             with contextlib.suppress(TypeError, ValueError):
@@ -95,7 +131,9 @@ class AdvanceChunk(StatefulOperator):
     chunks fall. A ``stepsize_controller`` sets its own steps.
 
     With ``members`` the state holds that many members on a leading axis, and the
-    chunk is mapped over it, in one compiled call.
+    chunk is mapped over it, in one compiled call; ``info.stats`` then also holds
+    each member's success (``members_successful``) and step counts
+    (``members_num_steps`` and the like), which :class:`RunMonitors` reads.
 
     Args:
         model: The model.
@@ -152,6 +190,7 @@ class AdvanceChunk(StatefulOperator):
         if self.members is not None:
             ok = np.asarray(solution.result == dfx.RESULTS.successful)
             stats["members_successful"] = tuple(bool(b) for b in ok.reshape(-1))
+            stats |= _member_counts(solution)
         info = ChunkInfo(
             index=index,
             n_chunks=self.timeline.n_chunks,
@@ -217,7 +256,10 @@ class RunMonitors(Operator):
     the whole ensemble. The frame records the survival fraction, the share of
     members that have not failed, as ``members.survival``, and the time each
     member failed, the end of the chunk in which it did, as ``failure_time``; the
-    numbers of the per-member monitors are not recorded.
+    numbers of the per-member monitors are not recorded. The solver statistics
+    the monitors and the later stages see are those of the members that were
+    live at the start of the chunk and succeeded in it: a held member is still
+    integrated, but its steps are not counted.
 
     Args:
         model: The model the monitors see.
@@ -302,11 +344,17 @@ class RunMonitors(Operator):
         return frame
 
     def _apply_members(self, frame: ChunkFrame) -> ChunkFrame:
+        solved = frame.info.stats.get("members_successful")
+        if solved is not None:
+            # the members held before this chunk did no work the run counts
+            info = dataclasses.replace(
+                frame.info, stats=_live_stats(frame.info.stats, self._alive, solved)
+            )
+            frame = dataclasses.replace(frame, info=info)
         whole = _ask(self._whole, self.model, frame.state, frame.info)
         messages = [*frame.messages, *whole.messages]
         host = jtu.tree_map(np.asarray, frame.state)
         failure: str | None = None
-        solved = frame.info.stats.get("members_successful")
         for index in np.flatnonzero(self._alive):
             if solved is not None and not solved[index]:
                 self._alive[index] = False
