@@ -28,7 +28,8 @@ from gridax.stencils import interior
 from jaxtyping import Array, Float, PyTree
 
 from sesmax_core import as_parameter
-from sesmax_param._src.parameterizations._base import Parameterization, tendency_of
+from sesmax_core.fields import tendency_of
+from sesmax_param._src.parameterizations._base import Parameterization
 
 
 Wall = Literal["closed", "periodic"]
