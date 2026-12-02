@@ -148,7 +148,8 @@ class TestViscosity:
         flow = Flow(u=jnp.asarray(a * x), v=jnp.asarray(-a * y))
         nu = Smagorinsky(c, grid=grid).viscosity(flow)
         delta2 = float(grid.spacing("x")) * float(grid.spacing("y"))
-        np.testing.assert_allclose(nu[1:-1, 1:-1], c**2 * delta2 * 2 * a, rtol=1e-12)
+        # the cells next to a wall read the wall faces as zero (no normal flow)
+        np.testing.assert_allclose(nu[2:-2, 2:-2], c**2 * delta2 * 2 * a, rtol=1e-12)
         assert float(jnp.abs(nu[0]).max()) == 0.0
 
     def test_learned_viscosity_is_never_negative(self):
@@ -265,3 +266,45 @@ class TestChecks:
         term = LearnedViscosity(lambda x: x, grid=_grid())
         with pytest.raises(ValueError, match="one viscosity per cell"):
             term(0.0, _random(_grid()))
+
+
+class TestWallsAndLand:
+    """The closed-wall closure reads the velocity as `stress_divergence` does."""
+
+    def _island(self, n=16):
+        grid = gridax.CartesianCGrid2D.from_interior(n, n, 2 * np.pi, 2 * np.pi)
+        m = np.ones(grid.shape, dtype=bool)
+        m[0] = m[-1] = False
+        m[:, 0] = m[:, -1] = False
+        m[6:10, 6:10] = False
+        return grid, gridax.Mask2D.from_mask(m)
+
+    def test_nan_on_land_is_finite_and_dry_is_zero(self):
+        grid, mask = self._island()
+        wu, wv = mask.wet(at="U"), mask.wet(at="V")
+        u0, v0 = np.random.default_rng(0).standard_normal((2, *grid.shape))
+        flow = Flow(u=jnp.where(wu, u0, jnp.nan), v=jnp.where(wv, v0, jnp.nan))
+        term = Smagorinsky(0.17, grid=grid, mask=mask)
+        out = term(0.0, flow)
+        assert bool(jnp.isfinite(out.u).all()) and bool(jnp.isfinite(out.v).all())
+        assert float(jnp.abs(jnp.where(wu, 0.0, out.u)).max()) == 0.0
+        assert float(jnp.abs(jnp.where(wv, 0.0, out.v)).max()) == 0.0
+        w = jax.random.normal(jax.random.key(3), grid.shape)
+        g = jax.grad(lambda f: jnp.sum(w * term(0.0, f).u))(flow)
+        assert bool(jnp.isfinite(g.u).all()) and bool(jnp.isfinite(g.v).all())
+
+    def test_tendency_ignores_the_wall_faces(self):
+        grid = gridax.CartesianCGrid2D.from_interior(16, 16, 2 * np.pi, 2 * np.pi)
+        u, v = np.random.default_rng(1).standard_normal((2, *grid.shape))
+        u0, v0 = u.copy(), v.copy()
+        u0[:, [0, -2, -1]] = 0.0
+        u0[[0, -1], :] = 0.0
+        v0[[0, -2, -1], :] = 0.0
+        v0[:, [0, -1]] = 0.0
+        term = Smagorinsky(0.17, grid=grid)
+        a, b = term(0.0, Flow(u=u, v=v)), term(0.0, Flow(u=u0, v=v0))
+        np.testing.assert_array_equal(a.u, b.u)
+        np.testing.assert_array_equal(a.v, b.v)
+        np.testing.assert_array_equal(
+            term.viscosity(Flow(u=u, v=v)), term.viscosity(Flow(u=u0, v=v0))
+        )

@@ -22,6 +22,7 @@ import equinox as eqx
 import gridax
 import jax
 import jax.numpy as jnp
+import numpy as np
 from gridax import CartesianCGrid2D, Mask2D
 from gridax.stencils import interior
 from jaxtyping import Array, Float, PyTree
@@ -54,14 +55,34 @@ def _check(fields: tuple[str, ...], wall: str, mask: Mask2D | None, name: str) -
 
 
 def _velocity(
-    state: PyTree, fields: tuple[str, ...], grid: CartesianCGrid2D, wall: Wall
+    state: PyTree,
+    fields: tuple[str, ...],
+    grid: CartesianCGrid2D,
+    wall: Wall,
+    mask: Mask2D | None = None,
 ) -> tuple[Float[Array, "Ny Nx"], Float[Array, "Ny Nx"]]:
-    """``(u, v)`` from the state, with their ghost rings filled if periodic."""
+    """``(u, v)`` from the state, as `gridax.stress_divergence` reads them.
+
+    Periodic: the ghost rings are filled. Closed: the velocity on the wall faces
+    and on the dry faces is zero, with ``jnp.where`` so that a NaN on land never
+    reaches a strain or a gradient.
+    """
     u, v = (jnp.asarray(getattr(state, name)) for name in fields)
     if wall == "periodic":
         u = gridax.fill_ghosts(u, grid, _PERIODIC, stagger="U")
         v = gridax.fill_ghosts(v, grid, _PERIODIC, stagger="V")
-    return u, v
+        return u, v
+    # the faces strictly inside the walls, as in gridax.stress_divergence
+    at_u = np.zeros(u.shape[-2:], dtype=bool)
+    at_v = np.zeros(v.shape[-2:], dtype=bool)
+    at_u[1:-1, 1:-2] = True
+    at_v[1:-2, 1:-1] = True
+    if mask is None:
+        wet_u, wet_v = jnp.asarray(at_u), jnp.asarray(at_v)
+    else:
+        wet_u = mask.wet(at="U") & at_u
+        wet_v = mask.wet(at="V") & at_v
+    return jnp.where(wet_u, u, 0.0), jnp.where(wet_v, v, 0.0)
 
 
 def _stress(
@@ -73,7 +94,7 @@ def _stress(
     mask: Mask2D | None,
 ) -> PyTree:
     """The tendency ``∇·(2 nu E)`` of the named ``(u, v)``, zero in the others."""
-    u, v = _velocity(state, fields, grid, wall)
+    u, v = _velocity(state, fields, grid, wall, mask)
     if wall == "periodic":
         # a nu computed from the flow has a zero ghost ring: wrap it
         nu = gridax.fill_ghosts(nu, grid, _PERIODIC)
@@ -105,6 +126,13 @@ class Smagorinsky(Parameterization):
 
     Forward Euler is stable for ``Δt ≤ Δ² / (4 max nu_S)``; ``nu_S`` changes with
     the flow, so the bound does too.
+
+    The grid is a leaf, like the grids of the other terms, so ``eqx.filter_grad``
+    gives its spacing arrays non-zero gradients and an optimiser over every
+    inexact array would move the grid. Train only the coefficient: select them with
+    ``eqx.partition`` and a filter that is true on those leaves
+    (`sesmax_core.trainable_mask` leaves out only leaves under ``NonTrainable``,
+    so it does not exclude the grid on its own).
 
     Attributes:
         coefficient: The Smagorinsky constant ``C_S`` (about 0.1 to 0.2), a
@@ -152,7 +180,7 @@ class Smagorinsky(Parameterization):
 
     def viscosity(self, state: PyTree) -> Float[Array, "Ny Nx"]:
         """The Smagorinsky viscosity ``nu_S = (C_S Δ)² ‖S‖`` at T, zero ghost ring."""
-        u, v = _velocity(state, self.fields, self.grid, self.wall)
+        u, v = _velocity(state, self.fields, self.grid, self.wall, self.mask)
         grid = self.grid
         # D_T = δₓu - δ_y v   at T   (Ny, Nx)
         tension = gridax.tensor_strain(u, v, grid, mask=self.mask)
@@ -192,6 +220,13 @@ class LearnedViscosity(Parameterization):
     Equinox module keeps its weights as leaves of the term, so
     ``eqx.filter_grad`` reaches them, and ``with_prior`` puts a prior on one.
 
+    The grid is a leaf, like the grids of the other terms, so ``eqx.filter_grad``
+    gives its spacing arrays non-zero gradients and an optimiser over every
+    inexact array would move the grid. Train only the network: select them with
+    ``eqx.partition`` and a filter that is true on those leaves
+    (`sesmax_core.trainable_mask` leaves out only leaves under ``NonTrainable``,
+    so it does not exclude the grid on its own).
+
     Attributes:
         network: The map ``(2, Ny, Nx) → (Ny, Nx)`` before the softplus.
         grid: A 2-D Cartesian C-grid.
@@ -228,7 +263,7 @@ class LearnedViscosity(Parameterization):
 
     def viscosity(self, state: PyTree) -> Float[Array, "Ny Nx"]:
         """The viscosity ``nu = softplus(g([u, v]))`` at T, zero ghost ring."""
-        u, v = _velocity(state, self.fields, self.grid, self.wall)
+        u, v = _velocity(state, self.fields, self.grid, self.wall, self.mask)
         # x = [u, v]   (2, Ny, Nx)
         x = jnp.stack([u, v])
         y = self.network(x)
