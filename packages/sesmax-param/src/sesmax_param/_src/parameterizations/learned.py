@@ -8,14 +8,40 @@ import equinox as eqx
 import gridax
 import jax
 import jax.numpy as jnp
+from gridax import Mask2D, Mask3D
 from gridax.stencils import interior
 from jaxtyping import Array, PyTree
 
+from sesmax_param._src._cgrid import mask_where
 from sesmax_param._src.parameterizations._base import Parameterization, tendency_of
 
 
 def _names(value: str | tuple[str, ...] | list[str]) -> tuple[str, ...]:
     return (value,) if isinstance(value, str) else tuple(value)
+
+
+def _points(points: tuple[str, ...], fields: tuple[str, ...]) -> tuple[str, ...]:
+    """One point per field: a single point is the point of every field."""
+    return points * len(fields) if len(points) == 1 else points
+
+
+def _zero_walls(y: Array, at: str) -> Array:
+    """Zero the faces of a closed box that sit on its walls.
+
+    With the ghost ring zero, the west, south and bottom wall faces are
+    already zero (index 0); the east, north and top ones are the last
+    interior index, ``-2``, of the axis the point is staggered along.
+    """
+    if at in ("U", "X"):
+        # u[..., j, Nx-2] = 0   (east wall)
+        y = y.at[..., -2].set(0.0)
+    if at in ("V", "X"):
+        # v[..., Ny-2, i] = 0   (north wall)
+        y = y.at[..., -2, :].set(0.0)
+    if at == "W":
+        # w[Nz-2, j, i] = 0   (top wall)
+        y = y.at[..., -2, :, :].set(0.0)
+    return y
 
 
 class NeuralTendency(Parameterization):
@@ -34,10 +60,23 @@ class NeuralTendency(Parameterization):
     Equinox module, from ``eqx.nn`` or geonnax, keeps its weights as leaves
     of the term, so ``eqx.filter_grad`` reaches them through a model run,
     and a prior goes on a weight with ``with_prior`` as on a coefficient.
-    The fields are stacked as they are, at their own points of a C-grid and
-    with their ghost rings; fill land before, since a NaN reaches every
-    output a convolution sees it from. On a grid the tendency's ghost ring is
-    zero, as for the other terms.
+    The fields are stacked as they are, at their own points of a C-grid
+    and with their ghost rings. ``input_locations`` and ``locations`` name
+    those points (``"T"``, ``"U"``, ``"V"``, ``"X"``, or ``"W"`` in 3-D),
+    one per field or one for all. On a grid the tendency's ghost ring is
+    zero, as for the other terms, and a field at U, V, X or W is also zero
+    on the faces that sit on the walls of the box, so the closure pushes
+    no flow through a wall. A mask zeroes each input at its dry points
+    before the network sees it (so NaN-filled land reaches neither the
+    tendency nor its gradient) and each output at its dry points.
+
+    A pointwise network pairs the values of its channels at one index, and
+    on a C-grid the points U, V and T of one index are half a cell apart, so
+    with ``pointwise=True`` every input and output must be at one point;
+    ``mixed_points=True`` accepts the pairing anyway. To pair ``u`` and
+    ``v`` at one point, interpolate them into the state first (as
+    `QuadraticDrag` does inside), or use a network that sees the whole
+    field.
 
     For a drag whose rate is learned point by point, use `LinearDrag` with a
     field of coefficients; this term is for a law whose form is learned.
@@ -49,8 +88,15 @@ class NeuralTendency(Parameterization):
         outputs: The names of the fields whose tendency it gives, one
             channel each.
         pointwise: Whether the network is applied to each point.
-        grid: A gridax grid whose ghost ring the tendency leaves at zero, or
-            ``None``.
+        locations: The point of each output field, or one point for all;
+            ``"T"`` by default.
+        input_locations: The point of each input field, or one point for
+            all; ``"T"`` by default.
+        mixed_points: With ``pointwise=True``, whether fields at different
+            points may be paired; ``False`` refuses it.
+        grid: A gridax grid whose ghost ring (and, at U, V, X and W, whose
+            wall faces) the tendency leaves at zero, or ``None``.
+        mask: The wet points of ``grid``, or ``None``.
 
     Examples:
         >>> import equinox as eqx
@@ -73,7 +119,15 @@ class NeuralTendency(Parameterization):
     inputs: tuple[str, ...] = eqx.field(static=True, converter=_names)
     outputs: tuple[str, ...] = eqx.field(static=True, converter=_names)
     pointwise: bool = eqx.field(static=True, default=False)
+    locations: tuple[str, ...] = eqx.field(
+        static=True, default=("T",), converter=_names
+    )
+    input_locations: tuple[str, ...] = eqx.field(
+        static=True, default=("T",), converter=_names
+    )
+    mixed_points: bool = eqx.field(static=True, default=False)
     grid: object | None = None
+    mask: Mask2D | Mask3D | None = None
 
     def __check_init__(self) -> None:
         if not self.inputs or not self.outputs:
@@ -81,11 +135,37 @@ class NeuralTendency(Parameterization):
                 "NeuralTendency needs at least one input and one output field; "
                 f"got inputs={self.inputs!r} and outputs={self.outputs!r}."
             )
+        for name, points, fields in (
+            ("locations", self.locations, self.outputs),
+            ("input_locations", self.input_locations, self.inputs),
+        ):
+            if len(points) not in (1, len(fields)):
+                raise ValueError(
+                    f"NeuralTendency's {name} needs one point, or one per field "
+                    f"of {fields!r}; got {points!r}."
+                )
+        at = set(self.locations) | set(self.input_locations)
+        if self.pointwise and len(at) > 1 and not self.mixed_points:
+            raise ValueError(
+                "A pointwise NeuralTendency pairs the values of every channel at "
+                f"one index, but its fields are at the points {sorted(at)!r}, half "
+                "a cell apart; put them at one point (interpolate them into the "
+                "state first), use a network that sees the whole field, or pass "
+                "mixed_points=True to pair them anyway."
+            )
 
     def __call__(self, t: float, state: PyTree, args: PyTree | None = None) -> PyTree:
         """The network's tendency, zero in the fields it does not name."""
+        fields = [jnp.asarray(getattr(state, f)) for f in self.inputs]
+        if self.mask is not None:
+            # x_c = 0 at the dry points of its location   (*grid)
+            at_in = _points(self.input_locations, self.inputs)
+            fields = [
+                mask_where(f, self.mask.wet(at=a))
+                for f, a in zip(fields, at_in, strict=True)
+            ]
         # x = [x_1, …, x_C_in]   (C_in, *grid)
-        x = jnp.stack([jnp.asarray(getattr(state, f)) for f in self.inputs])
+        x = jnp.stack(fields)
         if self.pointwise:
             # y[:, p] = g(x[:, p]) at each point p   (C_out, *grid)
             flat = x.reshape(x.shape[0], -1)
@@ -101,7 +181,16 @@ class NeuralTendency(Parameterization):
                 f"{expected}, one channel per output field {self.outputs!r} on "
                 "the grid of the inputs."
             )
+        at_out = _points(self.locations, self.outputs)
         if self.grid is not None:
             # zero ghost ring   (C_out, *grid)
             y = interior(gridax.interior(y, self.grid), y)
+            # zero wall faces   (*grid) each
+            y = [_zero_walls(yc, a) for yc, a in zip(y, at_out, strict=True)]
+        if self.mask is not None:
+            # y_c = 0 at the dry points of its location   (*grid) each
+            y = [
+                mask_where(yc, self.mask.wet(at=a))
+                for yc, a in zip(y, at_out, strict=True)
+            ]
         return tendency_of(state, dict(zip(self.outputs, y, strict=True)))

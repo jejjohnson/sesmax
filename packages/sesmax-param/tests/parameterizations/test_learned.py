@@ -121,6 +121,65 @@ class TestNeuralTendency:
         ring = out.u.at[1:-1, 1:-1].set(0.0)
         np.testing.assert_array_equal(ring, 0.0)
 
+    def test_in_a_closed_box_no_flow_goes_through_a_wall(self):
+        # A network of ones: du is 1 on every interior U face but the east wall
+        # (Nx-2), dv on every interior V face but the north wall (Ny-2).
+        grid = gridax.CartesianCGrid2D.from_interior(4, 3, 4.0, 3.0)
+        term = NeuralTendency(
+            jnp.ones_like,
+            inputs=("u", "v"),
+            outputs=("u", "v"),
+            locations=("U", "V"),
+            grid=grid,
+        )
+        out = term(0.0, Flow(*_velocity((grid.Ny, grid.Nx), seed=6)))
+        np.testing.assert_array_equal(out.u[1:-1, -2], 0.0)
+        np.testing.assert_array_equal(out.v[-2, 1:-1], 0.0)
+        np.testing.assert_array_equal(out.u[1:-1, 1:-2], 1.0)
+        np.testing.assert_array_equal(out.v[1:-2, 1:-1], 1.0)
+
+    def test_a_mask_zeroes_land_in_and_out(self):
+        grid = gridax.CartesianCGrid2D.from_interior(4, 4, 4.0, 4.0)
+        wet = np.ones((grid.Ny, grid.Nx), dtype=bool)
+        wet[2:4, 2:4] = False
+        mask = gridax.Mask2D.from_mask(wet)
+        term = NeuralTendency(
+            lambda x: x + 1.0,
+            inputs=("u", "v"),
+            outputs=("u", "v"),
+            locations=("U", "V"),
+            input_locations=("U", "V"),
+            grid=grid,
+            mask=mask,
+        )
+        u, v = _velocity((grid.Ny, grid.Nx), seed=7)
+        u = jnp.where(mask.wet(at="U"), u, jnp.nan)
+        v = jnp.where(mask.wet(at="V"), v, jnp.nan)
+        out = term(0.0, Flow(u=u, v=v))
+        np.testing.assert_array_equal(np.asarray(out.u)[~mask.wet(at="U")], 0.0)
+        np.testing.assert_array_equal(np.asarray(out.v)[~mask.wet(at="V")], 0.0)
+        assert bool(jnp.isfinite(out.u).all() & jnp.isfinite(out.v).all())
+
+    def test_pointwise_refuses_fields_at_different_points(self):
+        with pytest.raises(ValueError, match="half a cell apart"):
+            NeuralTendency(
+                _mlp(2, 2),
+                inputs=("u", "v"),
+                outputs=("u", "v"),
+                pointwise=True,
+                input_locations=("U", "V"),
+            )
+        term = NeuralTendency(
+            _mlp(2, 2),
+            inputs=("u", "v"),
+            outputs=("u", "v"),
+            pointwise=True,
+            input_locations=("U", "V"),
+            locations=("U", "V"),
+            mixed_points=True,
+        )
+        assert term.mixed_points
+
     def test_a_wrong_number_of_channels_says_what_it_needs(self):
         term = NeuralTendency(
             _mlp(2, 3), inputs=("u", "v"), outputs=("u", "v"), pointwise=True
@@ -158,11 +217,13 @@ class TestNeuralTendency:
         from sesmax_core.train import rollout
 
         base = LinearSWM2DTermModel.create(nx=8, ny=8, Lx=1e6, Ly=1e6)
+        conv = eqx.nn.Conv2d(2, 2, kernel_size=3, padding=1, key=jax.random.key(0))
         closure = NeuralTendency(
-            _mlp(2, 2),
+            conv,
             inputs=("u", "v"),
             outputs=("u", "v"),
-            pointwise=True,
+            locations=("U", "V"),
+            input_locations=("U", "V"),
             grid=base.grid,
         )
         model = LinearSWM2DTermModel(terms=base.terms + 1e-6 * closure, grid=base.grid)
