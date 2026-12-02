@@ -96,6 +96,8 @@ def tendency_of(state: PyTree, fields: Mapping[str, Any]) -> PyTree:
     Args:
         state: The state the tendency is of.
         fields: The tendency of each named field, an array or a `gridax.CField`.
+            An array given for a field that is a `gridax.CField` is placed on
+            that field's point, where the tendency of a field always sits.
 
     Returns:
         A pytree with the structure of ``state``.
@@ -114,8 +116,15 @@ def tendency_of(state: PyTree, fields: Mapping[str, Any]) -> PyTree:
     """
     zeros = jtu.tree_map(jnp.zeros_like, state)
     names = tuple(fields)
+
+    def at_point(name: str) -> Any:
+        like, value = getattr(state, name), fields[name]
+        if is_field(like) and not is_field(value):
+            return like.with_data(value)
+        return value
+
     return eqx.tree_at(
         lambda s: [getattr(s, name) for name in names],
         zeros,
-        [fields[name] for name in names],
+        [at_point(name) for name in names],
     )

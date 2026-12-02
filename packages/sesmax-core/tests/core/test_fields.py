@@ -305,3 +305,23 @@ def test_a_tendency_of_some_fields_is_zero_in_the_others() -> None:
     np.testing.assert_array_equal(values(tendency.u), 3.0)
     assert tendency.h.loc == "T"
     np.testing.assert_array_equal(values(tendency.h), 0.0)
+
+
+def test_an_array_tendency_of_a_located_field_sits_on_its_point() -> None:
+    """An array given for a `CField` comes back on that field's point."""
+    from sesmax_core import State
+
+    zeros = jnp.zeros((3, 4))
+
+    class Pair(State):
+        h: CField
+        u: CField
+
+    state = Pair(
+        h=CField(zeros + 1.0, ("y", "x"), loc="T"),
+        u=CField(zeros + 2.0, ("y", "x"), loc="U"),
+    )
+    tendency = tendency_of(state, {"u": zeros + 3.0})
+    assert jax.tree.structure(tendency) == jax.tree.structure(state)
+    assert tendency.u.loc == "U"
+    np.testing.assert_array_equal(values(tendency.u), 3.0)

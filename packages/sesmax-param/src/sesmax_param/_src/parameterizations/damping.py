@@ -8,7 +8,7 @@ from gridax import CartesianCGrid2D, CartesianCGrid3D, Mask2D, Mask3D
 from jaxtyping import Array, Float, PyTree
 
 from sesmax_core import as_parameter
-from sesmax_core.fields import tendency_of
+from sesmax_core.fields import tendency_of, values
 from sesmax_param._src.parameterizations._base import Parameterization
 from sesmax_param._src.parameterizations._stencils import rayleigh_2d, rayleigh_3d
 
@@ -55,18 +55,18 @@ class RayleighRelaxation(Parameterization):
 
     def __call__(self, t: float, state: PyTree, args: PyTree | None = None) -> PyTree:
         """The relaxation tendency, zero in the fields it does not name."""
-        r, q_ref = self.coefficient, self.reference
-        values = {}
+        r, q_ref = self.coefficient, values(self.reference)
+        out = {}
         for name in self.fields:
-            q = getattr(state, name)
+            q = values(getattr(state, name))
             if self.grid is None:
                 # dq/dt = -r q, or -r (q - q_ref)
-                values[name] = -r * q if q_ref is None else -r * (q - q_ref)
+                out[name] = -r * q if q_ref is None else -r * (q - q_ref)
             elif isinstance(self.grid, CartesianCGrid3D):
-                values[name] = rayleigh_3d(q, r, q_ref, self.grid, self.mask)
+                out[name] = rayleigh_3d(q, r, q_ref, self.grid, self.mask)
             else:
-                values[name] = rayleigh_2d(q, r, q_ref, self.grid, self.mask)
-        return tendency_of(state, values)
+                out[name] = rayleigh_2d(q, r, q_ref, self.grid, self.mask)
+        return tendency_of(state, out)
 
 
 class HarmonicDiffusion(Parameterization):
@@ -289,12 +289,12 @@ class Hyperviscosity(Parameterization):
     def __call__(self, t: float, state: PyTree, args: PyTree | None = None) -> PyTree:
         """The hyperviscous tendency, zero in the fields it does not name."""
         sign = 1.0 if self.order % 2 == 1 else -1.0
-        values = {}
+        out = {}
         for name in self.fields:
-            q = getattr(state, name)
+            q = values(getattr(state, name))
             # ∇²ⁿq as n no-flux Laplacians with a unit diffusivity
             for _ in range(self.order):
                 q = gridax.diffuse(q, self.grid, kappa=1.0, mask=self.mask)
             # dq/dt = (-1)ⁿ⁺¹ νₙ ∇²ⁿq
-            values[name] = sign * self.coefficient * q
-        return tendency_of(state, values)
+            out[name] = sign * self.coefficient * q
+        return tendency_of(state, out)

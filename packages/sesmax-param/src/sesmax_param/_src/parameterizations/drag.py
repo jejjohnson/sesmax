@@ -8,7 +8,7 @@ from gridax import CartesianCGrid2D, CartesianCGrid3D, Mask2D, Mask3D
 from jaxtyping import Array, Float, PyTree
 
 from sesmax_core import as_parameter
-from sesmax_core.fields import tendency_of
+from sesmax_core.fields import tendency_of, values
 from sesmax_param._src._cgrid import safe_speed
 from sesmax_param._src.parameterizations._base import Parameterization
 from sesmax_param._src.parameterizations._stencils import (
@@ -98,9 +98,10 @@ class LinearDrag(Parameterization):
         r = self.coefficient
         if self.grid is None:
             return tendency_of(
-                state, {f: _pointwise_drag(r, getattr(state, f)) for f in self.fields}
+                state,
+                {f: _pointwise_drag(r, values(getattr(state, f))) for f in self.fields},
             )
-        u, v = (getattr(state, f) for f in self.fields)
+        u, v = (values(getattr(state, f)) for f in self.fields)
         if isinstance(self.grid, CartesianCGrid3D):
             du, dv = linear_drag_3d(u, v, r, self.grid, self.mask)
         else:
@@ -162,11 +163,11 @@ class QuadraticDrag(Parameterization):
         """The drag tendency, zero in the fields it does not name."""
         cd = self.coefficient
         h = (
-            getattr(state, self.thickness)
+            values(getattr(state, self.thickness))
             if isinstance(self.thickness, str)
             else self.thickness
         )
-        u, v = (getattr(state, f) for f in self.fields)
+        u, v = (values(getattr(state, f)) for f in self.fields)
         if self.grid is None:
             speed = safe_speed(u, v)
             # du/dt = -C_d |u| u / h
