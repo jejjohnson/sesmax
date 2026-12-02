@@ -2,7 +2,7 @@
 
 A run spec names a scenario and a model; `build_ocean_run` builds the two, and the package registers it as a component, so `sesmax-experiment` finds the models by name. `SCENARIOS` and `MODELS` hold the entries. Of the six scenarios of somax only the double gyre can be built: the others wait for the data of their basins (sesmax#115).
 
-The eight run configs of somax are in `packages/sesmax-ocean/configs/`. Each one starts where somax's does, and its first 20 steps agree to a relative 1e-12 in float64, with the fixes since the port put back (`packages/sesmax-ocean/tests/scenarios/test_equal_to_somax.py`).
+The eight run configs of somax, and one of sesmax's own, are in `packages/sesmax-ocean/configs/`. The initial state of each, and its state after 20 steps, are held to stored reference arrays at a relative 1e-12 in float64 (`packages/sesmax-ocean/tests/scenarios/test_reference.py`).
 
 Some things differ from somax:
 

@@ -599,7 +599,7 @@ Counted at sesmax `a34e46c`: 6,992 lines of source, 497 test functions in 37 fil
 | the resolution checks, `check_pv_inversion`, `check_static_stability` | merged | `sesmax_ocean.resolution`, `sesmax_ocean.checks` |
 | the metrics of one state | merged | `sesmax_ocean.eval` |
 | reduced-order forcings for SSH, SST, SSS and currents | merged | `sesmax_ocean.forcing` |
-| equality with somax at 1e-12, on arrays and on located fields | merged | `tests/*/test_equal_to_somax.py` |
+| equality with stored reference arrays at 1e-12, on arrays and on located fields (with somax until sesmax#410) | merged | `tests/*/test_reference.py` |
 | tutorials: step 17 (shallow-water double gyre), step 18 (QG double gyre) | merged | `docs/notebooks/` |
 | the double gyre over eight years | open pull request | sesmax#214 |
 | wind, drag and viscosity as terms | proposed | [sesmax-param](sesmax_param.md), P6 |
@@ -632,6 +632,8 @@ The configs have the same gate: each starts where somax's does, and its first 20
 
 Every fix below changed a number, so each is its own pull request after the port.
 That pull request puts somax's numerics back in a test subclass (`packages/sesmax-ocean/tests/support/somax_numerics.py`), so the rest of the model stays under the gate.
+
+Once the fixes were in, sesmax became the standard and somax only the history (sesmax#410). `make_reference.py` now runs sesmax-ocean and the arrays are its own, the files are `test_reference.py`, and `somax_numerics.py` is gone. A pull request that moves a number on purpose regenerates the families it moves, so the change is a reviewed diff of `.npz` files.
 
 Three differences from somax are by design and not defects.
 gridax reads no dry cell, so beside land the Laplacian takes no flux through a coast.
@@ -694,7 +696,7 @@ Decided on 25 November 2026, and kept.
 
 | ID | Question | Decision | What happened |
 | --- | --- | --- | --- |
-| OC-1 | The C2 gate | equality by numbers | the `test_equal_to_somax.py` files |
+| OC-1 | The C2 gate | equality by numbers | the `test_equal_to_somax.py` files, which became a regression gate on sesmax's own numbers (sesmax#410) |
 | OC-2 | Located fields in the ocean states | from the first port: arrays and `CField`s | both are tested |
 | OC-3 | The defects | copy, then fix in the same stack, with the numbers before and after | nine fixes, each its own pull request |
 | OC-4 | Runner | after the models | W3 and W4 followed W1 |
