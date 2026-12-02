@@ -30,7 +30,7 @@ dependencies = [
     # The Helmholtz solve of the Navier-Stokes toy.
     "spectraldiffx @ git+https://github.com/jejjohnson/spectraldiffx.git@0.1.2",
     # The stencils, masks and diagnostics of the PDE and shallow-water toys.
-    "gridax[jax,pipekit] @ git+https://github.com/jejjohnson/gridax@gridax-v0.4.3#subdirectory=packages/gridax",
+    "gridax[jax,pipekit] @ git+https://github.com/jejjohnson/gridax@gridax-v0.4.4#subdirectory=packages/gridax",
     # The gravity of the linear shallow-water toys.
     "geophysix @ git+https://github.com/jejjohnson/geophysix@v0.0.12",
     # The array checks (sesmax_testing checks) and the operator contract;
@@ -60,4 +60,4 @@ packages = ["src/sesmax_testing"]
 # The same git tags as sesmax-core's sources, so uv sees one form per package.
 spectraldiffx = { git = "https://github.com/jejjohnson/spectraldiffx.git", tag = "0.1.2" }
 geophysix = { git = "https://github.com/jejjohnson/geophysix", tag = "v0.0.12" }
-gridax = { git = "https://github.com/jejjohnson/gridax", tag = "gridax-v0.4.3", subdirectory = "packages/gridax" }
+gridax = { git = "https://github.com/jejjohnson/gridax", tag = "gridax-v0.4.4", subdirectory = "packages/gridax" }

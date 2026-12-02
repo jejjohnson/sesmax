@@ -39,20 +39,20 @@ dependencies = [
     # (``gauss_flows_maps.reparam.Reparametrised``).
     "gauss-flows-maps @ git+https://github.com/jejjohnson/gauss_flows.git@gauss-flows-maps-v0.2.1#subdirectory=packages/gauss-flows-maps",
     # The CG and known-value solves of the elliptic inversions (``sesmax_core.gfd``).
-    "gaussx @ git+https://github.com/jejjohnson/gaussx@v0.8.1",
+    "gaussx @ git+https://github.com/jejjohnson/gaussx@v0.8.5",
     # The grids, masks and C-grid operators every grid-based model is written
     # on, with gridax.solvers (the ``jax`` extra: masked operators, multigrid,
     # capacitance) and gridax.pipekit (the ``pipekit`` extra: the diagnostic
-    # graphs). 0.4.3 is the release on geophysix v0.0.12 and on the pipekit tag
+    # graphs). 0.4.4 is the release on geophysix v0.0.12 and on the pipekit tag
     # below; it, geophysix and pipekit move together.
-    "gridax[jax,pipekit] @ git+https://github.com/jejjohnson/gridax@gridax-v0.4.3#subdirectory=packages/gridax",
+    "gridax[jax,pipekit] @ git+https://github.com/jejjohnson/gridax@gridax-v0.4.4#subdirectory=packages/gridax",
     # Every pipekit package at the one tag pipekit-array-v0.3.3: per-package
     # tags make uv report conflicting URLs for pipekit-ops.
     "pipekit-ops @ git+https://github.com/jejjohnson/pipekit.git@pipekit-array-v0.3.3#subdirectory=packages/pipekit-ops",
     "pipekit-array @ git+https://github.com/jejjohnson/pipekit.git@pipekit-array-v0.3.3#subdirectory=packages/pipekit-array",
     "pipekit-cycle @ git+https://github.com/jejjohnson/pipekit.git@pipekit-array-v0.3.3#subdirectory=packages/pipekit-cycle",
     "pipekit-jax @ git+https://github.com/jejjohnson/pipekit.git@pipekit-array-v0.3.3#subdirectory=packages/pipekit-jax",
-    # The constants gridax's operators read; held at the tag gridax 0.4.3 is
+    # The constants gridax's operators read; held at the tag gridax 0.4.4 is
     # released on. The wind-stress operators that read its reference density
     # moved to sesmax-param (sesmax#261).
     "geophysix @ git+https://github.com/jejjohnson/geophysix@v0.0.12",
@@ -70,7 +70,7 @@ dependencies = [
 # model through ``sesmax_core.da``.
 da = [
     "filterax @ git+https://github.com/jejjohnson/filterax@v0.0.6",
-    "vardax @ git+https://github.com/jejjohnson/vardax@v0.3.5",
+    "vardax @ git+https://github.com/jejjohnson/vardax@v0.5.0",
 ]
 # The flowjax bridge in ``sesmax_core.flows``.
 flows = [
@@ -103,4 +103,4 @@ packages = ["src/sesmax_core"]
 # through gridax's ``jax`` and ``pipekit`` extras.
 spectraldiffx = { git = "https://github.com/jejjohnson/spectraldiffx.git", tag = "0.1.2" }
 geophysix = { git = "https://github.com/jejjohnson/geophysix", tag = "v0.0.12" }
-gridax = { git = "https://github.com/jejjohnson/gridax", tag = "gridax-v0.4.3", subdirectory = "packages/gridax" }
+gridax = { git = "https://github.com/jejjohnson/gridax", tag = "gridax-v0.4.4", subdirectory = "packages/gridax" }
