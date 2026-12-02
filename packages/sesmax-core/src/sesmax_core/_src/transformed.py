@@ -124,22 +124,33 @@ class TransformedModel(Model):
         coordinates. The inner terms apply the inner boundary conditions to
         the decoded state, as they do for the inner model.
 
+        Constrained parameters anywhere in the wrapper, in the inner model or
+        in the encoder and decoder, are unwrapped before the terms are built.
+
         Returns:
             A term of the same shape as the inner model's.
         """
+        model = paramax.unwrap(self)
         return _push_forward_term(
-            paramax.unwrap(self.inner).build_terms(),
-            encode=self.encode,
-            decode=self.decode,
+            model.inner.build_terms(),
+            encode=model.encode,
+            decode=model.decode,
         )
 
     def apply_boundary_conditions(self, state: PyTree) -> PyTree:
         """Apply the inner model's boundary conditions, conjugated.
 
         The boundaries are those of the inner model, applied to the decoded
-        state and encoded again: ``encode(bc(decode(z)))``. With a pair that
-        loses information this also projects ``z`` onto what the decoder can
-        represent, which is the identity for a basis with orthonormal columns.
+        state ``x = decode(z)``, and only what they change is carried back:
+
+            z + encode(bc(x)) - encode(x).
+
+        The pair need not satisfy ``encode(decode(z)) = z``, and a learned one
+        does not; were the result ``encode(bc(x))``, every call would apply
+        that round trip to ``z`` and a run with no dynamics would drift. With
+        boundary conditions that change nothing the state is returned as it
+        is. With an invertible pair, or a basis with orthonormal columns, the
+        result is ``encode(bc(decode(z)))``.
 
         Args:
             state: The encoded state ``z``.
@@ -148,7 +159,10 @@ class TransformedModel(Model):
             The encoded state with the inner boundary conditions applied.
         """
         inner_state = self.decode(state)
-        return self.encode(self.inner.apply_boundary_conditions(inner_state))
+        filled = self.encode(self.inner.apply_boundary_conditions(inner_state))
+        return jax.tree_util.tree_map(
+            lambda z, a, b: z + (a - b), state, filled, self.encode(inner_state)
+        )
 
     def diagnose(self, state: PyTree) -> PyTree:
         """Diagnostics of the inner model on the decoded state.

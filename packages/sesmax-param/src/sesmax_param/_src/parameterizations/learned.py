@@ -12,7 +12,7 @@ from gridax import Mask2D, Mask3D
 from gridax.stencils import interior
 from jaxtyping import Array, PyTree
 
-from sesmax_core.fields import tendency_of
+from sesmax_core.fields import placed, tendency_of, values
 from sesmax_param._src._cgrid import mask_where
 from sesmax_param._src.parameterizations._base import Parameterization
 
@@ -157,7 +157,7 @@ class NeuralTendency(Parameterization):
 
     def __call__(self, t: float, state: PyTree, args: PyTree | None = None) -> PyTree:
         """The network's tendency, zero in the fields it does not name."""
-        fields = [jnp.asarray(getattr(state, f)) for f in self.inputs]
+        fields = [jnp.asarray(values(getattr(state, f))) for f in self.inputs]
         if self.mask is not None:
             # x_c = 0 at the dry points of its location   (*grid)
             at_in = _points(self.input_locations, self.inputs)
@@ -194,4 +194,10 @@ class NeuralTendency(Parameterization):
                 mask_where(yc, self.mask.wet(at=a))
                 for yc, a in zip(y, at_out, strict=True)
             ]
-        return tendency_of(state, dict(zip(self.outputs, y, strict=True)))
+        # a CField output keeps its point and dims, so the tendency has the
+        # structure of the state
+        out = {
+            name: placed(yc, getattr(state, name), a)
+            for name, yc, a in zip(self.outputs, y, at_out, strict=True)
+        }
+        return tendency_of(state, out)
