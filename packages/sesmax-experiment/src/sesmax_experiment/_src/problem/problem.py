@@ -56,18 +56,23 @@ class Window(eqx.Module):
     ``ON_GRID`` of a step) no step is shortened, and the trajectory is that of
     ``Window(dt, n_steps, t0)`` at those steps, to the bit.
 
+    With ``n_steps=0`` (``Window.at(t0)``) the window is the one time ``t0``:
+    the state is saved as it is, ``T = 1``, and no model is run, which is the
+    window of a retrieval from one image.
+
     Attributes:
         dt: The step of the solver.
         n_steps: The number of steps ``T``; the trajectory holds the states
-            after each of them. ``None`` when ``ts`` is given.
+            after each of them, or the state at ``t0`` alone when it is 0.
+            ``None`` when ``ts`` is given.
         t0: The start time.
         ts: The save times, increasing and after ``t0``, shape ``(T,)``, or
             ``None`` to save after every step.
 
     Raises:
         ValueError: If neither or both of ``n_steps`` and ``ts`` are given,
-            or the times are not increasing and after ``t0``, or the first
-            is within ``ON_GRID`` steps of ``t0``.
+            ``n_steps`` is negative, or the times are not increasing and
+            after ``t0``, or the first is within ``ON_GRID`` steps of ``t0``.
     """
 
     dt: float = eqx.field(static=True)
@@ -80,6 +85,10 @@ class Window(eqx.Module):
     def __check_init__(self) -> None:
         if (self.n_steps is None) == (self.ts is None):
             raise ValueError("A Window takes n_steps or ts, and not both.")
+        if self.n_steps is not None and self.n_steps < 0:
+            raise ValueError(
+                f"A Window's n_steps must be 0 or more; got {self.n_steps}."
+            )
         if self.ts is not None:
             edges = (self.t0, *self.ts)
             if not self.ts or any(b <= a for a, b in pairwise(edges)):
@@ -95,20 +104,51 @@ class Window(eqx.Module):
                     f"dt={self.dt} and ts[0]={self.ts[0]}."
                 )
 
+    @classmethod
+    def at(cls, t0: float = 0.0) -> Window:
+        """The window of one time ``t0``, with no step: ``T = 1``, no model run.
+
+        Args:
+            t0: The time of the state.
+
+        Returns:
+            ``Window(dt=0.0, n_steps=0, t0=t0)``.
+
+        Examples:
+            >>> import jax.numpy as jnp
+            >>> window = Window.at(t0=2.0)
+            >>> window.single, window.size, window.times.tolist()
+            (True, 1, [2.0])
+            >>> window.run(None, jnp.ones(3)).shape
+            (1, 3)
+        """
+        return cls(dt=0.0, n_steps=0, t0=t0)
+
+    @property
+    def single(self) -> bool:
+        """Whether the window is the one time ``t0``, with no step."""
+        return self.n_steps == 0
+
     @property
     def size(self) -> int:
         """``T``, the number of saved states."""
+        if self.single:
+            return 1
         return len(self.ts) if self.ts is not None else int(self.n_steps or 0)
 
     @property
     def times(self) -> Float[Array, " time"]:
         """The times of the saved states, shape ``(T,)``."""
+        if self.single:
+            return jnp.asarray([self.t0])
         if self.ts is not None:
             return jnp.asarray(self.ts)
         return self.t0 + self.dt * jnp.arange(1, self.size + 1)
 
     def _on_grid(self) -> list[int] | None:
         """The step at each save time, or ``None`` if one is off the step grid."""
+        if self.single:
+            return [0]
         if self.ts is None:
             return list(range(1, self.size + 1))
         steps = [(t - self.t0) / self.dt for t in self.ts]
@@ -137,10 +177,12 @@ class Window(eqx.Module):
         """The states at the save times, stacked along a leading axis of ``T``.
 
         The time is carried, so a model with a forcing in time sees the time
-        of each step.
+        of each step. A window of one time (``Window.at``) returns the state
+        with a leading axis of 1 and does not run the model.
 
         Args:
-            model: The model, with ``step(state, dt, t0=...)``.
+            model: The model, with ``step(state, dt, t0=...)``; it may be
+                ``None`` for a window of one time.
             state: The state at ``t0``.
             adjoint: The adjoint of each step's solve, as for ``rollout``;
                 ``None`` keeps the model's default.
@@ -149,6 +191,8 @@ class Window(eqx.Module):
             The states after each step, or at each of ``ts``: ``(T, ...)`` in
             each leaf.
         """
+        if self.single:
+            return jtu.tree_map(lambda leaf: jnp.asarray(leaf)[None], state)
         steps = self._on_grid()
         if steps is not None:
             trajectory = rollout(
@@ -544,8 +588,16 @@ class Problem(eqx.Module):
     problem's ``adjoint``. Estimation on a chaotic model loses digits, so run
     it with ``jax.enable_x64``.
 
+    A retrieval has no model and one time: ``model=None`` with
+    ``Window.at(t0)``. The observations are read from the state itself, with
+    no rollout, so the cost is ``1/2 ||w||^2 + 1/2 ||(y - h(x_b + Sigma^(1/2)
+    w)) / sigma_eps||^2``. Its unknowns are given (there are no defaults
+    without a model) and name the state or the observations; its
+    observations are ``Observations``, since ``PointObservations`` read an
+    observable of the model.
+
     Attributes:
-        model: The model.
+        model: The model, or ``None`` for a retrieval with ``Window.at``.
         state: The state the window starts from, and the background.
         window: The window.
         observations: The observations, a sequence of sets, or ``None`` to
@@ -569,6 +621,26 @@ class Problem(eqx.Module):
     unknowns: Mapping[str, Unknown] | None = None
     adjoint: Any = eqx.field(static=True, default=dfx.RecursiveCheckpointAdjoint())
 
+    def __check_init__(self) -> None:
+        if self.model is not None:
+            return
+        if not self.window.single:
+            raise ValueError(
+                "A Problem with no model cannot run a window of steps: give a "
+                "model, or Window.at(t0) for a retrieval at one time."
+            )
+        if self.unknowns is None:
+            raise ValueError(
+                "A Problem with no model has no default priors: give the "
+                "unknowns, such as {'state': Gaussian(background, std)}."
+            )
+        if any(isinstance(obs, PointObservations) for obs in self.observation_sets()):
+            raise ValueError(
+                "A Problem with no model cannot read PointObservations, which "
+                "read an observable of the model: give Observations, whose "
+                "operator reads the state."
+            )
+
     def resolved_unknowns(self) -> dict[str, Unknown]:
         """The unknowns: the given ones, or ``priors(model, state)``."""
         if self.unknowns is None:
@@ -582,6 +654,12 @@ class Problem(eqx.Module):
         elif parts[0] == OBSERVATIONS:
             root, parts = self.observations, parts[1:]
         else:
+            if self.model is None:
+                raise ValueError(
+                    f"The unknown {path!r} names a leaf of the model, and the "
+                    "problem has no model: name the state ('state...') or the "
+                    "observations ('observations...')."
+                )
             root = self.model
         _reject_whole_covariates(path, root, parts)
         node = _get(root, parts)
