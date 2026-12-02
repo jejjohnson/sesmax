@@ -188,10 +188,8 @@ class _Keep:
     def __init__(self) -> None:
         self.lines: list[tuple[int, dict]] = []
 
-    def write_scalars(self, step, scalars) -> None:
-        self.lines.append((step, dict(scalars)))
-
-    def flush(self) -> None: ...
+    def write(self, step, metrics) -> None:
+        self.lines.append((step, dict(metrics)))
 
     def close(self) -> None: ...
 

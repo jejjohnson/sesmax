@@ -41,7 +41,7 @@ The [capability index](capabilities.md) lists every public name on one page, wit
 | [Runs in chunks](experiment_run.md) | `run_chunks`, `Timeline`, `ChunkedRun`, `ChunkFrame`, `RunStopped`; the schedules `every_chunks`, `every_sim_seconds`, `every_wall_seconds`, `at_snapshots`; the stages `AdvanceChunk`, `RunMonitors` |
 | [Monitors](experiment_monitor.md) | `Monitor`, `BaseMonitor`, `MonitorVerdict`, `ChunkInfo`, the ten built-in monitors, `default_monitors` |
 | [Checkpointing](experiment_checkpoint.md) (`[checkpoint]`) | `SimulationCheckpointer` |
-| [Run specs](experiment_sim.md) (`[sim]`) | `RunSpec` and its blocks, `load_yaml`, `dump_yaml`; `simulate`, `spinup`, `restart`, `open_run`, `SimulationResult`, `IntegrationDivergedError`; `build_run`, `timeline_of`; `Checkpointing`, `CheckpointStore`; `MetricWriter`, `JsonLinesWriter`; `check_cfl`, `check_bounded_metric`; `model_op`; the command `sesmax-experiment` |
+| [Run specs](experiment_sim.md) (`[sim]`) | `RunSpec` and its blocks, `load_yaml`, `dump_yaml`; `simulate`, `spinup`, `restart`, `open_run`, `SimulationResult`, `IntegrationDivergedError`; `build_run`, `timeline_of`; `Checkpointing`, `CheckpointStore`; `MetricWriter`, `JsonLinesWriter`, `TrackerWriter`; `check_cfl`, `check_bounded_metric`; `model_op`; the command `sesmax-experiment` |
 | [Components](experiment_components.md) | `components`, `find_model` |
 | [Problems](experiment_problem.md) | `Window`, `Observations`, `Problem`, `Result`, `Method`, `Minimise`, `simulate`, `estimate`, `priors`, `Gaussian`; `bilevel`, `BilevelResult`, `with_prior_std`, `misfit` |
 
