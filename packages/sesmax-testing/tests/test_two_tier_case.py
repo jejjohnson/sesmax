@@ -51,12 +51,14 @@ def test_the_case_is_the_chaotic_regime_on_its_attractor(case):
 def test_the_growth_rate_is_positive_and_recorded(case):
     """A fresh estimate from the case's slow variables matches the record.
 
-    Five estimates with other intervals, steps and starts spread over 0.05
-    (4.75 to 4.80, this one 4.80), so 0.15 is three times that spread.
+    The record is a mean over 1,000 units of time. Estimates over 100 units
+    spread from 4.54 to 4.89 (standard deviation 0.11), so this one runs over
+    400 units, whose spread is half that, and 0.15 is about three times it;
+    from the case's state it gives 4.66.
     """
     assert case.growth_rate is not None and case.growth_rate > 0.0
     with jax.enable_x64(True):
-        measured = _growth_rate(case.state.x)
+        measured = _growth_rate(case.state.x, n_intervals=800)
     assert measured == pytest.approx(case.growth_rate, abs=0.15)
 
 

@@ -16,22 +16,24 @@ from sesmax_testing._src.toys.lorenz96t import L96TState, Lorenz96t
 SLOW, FAST = 36, 10
 
 #: lambda of the coarse model (the one-tier Lorenz-96 with K = 36, F = 20), per
-#: unit of time: differences of 1e-8 renormalised every 0.1 or 0.5 units of
-#: time, Tsit5 with steps of 0.01 and 0.005, over 100 to 200 units of time;
-#: five estimates, one from the attractor of this case, gave 4.75 to 4.80
-#: (sesmax#260).
-COARSE_GROWTH_RATE = 4.77
+#: unit of time: a difference of 1e-8 renormalised every 0.5 units of time,
+#: Tsit5 with a step of 0.01, over 1,000 units of time. Two such runs, one
+#: from the attractor of this case and one from the coarse model's own, gave
+#: 4.726 each; their blocks of 100 units spread from 4.54 to 4.89 (sesmax#260,
+#: re-measured in sesmax#356).
+COARSE_GROWTH_RATE = 4.73
 
 
 def lorenz96_two_tier(spinup: float = 1000.0, dt: float = 0.005) -> Case:
     """The two-tier Lorenz-96 model in a chaotic regime, on its attractor.
 
     ``K = 36`` slow variables ``X_k`` on a ring, each coupled to ``J = 10``
-    fast ones ``Y_{j,k}``, with ``h = 1``, ``b = c = 10`` and ``F = 20``
-    (`Lorenz96t`), after a spin-up of ``spinup`` units of time from a fixed
-    state. It is the test model of the multiscale design: keep ``X``, drop
-    ``Y``, and the coarse model is the one-tier `Lorenz96` with the same
-    ``F``, whose residual is ``-(h c / b) sum_j Y_{j,k}`` in sector ``k``.
+    fast ones ``Y_{j,k}``, which form one ring of ``J K`` as in Lorenz (1996),
+    with ``h = 1``, ``b = c = 10`` and ``F = 20`` (`Lorenz96t`), after a
+    spin-up of ``spinup`` units of time from a fixed state. It is the test
+    model of the multiscale design: keep ``X``, drop ``Y``, and the coarse
+    model is the one-tier `Lorenz96` with the same ``F``, whose residual is
+    ``-(h c / b) sum_j Y_{j,k}`` in sector ``k``.
 
     The fast variables are stored with the fast index first: ``y`` has shape
     ``(J K,)``, ``y.reshape(J, K)[j, k]`` is ``Y_{j,k}``, and the sum over

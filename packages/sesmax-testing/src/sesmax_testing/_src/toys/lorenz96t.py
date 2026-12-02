@@ -85,10 +85,15 @@ class L96TState(State):
 class Lorenz96t(Model):
     """Lorenz '96 two-tier (slow-fast) coupled system.
 
-    Slow variables X couple to fast variables Y::
+    Slow variables X couple to fast variables Y as in Lorenz (1996)::
 
-        dX_k/dt = (X_{k+1} - X_{k-2}) * X_{k-1} - X_k + F - (hc/b) * sum_j(Y_{j,k})
-        dY_{j,k}/dt = cb * (Y_{j+1} - Y_{j-2}) * Y_{j-1} - cY + (hc/b) * X_k
+        dX_k/dt = X_{k-1} (X_{k+1} - X_{k-2}) - X_k + F - (h c / b) ∑_j Y_{j,k}
+        dY_{j,k}/dt = -c b Y_{j+1,k} (Y_{j+2,k} - Y_{j-1,k}) - c Y_{j,k} + (h c / b) X_k
+
+    The ``J K`` fast variables form one ring that crosses the slow sectors,
+    ``Y_{J+1,k} = Y_{1,k+1}`` and ``Y_{0,k} = Y_{J,k-1}``, with ``k`` cyclic.
+    They are stored with the fast index first: ``y.reshape(J, K)[j, k]`` is
+    ``Y_{j,k}``.
 
     Args:
         params: Differentiable parameters (F, h, b, c).
@@ -157,7 +162,38 @@ def rhs_lorenz_96t(
     advection: bool = True,
     return_coupling: bool = True,
 ) -> tuple[Array, Array] | tuple[Array, Array, Array]:
-    """Pure-function RHS for the two-tier Lorenz '96 system."""
+    """Pure-function RHS for the two-tier Lorenz '96 system.
+
+    The fast equation is that of Lorenz (1996), on one ring of ``J K``
+    variables in which ``Y_{j,k}`` comes before ``Y_{j+1,k}`` and
+    ``Y_{J,k}`` before ``Y_{1,k+1}``. ``y`` is stored with the fast index
+    first, so the ring is ``y`` read as ``(J, K)`` and flattened with ``k``
+    outer.
+
+    Args:
+        x: Slow variables ``X_k``, shape ``(K,)``.
+        y: Fast variables, shape ``(J K,)``, with ``y.reshape(J, K)[j, k]``
+            equal to ``Y_{j,k}``.
+        F: Forcing amplitude.
+        h: Coupling coefficient.
+        b: Ratio of amplitudes.
+        c: Ratio of time scales.
+        advection: Whether to include the slow advection term.
+        return_coupling: Whether to also return the coupling term of the slow
+            equation, ``-(h c / b) ∑_j Y_{j,k}``.
+
+    Returns:
+        The tendencies ``(dX/dt, dY/dt)``, in the layouts of ``x`` and ``y``,
+        and the coupling term when ``return_coupling`` is true.
+
+    Examples:
+        >>> import jax.numpy as jnp
+        >>> x_dot, y_dot = rhs_lorenz_96t(
+        ...     jnp.zeros(3), jnp.ones(6), F=0.0, h=0.0, return_coupling=False
+        ... )
+        >>> y_dot.tolist()
+        [-10.0, -10.0, -10.0, -10.0, -10.0, -10.0]
+    """
     x_dims = x.shape[0]
     xy_dims = y.shape[0]
     y_dims = xy_dims // x_dims
@@ -181,17 +217,17 @@ def rhs_lorenz_96t(
     else:
         x_rhs = -x + F - hcb * y_summed
 
-    # Fast variable tendency — reshape to (Dy, Dx), roll along j-axis only
-    y_2d = einops.rearrange(y, "(Dy Dx) -> Dy Dx", Dy=y_dims, Dx=x_dims)
-    y_j_plus_1 = jnp.roll(y_2d, -1, axis=0)
-    y_j_minus_1 = jnp.roll(y_2d, 1, axis=0)
-    y_j_minus_2 = jnp.roll(y_2d, 2, axis=0)
+    # Fast variable tendency on one ring of J K: Y_{J,k} is followed by Y_{1,k+1}
+    ring = einops.rearrange(y, "(Dy Dx) -> (Dx Dy)", Dy=y_dims, Dx=x_dims)
+    ring_plus_1 = jnp.roll(ring, -1)
+    ring_plus_2 = jnp.roll(ring, -2)
+    ring_minus_1 = jnp.roll(ring, 1)
 
-    y_advection_2d = (y_j_plus_1 - y_j_minus_2) * y_j_minus_1
-    x_broadcast = einops.repeat(x, "Dx -> Dy Dx", Dy=y_dims)
+    ring_advection = ring_plus_1 * (ring_plus_2 - ring_minus_1)
+    x_by_ring = einops.repeat(x, "Dx -> (Dx Dy)", Dy=y_dims)
 
-    y_rhs_2d = -b * c * y_advection_2d - c * y_2d + hcb * x_broadcast
-    y_rhs = einops.rearrange(y_rhs_2d, "Dy Dx -> (Dy Dx)")
+    ring_rhs = -b * c * ring_advection - c * ring + hcb * x_by_ring
+    y_rhs = einops.rearrange(ring_rhs, "(Dx Dy) -> (Dy Dx)", Dy=y_dims, Dx=x_dims)
 
     if return_coupling:
         return x_rhs, y_rhs, -hcb * y_summed
