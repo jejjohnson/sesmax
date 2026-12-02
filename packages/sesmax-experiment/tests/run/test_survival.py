@@ -61,7 +61,8 @@ def test_a_member_seeded_with_a_nan_fails_alone() -> None:
     result = survival_fraction(model, states, t1=1.0, dt=0.01, chunk=0.25)
     assert (result.n_survived, result.n_members) == (B - 1, B)
     expected = np.full(B, np.nan)
-    expected[3] = 0.25
+    # Not finite from the start: it fails at t0, not at the first check.
+    expected[3] = 0.0
     np.testing.assert_array_equal(result.failure_time, expected)
     np.testing.assert_array_equal(result.survived, np.arange(B) != 3)
 
@@ -88,7 +89,25 @@ def test_a_custom_health_check_fails_a_member() -> None:
         is_healthy=lambda state: bool(np.max(np.abs(state.x)) < 50.0),
     )
     assert result.n_survived == B - 1
-    assert result.failure_time[0] == 0.05
+    # Already above the bound at t0.
+    assert result.failure_time[0] == 0.0
+
+
+def test_a_member_unhealthy_at_t0_fails_at_t0() -> None:
+    model, states = _lorenz96()
+    bound = 30.0
+    x = states.x.at[0].set(2.0 * bound)
+    result = survival_fraction(
+        model,
+        L96State(x=x),
+        t0=1.0,
+        t1=1.2,
+        dt=0.01,
+        chunk=0.1,
+        is_healthy=lambda state: bool(np.max(np.abs(state.x)) < bound),
+    )
+    assert result.failure_time[0] == 1.0
+    assert np.isnan(result.failure_time[1:]).all()
 
 
 def test_the_run_records_when_each_member_failed() -> None:

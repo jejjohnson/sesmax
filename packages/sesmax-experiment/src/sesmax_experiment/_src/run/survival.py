@@ -57,9 +57,11 @@ class Survival:
         n_survived: ``N_s``, the members that were healthy at ``t1``.
         n_members: ``N_E``, the denominator.
         failure_time: ``(N_E,)``, the end of the chunk in which each member
-            failed, ``NaN`` for a member that survived.
+            failed, ``t0`` for a member that was not healthy at the start, and
+            ``NaN`` for a member that survived.
         resolution: The length of a chunk: a member with failure time ``t``
-            failed in ``(t - resolution, t]``. The last chunk may be shorter.
+            after ``t0`` failed in ``(t - resolution, t]``. The last chunk may be
+            shorter.
         t1: The end of the run.
     """
 
@@ -119,7 +121,8 @@ def survival_fraction(
     every member still alive is checked with ``is_healthy``. A member fails if its
     solve does not succeed or its state is not healthy; it is then held and the
     others go on. Its failure time is the end of the chunk in which it failed, so
-    it is known to the length of a chunk.
+    it is known to the length of a chunk. A member that is not healthy at ``t0``
+    fails there, with failure time ``t0``.
 
     A ``guard_*`` in a tendency raises through ``equinox.error_if``, and under
     ``vmap`` that error ends every member at once. Run with ``EQX_ON_ERROR=nan``
@@ -167,12 +170,20 @@ def survival_fraction(
         >>> print(result)
         3 of 4 members survived to t=1
         >>> result.failure_time.tolist()
-        [nan, nan, 0.25, nan]
+        [nan, nan, 0.0, nan]
     """
     leaves = jax.tree.leaves(ensemble)
     members = int(np.shape(leaves[0])[0]) if leaves and np.ndim(leaves[0]) else 0
     chunk = (t1 - t0) / _DEFAULT_CHUNKS if chunk is None else float(chunk)
     timeline = Timeline.build(t0, t1, chunk=chunk)
+    # A member that starts unhealthy fails at t0, which no chunk end checks.
+    unhealthy = np.array(
+        [
+            not is_healthy(jax.tree.map(lambda leaf, i=i: leaf[i], ensemble))
+            for i in range(members)
+        ],
+        dtype=bool,
+    )
     try:
         frame = run_chunks(
             model,
@@ -189,6 +200,7 @@ def survival_fraction(
         # stops only when every member has failed.
         frame = stop.frame
     failure_time = np.asarray(frame.failure_time, dtype=float)
+    failure_time[unhealthy] = float(t0)
     return Survival(
         n_survived=int(np.isnan(failure_time).sum()),
         n_members=members,
