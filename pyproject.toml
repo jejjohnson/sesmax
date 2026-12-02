@@ -17,8 +17,10 @@ members = ["packages/*"]
 [tool.uv]
 # filterax pins gaussx to a commit while vardax asks for a bare ``gaussx`` and
 # gridax needs gaussx >= 0.8.1: force one tag across the graph. vardax v0.3.5
-# pins pipekit at its own tag: force sesmax-core's one tag,
-# pipekit-array-v0.3.3, everywhere (bump these with
+# pins pipekit at its own tag, and gridax 0.4.3, geophysix 0.0.12 and
+# diagnostix 0.0.12 at pipekit-evaluate-v0.4.1, an ancestor of sesmax-core's
+# tag that lacks the order checks sesmax-testing imports: force sesmax-core's
+# one tag, pipekit-array-v0.3.3, everywhere (bump these with
 # packages/sesmax-core/pyproject.toml).
 override-dependencies = [
     "gaussx @ git+https://github.com/jejjohnson/gaussx@v0.8.1",
@@ -28,8 +30,8 @@ override-dependencies = [
     # from sesmax-core's; hold one. gridax needs integrix >= 0.0.9.
     "integrix @ git+https://github.com/jejjohnson/integrix@v0.0.11",
     # spectraldiffx 0.1.2 pins functax v0.0.6 and integrix 0.0.11 pins
-    # v0.0.13; resolve the newer one, as gridax does.
-    "functax[jax] @ git+https://github.com/jejjohnson/functax@v0.0.13",
+    # v0.0.13; diagnostix 0.0.12 needs v0.0.16, so resolve that one.
+    "functax[jax] @ git+https://github.com/jejjohnson/functax@v0.0.16",
     # vardax (the core's [da] extra) needs geonnax and sources it by tag;
     # hold one URL form across the graph.
     "geonnax @ git+https://github.com/jejjohnson/geonnax.git@v0.0.11",
