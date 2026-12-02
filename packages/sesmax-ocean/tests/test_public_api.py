@@ -30,6 +30,7 @@ SUBMODULES: list[str] = [
     "scenarios",
     "spherical",
     "swm",
+    "terms",
 ]
 
 

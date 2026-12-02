@@ -19,7 +19,7 @@ from gridax import CField, Mask1D, Mask2D, StaggerMismatchError
 from gridax.schemes import WENO
 
 from sesmax_core._src.terms import Scaled, TermFn
-from sesmax_core.fields import each, map_fields, placed, values
+from sesmax_core.fields import each, map_fields, placed, tendency_of, values
 from sesmax_testing._src.toys.pde1d import burgers, diffusion, linear_convection
 from sesmax_testing._src.toys.pde1d.nonlinear_convection import (
     NonlinearConvection1D,
@@ -282,3 +282,26 @@ def test_a_dataset_keeps_the_points():
     )
     assert (back.h.loc, back.u.loc, back.v.loc) == ("T", "U", "V")
     np.testing.assert_array_equal(back.u.data, located.u.data)
+
+
+def test_a_tendency_of_some_fields_is_zero_in_the_others() -> None:
+    """``tendency_of`` keeps the state's structure and the points of its fields."""
+    from sesmax_core import State
+
+    zeros = jnp.zeros((3, 4))
+
+    class Pair(State):
+        h: CField
+        u: CField
+
+    state = Pair(
+        h=CField(zeros + 1.0, ("y", "x"), loc="T"),
+        u=CField(zeros + 2.0, ("y", "x"), loc="U"),
+    )
+    du = CField(zeros + 3.0, ("y", "x"), loc="U")
+    tendency = tendency_of(state, {"u": du})
+    assert jax.tree.structure(tendency) == jax.tree.structure(state)
+    assert tendency.u.loc == "U"
+    np.testing.assert_array_equal(values(tendency.u), 3.0)
+    assert tendency.h.loc == "T"
+    np.testing.assert_array_equal(values(tendency.h), 0.0)

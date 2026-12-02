@@ -27,14 +27,16 @@ from jaxtyping import Array, Float, PyTree
 
 from sesmax_core import (
     Diagnostics,
-    Model,
     Params,
     PhysConsts,
     Scales,
     State,
+    Term,
+    TermFn,
     as_parameter,
 )
 from sesmax_core.fields import each, placed, values
+from sesmax_core.forcing import ConstantForcing, ForcingTerm, add_vector_to
 from sesmax_core.gfd import resolve_burger_spherical
 from sesmax_core.validation import require_non_negative, require_positive
 from sesmax_ocean._src.resolution import check_equatorial_deformation_radius
@@ -50,6 +52,7 @@ from sesmax_ocean._src.swm._shared import (
     velocity_laplacian,
     wrap,
 )
+from sesmax_ocean._src.terms import BottomDrag, LateralViscosity, SumOfTerms
 
 
 # Periodic in longitude, solid walls with free slip in latitude.
@@ -152,7 +155,7 @@ class SphericalSWMDiagnostics(Diagnostics):
         }
 
 
-class SphericalSWM(Model):
+class SphericalSWM(SumOfTerms):
     r"""Shallow water on a sphere, vector-invariant form.
 
     Solves the rotating shallow-water equations on a spherical Arakawa
@@ -230,15 +233,28 @@ class SphericalSWM(Model):
         """``-div(h u)``, with the boundary condition of ``h`` at the edge faces."""
         return self.ops.advect(h, u, v, scheme=self.scheme, bc=_BAND["h"])
 
-    def vector_field(
+    @property
+    def terms(self) -> Term:
+        """The right-hand side as a sum: ``dynamics + wind + viscosity + drag``.
+
+        Each piece is a property that reads the model's leaves, so a subclass
+        replaces one law by overriding one property; ``vector_field`` holds the
+        sum at the walls. The leaves are read as stored: on a model with
+        constrained parameters, take ``paramax.unwrap(model).terms``.
+
+        The dynamics and the Laplacian are bound methods, so each term carries
+        the whole model: priors and gradients go through the model
+        (``priors(model)``, ``jax.grad`` with respect to ``model``), not through
+        ``terms``, whose leaves repeat the model's.
+        """
+        return TermFn(self.dynamics) + self.wind + self.viscosity + self.drag
+
+    def dynamics(
         self, t: float, state: PyTree, args: PyTree | None = None
     ) -> SphericalSWMState:
-        """Compute tendencies for the spherical shallow water equations."""
+        """Mass, PV flux and pressure on the sphere: the resolved dynamics."""
         h, u, v = state.h, state.u, state.v
         g = self.consts.gravity
-        nu = self.params.lateral_viscosity
-        kappa = self.params.bottom_drag
-        tau0 = self.params.wind_amplitude
 
         # 1. Mass: dh/dt = -div_sphere(h u)
         dh_dt = self._mass_tendency(h, u, v)
@@ -262,39 +278,62 @@ class SphericalSWM(Model):
         ke = kinetic_energy(u, v, self.grid)
         P = each(lambda k, thickness: k + g * thickness, ke, h)
 
-        # 5. Wind forcing. Masked at its stagger: every other operator
-        # here is, so an unmasked source would be the one thing giving
-        # dry U/V cells a velocity — and nothing projects it back out,
-        # so it would persist into the saved states.
-        wind_u = tau0 * self._masked(self.wind_stress_x, "U")
-        wind_v = tau0 * self._masked(self.wind_stress_y, "V")
+        # 5. Momentum: PV flux and pressure. The pressure gradients carry the
+        # spherical metric.
+        P = self._wrap(P, "T")
+        dP_dx = self.ops.difference(P, axis="x", src="T", dst="U")
+        dP_dy = self.ops.difference(P, axis="y", src="T", dst="V")
+        du_dt = each(lambda pv, flux, dP: pv * flux - dP, q_on_U, vh_on_U, dP_dx)
+        dv_dt = each(lambda pv, flux, dP: -pv * flux - dP, q_on_V, uh_on_V, dP_dy)
+        return SphericalSWMState(h=dh_dt, u=du_dt, v=dv_dt)
 
-        # 6. Momentum: PV flux and pressure, then wind, diffusion and linear
-        # bottom drag. The pressure gradients carry the spherical metric.
-        def zonal(
-            pv: Array, flux: Array, dP: Array, lap: Array, velocity: Array
-        ) -> Array:
-            return pv * flux - dP + wind_u + nu * lap - kappa * velocity
+    @property
+    def wind(self) -> ForcingTerm:
+        """The wind stress ``τ₀ (τˣ, τʸ)``, masked at its stagger.
 
-        def meridional(
-            pv: Array, flux: Array, dP: Array, lap: Array, velocity: Array
-        ) -> Array:
-            tendency = -pv * flux - dP + wind_v + nu * lap - kappa * velocity
+        Every other operator here is masked, so an unmasked source would be
+        the one thing giving dry U/V cells a velocity, and nothing projects it
+        back out of the saved states.
+        """
+        tau0 = self.params.wind_amplitude
+        field = jnp.stack(
+            [
+                tau0 * self._masked(self.wind_stress_x, "U"),
+                tau0 * self._masked(self.wind_stress_y, "V"),
+            ]
+        )
+        return ForcingTerm(ConstantForcing(field), place=add_vector_to(("u", "v")))
+
+    @property
+    def viscosity(self) -> LateralViscosity:
+        """The lateral viscosity ``nu ∇²u``, with the metric of the sphere."""
+        return LateralViscosity(
+            self.params.lateral_viscosity,
+            self._laplacian,
+            fields=(("u", "U"), ("v", "V")),
+        )
+
+    @property
+    def drag(self) -> BottomDrag:
+        """The linear bottom drag ``-κ u``."""
+        return BottomDrag(self.params.bottom_drag, fields=("u", "v"))
+
+    def vector_field(
+        self, t: float, state: PyTree, args: PyTree | None = None
+    ) -> SphericalSWMState:
+        """Compute tendencies: the sum :attr:`terms`, held at the walls."""
+        tendency = self.terms(t, state, args)
+
+        def hold(dv: Array) -> Array:
             # Hold the constrained rows fixed. ``apply_boundary_conditions``
             # zeroes the wall-normal v before each evaluation, but the
             # integrator projects only the RHS *input* — the returned and
             # saved states are not projected — so a nonzero dv_dt on those
             # rows would accumulate there and the snapshots would show
             # through-flow at a wall the model says is closed.
-            return tendency.at[0, :].set(0.0).at[-2, :].set(0.0).at[-1, :].set(0.0)
+            return dv.at[0, :].set(0.0).at[-2, :].set(0.0).at[-1, :].set(0.0)
 
-        P = self._wrap(P, "T")
-        dP_dx = self.ops.difference(P, axis="x", src="T", dst="U")
-        dP_dy = self.ops.difference(P, axis="y", src="T", dst="V")
-        du_dt = each(zonal, q_on_U, vh_on_U, dP_dx, self._laplacian(u, "U"), u)
-        dv_dt = each(meridional, q_on_V, uh_on_V, dP_dy, self._laplacian(v, "V"), v)
-
-        return SphericalSWMState(h=dh_dt, u=du_dt, v=dv_dt)
+        return SphericalSWMState(h=tendency.h, u=tendency.u, v=each(hold, tendency.v))
 
     def apply_boundary_conditions(self, state: PyTree) -> SphericalSWMState:
         """Periodic in longitude, solid walls in latitude.

@@ -24,9 +24,9 @@ from jaxtyping import Array, Float, PyTree
 from sesmax_core import (
     Diagnostics,
     ModalTransform,
-    Model,
     Scales,
     StratificationProfile,
+    Term,
 )
 from sesmax_core.fields import placed, values
 from sesmax_core.gfd import burger_to_g_prime, pv_inversion
@@ -47,6 +47,7 @@ from sesmax_ocean._src.swm.multilayer import (
     MultilayerSW2DPhysConsts,
     MultilayerSW2DState,
 )
+from sesmax_ocean._src.terms import SumOfTerms
 
 
 class ReparamQGDiagnostics(Diagnostics):
@@ -95,7 +96,7 @@ class ReparamQGDiagnostics(Diagnostics):
         }
 
 
-class ReparameterizedQG(Model):
+class ReparameterizedQG(SumOfTerms):
     r"""Reparameterized QG model: multilayer SWM + geostrophic projection.
 
     Wraps a ``MultilayerShallowWater2D`` and adds a geostrophic
@@ -218,6 +219,11 @@ class ReparameterizedQG(Model):
             u=placed(u_g, state.u, "U"),
             v=placed(v_g, state.v, "V"),
         )
+
+    @property
+    def terms(self) -> Term:
+        """The shallow water model's sum, ``dynamics + wind + viscosity + drag``."""
+        return self.swm.terms
 
     def vector_field(
         self, t: float, state: PyTree, args: PyTree | None = None

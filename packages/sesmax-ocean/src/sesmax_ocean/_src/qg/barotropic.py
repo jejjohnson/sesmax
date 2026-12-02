@@ -21,21 +21,29 @@ from jaxtyping import Array, Float, PyTree
 
 from sesmax_core import (
     Diagnostics,
-    Model,
     Params,
     PhysConsts,
     Scales,
     State,
+    Term,
+    TermFn,
     as_parameter,
 )
-from sesmax_core.fields import each, values
+from sesmax_core.fields import each, placed, values
+from sesmax_core.forcing import ConstantForcing, ForcingTerm, add_to
 from sesmax_core.gfd import streamfunction_from_vorticity
 from sesmax_core.validation import require_non_negative, require_positive
 from sesmax_ocean._src.resolution import check_munk_width, check_stommel_width
+from sesmax_ocean._src.terms import LateralViscosity, SumOfTerms, VorticityDrag
 
 
 # q is zero on the walls, which lie on the corners (free slip).
 _WALLS = BC(x=Dirichlet(0.0), y=Dirichlet(0.0))
+
+
+def _is_none(x: object) -> bool:
+    """Whether ``x`` is ``None``, a node ``eqx.tree_at`` must replace."""
+    return x is None
 
 
 class BarotropicQGState(State):
@@ -109,7 +117,7 @@ class BarotropicQGDiagnostics(Diagnostics):
         }
 
 
-class BarotropicQG(Model):
+class BarotropicQG(SumOfTerms):
     r"""Barotropic quasi-geostrophic model on an Arakawa C-grid.
 
     Solves the barotropic QG PV equation::
@@ -142,6 +150,10 @@ class BarotropicQG(Model):
     y_offset: Float[Array, "Ny Nx"]
     wind_forcing: Float[Array, "Ny Nx"]
     poisson_bc: str = eqx.field(static=True, default="dst")
+    #: The streamfunction of the state that :meth:`vector_field` is summing
+    #: the terms of, so that the dynamics and the drag share one inversion
+    #: (``jax.grad`` does not merge two). ``None`` everywhere else.
+    _psi: Float[Array, "Ny Nx"] | None = eqx.field(default=None, repr=False)
     #: The discretisation of the advection J(psi, q), which a manifest records:
     #: Arakawa's (1966) average of three forms, which conserves energy and
     #: enstrophy in the discrete sum (``gridax.arakawa_jacobian``). The energy
@@ -168,31 +180,73 @@ class BarotropicQG(Model):
             q, self.grid.spacing("x"), self.grid.spacing("y"), bc=self.poisson_bc
         )
 
+    def _streamfunction(self, q: Any) -> Any:
+        """``ψ`` of ``q``: the one :meth:`vector_field` shares, or a new inversion."""
+        return self._invert_pv(q) if self._psi is None else self._psi
+
+    @property
+    def terms(self) -> Term:
+        """The right-hand side as a sum: ``dynamics + wind + drag + viscosity``.
+
+        Each piece is a property that reads the model's leaves, so a subclass
+        replaces one law by overriding one property. The leaves are read as
+        stored: on a model with constrained parameters, take
+        ``paramax.unwrap(model).terms``.
+
+        The drag and the dynamics are bound methods, so each term carries the
+        whole model: priors and gradients go through the model
+        (``priors(model)``, ``jax.grad`` with respect to ``model``), not through
+        ``terms``, whose leaves repeat the model's.
+        """
+        return TermFn(self.dynamics) + self.wind + self.drag + self.viscosity
+
+    def dynamics(
+        self, t: float, state: PyTree, args: PyTree | None = None
+    ) -> BarotropicQGState:
+        """The advection of the total PV, ``-J(ψ, q + βy)``."""
+        q = values(state.q)
+        # 1. PV inversion: nabla^2 psi = q (anomaly)
+        psi = self._streamfunction(q)
+        # 2. Advection: -J(psi, q + beta*y)  (advect total PV)
+        jacobian = arakawa_jacobian(psi, q + self.beta_y, self.grid)
+        return BarotropicQGState(q=placed(-jacobian, state.q, "T"))
+
+    @property
+    def wind(self) -> ForcingTerm:
+        """The wind, ``τ₀ F`` with ``F`` the normalised curl of the stress."""
+        forcing = ConstantForcing(self.params.wind_amplitude * self.wind_forcing)
+        return ForcingTerm(forcing, place=add_to("q"))
+
+    @property
+    def drag(self) -> VorticityDrag:
+        """The bottom drag, ``-κ ∇²ψ``, on the relative vorticity."""
+        return VorticityDrag(self.params.bottom_drag, self._relative_vorticity)
+
+    @property
+    def viscosity(self) -> LateralViscosity:
+        """The lateral viscosity, ``nu ∇²q``."""
+        return LateralViscosity(
+            self.params.lateral_viscosity, self._laplacian, fields=(("q", "T"),)
+        )
+
+    def _relative_vorticity(self, q: Float[Array, "Ny Nx"]) -> Float[Array, "Ny Nx"]:
+        """``ζ = ∇²ψ`` of the streamfunction that ``q`` inverts to."""
+        return self.ops.laplacian(self._streamfunction(q), at="T")
+
+    def _laplacian(self, field: Any, at: str) -> Any:
+        """The Laplacian of the viscosity, gridax's at ``at``."""
+        return self.ops.laplacian(field, at=at)
+
     def vector_field(
         self, t: float, state: PyTree, args: PyTree | None = None
     ) -> BarotropicQGState:
-        """Compute PV anomaly tendency."""
-        q = values(state.q)
-        nu = self.params.lateral_viscosity
-        kappa = self.params.bottom_drag
-        tau0 = self.params.wind_amplitude
+        """Compute PV anomaly tendency, the sum :attr:`terms`.
 
-        # 1. PV inversion: nabla^2 psi = q (anomaly)
-        psi = self._invert_pv(q)
-
-        # 2. Advection: -J(psi, q + beta*y)  (advect total PV)
-        jacobian = arakawa_jacobian(psi, q + self.beta_y, self.grid)
-
-        # 3. Bottom drag: -kappa * nabla^2 psi (acts on relative vorticity)
-        zeta = self.ops.laplacian(psi, at="T")
-
-        # 4. Sum, with the wind forcing and lateral diffusion nu * laplacian(q)
-        def tendency(laplacian_q: Array) -> Array:
-            return (
-                -jacobian + tau0 * self.wind_forcing - kappa * zeta + nu * laplacian_q
-            )
-
-        return BarotropicQGState(q=each(tendency, self.ops.laplacian(state.q, at="T")))
+        ψ is inverted once here and shared by the dynamics and the drag.
+        """
+        psi = self._invert_pv(values(state.q))
+        shared = eqx.tree_at(lambda m: m._psi, self, psi, is_leaf=_is_none)
+        return shared.terms(t, state, args)
 
     def apply_boundary_conditions(self, state: PyTree) -> BarotropicQGState:
         """q = 0 on the four walls (free slip), which lie on the corners 0 and N."""

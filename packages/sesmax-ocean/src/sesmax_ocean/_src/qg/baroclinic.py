@@ -25,15 +25,17 @@ from jaxtyping import Array, Float, PyTree
 from sesmax_core import (
     Diagnostics,
     ModalTransform,
-    Model,
     Params,
     PhysConsts,
     Scales,
     State,
     StratificationProfile,
+    Term,
+    TermFn,
     as_parameter,
 )
-from sesmax_core.fields import each, values
+from sesmax_core.fields import each, placed, values
+from sesmax_core.forcing import ConstantForcing, ForcingTerm, add_to
 from sesmax_core.gfd import burger_to_g_prime, pv_inversion
 from sesmax_core.validation import (
     reject_derived_kwargs,
@@ -45,10 +47,16 @@ from sesmax_ocean._src.resolution import (
     check_munk_width,
     check_stommel_width,
 )
+from sesmax_ocean._src.terms import LateralViscosity, SumOfTerms, VorticityDrag
 
 
 # q is zero on the walls, which lie on the corners (free slip).
 _WALLS = BC(x=Dirichlet(0.0), y=Dirichlet(0.0))
+
+
+def _is_none(x: object) -> bool:
+    """Whether ``x`` is ``None``, a node ``eqx.tree_at`` must replace."""
+    return x is None
 
 
 class BaroclinicQGState(State):
@@ -131,7 +139,7 @@ class BaroclinicQGDiagnostics(Diagnostics):
         }
 
 
-class BaroclinicQG(Model):
+class BaroclinicQG(SumOfTerms):
     r"""Multilayer quasi-geostrophic model on an Arakawa C-grid.
 
     Solves the multilayer QG PV equation per layer k::
@@ -172,6 +180,10 @@ class BaroclinicQG(Model):
     y_offset: Float[Array, "Ny Nx"]
     wind_forcing: Float[Array, "Ny Nx"]
     poisson_bc: str = eqx.field(static=True, default="dst")
+    #: The streamfunction of the state that :meth:`vector_field` is summing
+    #: the terms of, so that the dynamics and the drag share one inversion
+    #: (``jax.grad`` does not merge two). ``None`` everywhere else.
+    _psi: Float[Array, "nl Ny Nx"] | None = eqx.field(default=None, repr=False)
     #: The discretisation of the advection J(psi, q), which a manifest records:
     #: Arakawa's (1966) average of three forms, which conserves energy and
     #: enstrophy in the discrete sum (``gridax.arakawa_jacobian``). The energy
@@ -218,33 +230,71 @@ class BaroclinicQG(Model):
         # Enforce boundary conditions on psi
         return embed(interior(psi, self.grid), self.grid)
 
+    def _streamfunction(self, q: Any) -> Any:
+        """``ψ`` of ``q``: the one :meth:`vector_field` shares, or a new inversion."""
+        return self._invert_pv(q) if self._psi is None else self._psi
+
+    @property
+    def terms(self) -> Term:
+        """The right-hand side as a sum: ``dynamics + wind + drag + viscosity``.
+
+        Each piece is a property that reads the model's leaves, so a subclass
+        replaces one law by overriding one property. The leaves are read as
+        stored: on a model with constrained parameters, take
+        ``paramax.unwrap(model).terms``.
+
+        The drag and the dynamics are bound methods, so each term carries the
+        whole model: priors and gradients go through the model
+        (``priors(model)``, ``jax.grad`` with respect to ``model``), not through
+        ``terms``, whose leaves repeat the model's.
+        """
+        return TermFn(self.dynamics) + self.wind + self.drag + self.viscosity
+
+    def dynamics(
+        self, t: float, state: PyTree, args: PyTree | None = None
+    ) -> BaroclinicQGState:
+        """The advection of the total PV in each layer, ``-J(ψₖ, qₖ + βy)``."""
+        q = values(state.q)
+        psi = self._streamfunction(q)
+        advection = -arakawa_jacobian(psi, q + self.beta_y[None, :, :], self.grid)
+        return BaroclinicQGState(q=placed(advection, state.q, "T"))
+
+    @property
+    def wind(self) -> ForcingTerm:
+        """The wind on the top layer, ``τ₀ F / H₀``."""
+        field = self.params.wind_amplitude * self.wind_forcing / self.strat.H[0]
+        return ForcingTerm(ConstantForcing(field), place=add_to("q", layer=0))
+
+    @property
+    def drag(self) -> VorticityDrag:
+        """The bottom drag, ``-κ ∇²ψ`` on the bottom layer."""
+        return VorticityDrag(self.params.bottom_drag, self._bottom_vorticity, layer=-1)
+
+    @property
+    def viscosity(self) -> LateralViscosity:
+        """The lateral viscosity, ``nu ∇²qₖ`` in every layer."""
+        return LateralViscosity(
+            self.params.lateral_viscosity, self._laplacian, fields=(("q", "T"),)
+        )
+
+    def _bottom_vorticity(self, q: Float[Array, "nl Ny Nx"]) -> Float[Array, "Ny Nx"]:
+        """``ζ = ∇²ψ`` of the bottom layer, from the inversion of ``q``."""
+        return self.ops.laplacian(self._streamfunction(q)[-1], at="T")
+
+    def _laplacian(self, field: Any, at: str) -> Any:
+        """The Laplacian of the viscosity, gridax's at ``at``."""
+        return self.ops.laplacian(field, at=at)
+
     def vector_field(
         self, t: float, state: PyTree, args: PyTree | None = None
     ) -> BaroclinicQGState:
-        """Compute PV anomaly tendency for all layers."""
-        q = values(state.q)
-        nu = self.params.lateral_viscosity
-        kappa = self.params.bottom_drag
-        tau0 = self.params.wind_amplitude
+        """Compute PV anomaly tendency for all layers, the sum :attr:`terms`.
 
-        # 1. PV inversion
-        psi = self._invert_pv(q)
-
-        # 2. Advection: -J(psi_k, q_k + beta*y) per layer
-        source = -arakawa_jacobian(psi, q + self.beta_y[None, :, :], self.grid)
-
-        # 3. Wind forcing: top layer only, scaled by 1/H[0]
-        source = source.at[0].add(tau0 * self.wind_forcing / self.strat.H[0])
-
-        # 4. Bottom drag: -kappa * zeta on bottom layer only
-        zeta_bottom = self.ops.laplacian(psi[-1], at="T")
-        source = source.at[-1].add(-kappa * zeta_bottom)
-
-        # 5. Lateral diffusion: nu * laplacian(q) for all layers
-        def tendency(laplacian_q: Array) -> Array:
-            return source + nu * laplacian_q
-
-        return BaroclinicQGState(q=each(tendency, self.ops.laplacian(state.q, at="T")))
+        ψ is inverted once here and shared by the dynamics and the drag.
+        """
+        psi = self._invert_pv(values(state.q))
+        shared = eqx.tree_at(lambda m: m._psi, self, psi, is_leaf=_is_none)
+        return shared.terms(t, state, args)
 
     def apply_boundary_conditions(self, state: PyTree) -> BaroclinicQGState:
         """q = 0 on the four walls (free slip), which lie on the corners 0 and N."""

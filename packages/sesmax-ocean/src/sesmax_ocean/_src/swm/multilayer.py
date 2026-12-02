@@ -24,15 +24,17 @@ from jaxtyping import Array, Float, PyTree
 from sesmax_core import (
     Diagnostics,
     ModalTransform,
-    Model,
     Params,
     PhysConsts,
     Scales,
     State,
     StratificationProfile,
+    Term,
+    TermFn,
     as_parameter,
 )
 from sesmax_core.fields import each, placed, values
+from sesmax_core.forcing import ConstantForcing, ForcingTerm, add_vector_to
 from sesmax_core.gfd import burger_to_g_prime
 from sesmax_core.guards import guard_finite, guard_positive
 from sesmax_core.validation import (
@@ -51,6 +53,7 @@ from sesmax_ocean._src.swm._shared import (
     velocity_laplacian,
     wrap,
 )
+from sesmax_ocean._src.terms import BottomDrag, LateralViscosity, SumOfTerms
 
 
 class MultilayerSW2DState(State):
@@ -141,7 +144,7 @@ class MultilayerSW2DDiagnostics(Diagnostics):
         }
 
 
-class MultilayerShallowWater2D(Model):
+class MultilayerShallowWater2D(SumOfTerms):
     r"""Multilayer 2D nonlinear shallow water model (vector-invariant form).
 
     Solves the rotating shallow water equations per layer k::
@@ -232,19 +235,33 @@ class MultilayerShallowWater2D(Model):
         """``-div(h u)``, with the boundary condition of ``h`` at the edge faces."""
         return self.ops.advect(h, u, v, scheme=self.scheme, bc=BCS[self.bc_type]["h"])
 
-    def vector_field(
+    @property
+    def terms(self) -> Term:
+        """The right-hand side as a sum: ``dynamics + wind + viscosity + drag``.
+
+        Each piece is a property that reads the model's leaves, so a subclass
+        replaces one law by overriding one property; ``vector_field`` holds the
+        sum on the walls and checks that it is finite. The leaves are read as
+        stored: on a model with constrained parameters, take
+        ``paramax.unwrap(model).terms``.
+
+        The dynamics and the Laplacian are bound methods, so each term carries
+        the whole model: priors and gradients go through the model
+        (``priors(model)``, ``jax.grad`` with respect to ``model``), not through
+        ``terms``, whose leaves repeat the model's.
+        """
+        return TermFn(self.dynamics) + self.wind + self.viscosity + self.drag
+
+    def dynamics(
         self, t: float, state: PyTree, args: PyTree | None = None
     ) -> MultilayerSW2DState:
-        """Compute tendencies for the multilayer shallow water equations."""
+        """Mass, PV flux and pressure: the resolved dynamics of every layer."""
         h, u, v = state.h, state.u, state.v
         # FAIL-HARD (in-JIT): layer thickness must stay strictly positive.
         # The PV q_k = (zeta_k + f) / h_k below is singular as h_k -> 0+, so a
         # non-positive thickness makes the rest of the tendency meaningless;
         # halt at this step rather than integrate a blow-up to the chunk end.
         h = each(partial(guard_positive, where="layer thickness h_k"), h)
-        nu = self.params.lateral_viscosity
-        kappa = self.params.bottom_drag
-        tau0 = self.params.wind_amplitude
 
         # --- 1. Mass equation: dh_k/dt = -div(h_k * u_k, h_k * v_k) ---
         dh_dt = self._mass_tendency(h, u, v)
@@ -272,35 +289,51 @@ class MultilayerShallowWater2D(Model):
 
         P = each(bernoulli, kinetic_energy(u, v, self.grid), h)
 
-        # --- 5. Momentum: PV flux and pressure, wind on the top layer, diffusion,
-        #        bottom drag on the bottom layer ---
-        def x_momentum(
-            pv: Array, flux: Array, dP: Array, lap: Array, velocity: Array
-        ) -> Array:
-            tendency = pv * flux - dP
-            tendency = tendency.at[0].add(tau0 * self.wind_stress_x / self.strat.H[0])
-            tendency = tendency + nu * lap
-            return tendency.at[-1].add(-kappa * velocity[-1])
-
-        def y_momentum(
-            pv: Array, flux: Array, dP: Array, lap: Array, velocity: Array
-        ) -> Array:
-            tendency = -pv * flux - dP
-            tendency = tendency.at[0].add(tau0 * self.wind_stress_y / self.strat.H[0])
-            tendency = tendency + nu * lap
-            return tendency.at[-1].add(-kappa * velocity[-1])
-
+        # --- 5. Momentum: PV flux and pressure ---
         P = self._wrap(P, "T")
         dP_dx = self.ops.difference(P, axis="x", src="T", dst="U")
         dP_dy = self.ops.difference(P, axis="y", src="T", dst="V")
-        du_dt = each(x_momentum, q_on_U, vh_on_U, dP_dx, self._laplacian(u, "U"), u)
-        dv_dt = each(y_momentum, q_on_V, uh_on_V, dP_dy, self._laplacian(v, "V"), v)
-        du_dt, dv_dt = self._hold_walls(du_dt, "U"), self._hold_walls(dv_dt, "V")
+        du_dt = each(lambda pv, flux, dP: pv * flux - dP, q_on_U, vh_on_U, dP_dx)
+        dv_dt = each(lambda pv, flux, dP: -pv * flux - dP, q_on_V, uh_on_V, dP_dy)
+        return MultilayerSW2DState(h=dh_dt, u=du_dt, v=dv_dt)
+
+    @property
+    def wind(self) -> ForcingTerm:
+        """The wind stress on the top layer, ``τ₀ (τˣ, τʸ) / H₀``."""
+        tau0, depth = self.params.wind_amplitude, self.strat.H[0]
+        field = jnp.stack(
+            [tau0 * self.wind_stress_x / depth, tau0 * self.wind_stress_y / depth]
+        )
+        return ForcingTerm(
+            ConstantForcing(field), place=add_vector_to(("u", "v"), layer=0)
+        )
+
+    @property
+    def viscosity(self) -> LateralViscosity:
+        """The lateral viscosity ``nu ∇²u``, with free slip along the coasts."""
+        return LateralViscosity(
+            self.params.lateral_viscosity,
+            self._laplacian,
+            fields=(("u", "U"), ("v", "V")),
+        )
+
+    @property
+    def drag(self) -> BottomDrag:
+        """The linear bottom drag ``-κ u`` on the bottom layer."""
+        return BottomDrag(self.params.bottom_drag, fields=("u", "v"), layer=-1)
+
+    def vector_field(
+        self, t: float, state: PyTree, args: PyTree | None = None
+    ) -> MultilayerSW2DState:
+        """Compute tendencies: the sum :attr:`terms`, held on the walls."""
+        tendency = self.terms(t, state, args)
+        du_dt = self._hold_walls(tendency.u, "U")
+        dv_dt = self._hold_walls(tendency.v, "V")
 
         # FAIL-HARD (in-JIT): halt at the first step that produces a
         # non-finite tendency, earlier than a host-side check, which only
         # runs once the chunk has fully integrated.
-        dh_dt = each(partial(guard_finite, where="RHS dh/dt"), dh_dt)
+        dh_dt = each(partial(guard_finite, where="RHS dh/dt"), tendency.h)
         du_dt = each(partial(guard_finite, where="RHS du/dt"), du_dt)
         dv_dt = each(partial(guard_finite, where="RHS dv/dt"), dv_dt)
 

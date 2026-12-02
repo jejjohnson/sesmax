@@ -21,14 +21,16 @@ from jaxtyping import Array, Float, PyTree
 
 from sesmax_core import (
     Diagnostics,
-    Model,
     Params,
     PhysConsts,
     Scales,
     State,
+    Term,
+    TermFn,
     as_parameter,
 )
 from sesmax_core.fields import each, placed, values
+from sesmax_core.forcing import ConstantForcing, ForcingTerm, add_vector_to
 from sesmax_core.gfd import resolve_burger
 from sesmax_core.validation import (
     reject_derived_kwargs,
@@ -46,6 +48,7 @@ from sesmax_ocean._src.swm._shared import (
     velocity_laplacian,
     wrap,
 )
+from sesmax_ocean._src.terms import BottomDrag, LateralViscosity, SumOfTerms
 
 
 class NonlinearSW2DState(State):
@@ -125,7 +128,7 @@ class NonlinearSW2DDiagnostics(Diagnostics):
         }
 
 
-class NonlinearShallowWater2D(Model):
+class NonlinearShallowWater2D(SumOfTerms):
     r"""2D nonlinear shallow water model (vector-invariant form).
 
     Solves the rotating shallow water equations in vector-invariant
@@ -201,15 +204,28 @@ class NonlinearShallowWater2D(Model):
         """``-div(h u)``, with the boundary condition of ``h`` at the edge faces."""
         return self.ops.advect(h, u, v, scheme=self.scheme, bc=BCS[self.bc_type]["h"])
 
-    def vector_field(
+    @property
+    def terms(self) -> Term:
+        """The right-hand side as a sum: ``dynamics + wind + viscosity + drag``.
+
+        Each piece is a property that reads the model's leaves, so a subclass
+        replaces one law by overriding one property; ``vector_field`` holds the
+        sum on the walls. The leaves are read as stored: on a model with
+        constrained parameters, take ``paramax.unwrap(model).terms``.
+
+        The dynamics and the Laplacian are bound methods, so each term carries
+        the whole model: priors and gradients go through the model
+        (``priors(model)``, ``jax.grad`` with respect to ``model``), not through
+        ``terms``, whose leaves repeat the model's.
+        """
+        return TermFn(self.dynamics) + self.wind + self.viscosity + self.drag
+
+    def dynamics(
         self, t: float, state: PyTree, args: PyTree | None = None
     ) -> NonlinearSW2DState:
-        """Compute tendencies for the nonlinear shallow water equations."""
+        """Mass, PV flux and pressure: the resolved dynamics."""
         h, u, v = state.h, state.u, state.v
         g = self.consts.gravity
-        nu = self.params.lateral_viscosity
-        kappa = self.params.bottom_drag
-        tau0 = self.params.wind_amplitude
 
         # 1. Mass equation: dh/dt = -div(hu, hv)
         dh_dt = self._mass_tendency(h, u, v)
@@ -235,33 +251,45 @@ class NonlinearShallowWater2D(Model):
         ke = kinetic_energy(u, v, self.grid)
         P = each(lambda k, thickness: k + g * thickness, ke, h)
 
-        # 5. Momentum: PV flux and pressure, then wind, diffusion, bottom drag
-        def x_momentum(
-            pv: Array, flux: Array, dP: Array, lap: Array, velocity: Array
-        ) -> Array:
-            return (
-                pv * flux - dP + tau0 * self.wind_stress_x + nu * lap - kappa * velocity
-            )
-
-        def y_momentum(
-            pv: Array, flux: Array, dP: Array, lap: Array, velocity: Array
-        ) -> Array:
-            return (
-                -pv * flux
-                - dP
-                + tau0 * self.wind_stress_y
-                + nu * lap
-                - kappa * velocity
-            )
-
+        # 5. Momentum: PV flux and pressure
         P = self._wrap(P, "T")
         dP_dx = self.ops.difference(P, axis="x", src="T", dst="U")
         dP_dy = self.ops.difference(P, axis="y", src="T", dst="V")
-        du_dt = each(x_momentum, q_on_U, vh_on_U, dP_dx, self._laplacian(u, "U"), u)
-        dv_dt = each(y_momentum, q_on_V, uh_on_V, dP_dy, self._laplacian(v, "V"), v)
-        du_dt, dv_dt = self._hold_walls(du_dt, "U"), self._hold_walls(dv_dt, "V")
-
+        du_dt = each(lambda pv, flux, dP: pv * flux - dP, q_on_U, vh_on_U, dP_dx)
+        dv_dt = each(lambda pv, flux, dP: -pv * flux - dP, q_on_V, uh_on_V, dP_dy)
         return NonlinearSW2DState(h=dh_dt, u=du_dt, v=dv_dt)
+
+    @property
+    def wind(self) -> ForcingTerm:
+        """The wind stress, ``τ₀ (τˣ, τʸ)``."""
+        tau0 = self.params.wind_amplitude
+        field = jnp.stack([tau0 * self.wind_stress_x, tau0 * self.wind_stress_y])
+        return ForcingTerm(ConstantForcing(field), place=add_vector_to(("u", "v")))
+
+    @property
+    def viscosity(self) -> LateralViscosity:
+        """The lateral viscosity ``nu ∇²u``, with free slip along the coasts."""
+        return LateralViscosity(
+            self.params.lateral_viscosity,
+            self._laplacian,
+            fields=(("u", "U"), ("v", "V")),
+        )
+
+    @property
+    def drag(self) -> BottomDrag:
+        """The linear bottom drag ``-κ u``."""
+        return BottomDrag(self.params.bottom_drag, fields=("u", "v"))
+
+    def vector_field(
+        self, t: float, state: PyTree, args: PyTree | None = None
+    ) -> NonlinearSW2DState:
+        """Compute tendencies: the sum :attr:`terms`, held on the walls."""
+        tendency = self.terms(t, state, args)
+        return NonlinearSW2DState(
+            h=tendency.h,
+            u=self._hold_walls(tendency.u, "U"),
+            v=self._hold_walls(tendency.v, "V"),
+        )
 
     def apply_boundary_conditions(self, state: PyTree) -> NonlinearSW2DState:
         """Apply boundary conditions to all state fields.

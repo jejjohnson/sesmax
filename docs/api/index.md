@@ -30,7 +30,7 @@ The [capability index](capabilities.md) lists every public name on one page, wit
 | [Flows](flows.md) (`[flows]`) | `StateAffineBijection`, `to_flowjax`, `learned_prior` |
 | [I/O](io.md) (`[xarray]`) | `state_to_dataset`, `dataset_to_state`, `snapshots_to_dataset`, `append_to_dataset`, `save_dataset`, `load_dataset`, `scales_attrs`, `transform_attrs`, `apply_scale_metadata` |
 | [Guards](guards.md) | `guard_finite`, `guard_positive`, `guard_ceiling` |
-| [Fields](fields.md) | `each`, `map_fields`, `placed`, `values`, `is_field` |
+| [Fields](fields.md) | `each`, `map_fields`, `placed`, `values`, `is_field`, `tendency_of` |
 | [Validation](validation.md) | `require_positive`, `require_non_negative`, `reject_derived_kwargs` |
 | [Components](component.md) | `Component`, `BuiltRun`, `Builder`, `Check` |
 
@@ -62,6 +62,7 @@ The [capability index](capabilities.md) lists every public name on one page, wit
 | [QG models](ocean_qg.md) | `BarotropicQG`, `BaroclinicQG`, with their state, parameter, constant and diagnostic classes; `ReparameterizedQG` and its diagnostics |
 | [Shallow-water models](ocean_swm.md) | `NonlinearShallowWater2D`, `MultilayerShallowWater2D`, with their state, parameter, constant and diagnostic classes |
 | [Models on the sphere](ocean_spherical.md) | `SphericalSWM`, `SphericalQG`, with their state, parameter, constant and diagnostic classes |
+| [Models as sums of terms](ocean_terms.md) | `LateralViscosity`, `BottomDrag`, `VorticityDrag` |
 | [Scenarios](ocean_scenarios.md) | `SCENARIOS`, `MODELS`, `build_ocean_run`, `check_compatible` |
 | [Initial conditions](ocean_initial_conditions.md) | `at_rest`, `uniform_westerly`, `zonal_jet`, `gaussian_blob`, `step_function`, `random_vorticity`, `flat`, `gaussian_mountain`, `geostrophic_balance`, `add_random_noise` |
 | [Basin data](ocean_basins.md) | `BASINS`, `placeholder_bundle`, `write_bundle` |

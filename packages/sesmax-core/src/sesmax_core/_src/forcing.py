@@ -21,6 +21,7 @@ from functax.interp import LocalScheme, Policies, SeriesScheme
 from integrix.march import SampledPath
 from jaxtyping import Array, PyTree
 
+from sesmax_core._src.fields import each
 from sesmax_core._src.terms import Term
 
 
@@ -147,6 +148,11 @@ class InterpolatedForcing(ForcingProtocol):
         return InterpolatedForcing(path=path)
 
 
+def _added(leaf: Array, field: Array, layer: int | None) -> Array:
+    """``leaf + field``, or ``field`` added to one layer of ``leaf``."""
+    return leaf.at[layer].add(field) if layer is not None else leaf + field
+
+
 def add_to(
     component: str,
     layer: int | None = None,
@@ -155,6 +161,7 @@ def add_to(
 
     Mirrors the QG/SWM convention of writing forcing onto a single tendency
     component (and optionally a single layer), e.g. ``dq[0] += field``.
+    A component held as a `gridax.CField` stays on its point.
 
     Args:
         component: Name of the state attribute to add the field to (e.g. ``"q"``).
@@ -166,8 +173,7 @@ def add_to(
     """
 
     def _place(zeros: PyTree, field: Array) -> PyTree:
-        leaf = getattr(zeros, component)
-        leaf = leaf.at[layer].add(field) if layer is not None else leaf + field
+        leaf = each(lambda a: _added(a, field, layer), getattr(zeros, component))
         return eqx.tree_at(lambda s: getattr(s, component), zeros, leaf)
 
     return _place
@@ -226,10 +232,7 @@ def add_vector_to(
     def _place(zeros: PyTree, field: Array) -> PyTree:
         out = zeros
         for i, comp in enumerate(components):
-            leaf = getattr(out, comp)
-            leaf = (
-                leaf.at[layer].add(field[i]) if layer is not None else leaf + field[i]
-            )
+            leaf = each(lambda a, i=i: _added(a, field[i], layer), getattr(out, comp))
             out = eqx.tree_at(lambda s, c=comp: getattr(s, c), out, leaf)
         return out
 
