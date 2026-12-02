@@ -16,6 +16,8 @@ Monitor                      Severity
 ``SolverHealthMonitor``      MONITOR
 ``ThroughputMonitor``        MONITOR
 ``WatchdogMonitor``          FAIL-HARD
+``TendencyMonitor``          MONITOR (record only)
+``SpectralTailMonitor``      MONITOR (record only)
 ``SteadyStateMonitor``       ENDS EARLY, complete
 ``SignalMonitor``            STOPS, resumable
 ``CostMonitor``              FAIL-HARD on a non-finite cost (a fit)
@@ -26,8 +28,8 @@ Monitor                      Severity
 Monitors read the state and the model's diagnostics on the host, between
 jitted chunks. Under a JAX trace (``jax.grad``, ``jax.jit`` or ``jax.vmap``
 of a run) there is nothing concrete to read, so ``NonFiniteMonitor``,
-``EnergyGrowthMonitor``, ``ConservationDriftMonitor`` and ``SteadyStateMonitor``
-raise a
+``EnergyGrowthMonitor``, ``ConservationDriftMonitor``, ``SteadyStateMonitor``,
+``TendencyMonitor`` and ``SpectralTailMonitor`` raise a
 ``TypeError`` that names the monitor instead of passing a state they never
 looked at. A differentiable window is `sesmax_core.train.rollout`, not the
 run loop.
@@ -48,7 +50,9 @@ import jax.core
 import jax.numpy as jnp
 import numpy as np
 import paramax
+from gridax import SphericalCGrid2D
 
+from sesmax_core.fields import is_field, values
 from sesmax_experiment._src.monitor.base import BaseMonitor
 from sesmax_experiment._src.monitor.protocol import ChunkInfo, MonitorVerdict
 
@@ -626,6 +630,288 @@ class InnovationMonitor(BaseMonitor):
         residual = self._misfit(state.white)
         chi2 = float(jnp.dot(self._innovation, residual)) / self._n_obs
         return MonitorVerdict(metrics={"chi2": chi2})
+
+
+def _named_arrays(tree: Any) -> dict[str, np.ndarray]:
+    """Map each field of a state (or a tendency) to its numeric array.
+
+    A state's dataclass fields come by name, with a `gridax.CField` read as its
+    array; any other tree comes leaf by leaf, named by its path (``"state"`` for
+    a single array).
+    """
+    if dataclasses.is_dataclass(type(tree)):
+        out: dict[str, np.ndarray] = {}
+        for name in (f.name for f in dataclasses.fields(type(tree))):
+            value = getattr(tree, name)
+            try:
+                arr = np.asarray(values(value))
+            except (TypeError, ValueError):
+                continue
+            if np.issubdtype(arr.dtype, np.number):
+                out[name] = arr
+        return out
+    leaves = jax.tree_util.tree_flatten_with_path(tree, is_leaf=is_field)[0]
+    out = {}
+    for path, leaf in leaves:
+        arr = np.asarray(values(leaf))
+        if np.issubdtype(arr.dtype, np.number):
+            out[jax.tree_util.keystr(path).lstrip(".") or "state"] = arr
+    return out
+
+
+def _interior(arr: np.ndarray, ghost: int, spatial_dims: int) -> np.ndarray:
+    """``arr`` without a ghost ring ``ghost`` cells wide on its spatial axes."""
+    if ghost <= 0:
+        return arr
+    lead = (slice(None),) * (arr.ndim - spatial_dims)
+    return arr[(*lead, *(slice(ghost, -ghost),) * spatial_dims)]
+
+
+def _ghost_width(model: Any, ghost: int | None) -> int:
+    """``ghost``, or the ghost width of ``model.grid`` (0 without one)."""
+    if ghost is not None:
+        return ghost
+    width = getattr(getattr(paramax.unwrap(model), "grid", None), "ghost", 0)
+    return int(width) if isinstance(width, int) else 0
+
+
+def _tail_share(
+    field: np.ndarray,
+    cutoff_fraction: float,
+    *,
+    periodic: bool | tuple[bool, ...] = True,
+    spatial_dims: int | None = None,
+) -> float:
+    r"""The share of a field's variance above a fraction of its largest wavenumber.
+
+    With the transform x̂ of ``field`` on its last ``spatial_dims`` axes, each
+    wavenumber divided by the largest one its axis resolves, κ the norm of those
+    and c the cutoff fraction::
+
+        r = Σ_{κ > c} |x̂(κ)|² / Σ_{κ > 0} |x̂(κ)|²
+
+    The mean (κ = 0) is left out, so ``r`` is a share of the variance. Leading
+    axes (layers) add to both sums. A periodic axis takes an FFT; an axis between
+    walls takes an orthonormal DCT-II, because an FFT would read the jump between
+    its opposite edges as high-wavenumber variance.
+
+    Args:
+        field: The values, interior cells only.
+        cutoff_fraction: c, in ``(0, 1]``.
+        periodic: Whether each spatial axis is periodic, in axis order (``(y, x)``
+            for a 2-D field); one bool for all of them. A tuple longer than the
+            spatial axes gives its last entries to them.
+        spatial_dims: The trailing axes that are space; ``min(field.ndim, 2)``
+            by default.
+
+    Returns:
+        ``r`` in ``[0, 1]``; 0 for a field with no variance, and nan for a field
+        whose variance is not finite.
+
+    Examples:
+        >>> import numpy as np
+        >>> x = np.arange(16)
+        >>> low = np.cos(2 * np.pi * 2 * x / 16)
+        >>> high = np.cos(2 * np.pi * 7 * x / 16)
+        >>> round(_tail_share(low + high, 2 / 3, spatial_dims=1), 6)
+        0.5
+        >>> _tail_share(np.ones(16), 2 / 3)
+        0.0
+    """
+    arr = np.asarray(field, dtype=float)
+    dims = min(arr.ndim, 2) if spatial_dims is None else spatial_dims
+    axes = tuple(range(arr.ndim - dims, arr.ndim))
+    flags = (periodic,) * dims if isinstance(periodic, bool) else periodic[-dims:]
+    if len(flags) != dims:
+        msg = f"periodic names {len(flags)} axes, and the field has {dims}."
+        raise ValueError(msg)
+    walled = tuple(a for a, wraps in zip(axes, flags, strict=True) if not wraps)
+    wrapped = tuple(a for a, wraps in zip(axes, flags, strict=True) if wraps)
+    coeffs: Any = arr
+    if walled:
+        coeffs = np.asarray(jax.scipy.fft.dctn(coeffs, axes=walled, norm="ortho"))
+    if wrapped:
+        coeffs = np.fft.fftn(coeffs, axes=wrapped)
+    power = np.abs(coeffs) ** 2
+    scaled = [
+        np.abs(np.fft.fftfreq(arr.shape[a])) * 2.0
+        if wraps
+        else np.arange(arr.shape[a]) / arr.shape[a]
+        for a, wraps in zip(axes, flags, strict=True)
+    ]
+    kappa = np.sqrt(sum(k**2 for k in np.meshgrid(*scaled, indexing="ij")))
+    kappa = np.broadcast_to(kappa, power.shape)
+    total = float(power[kappa > 0].sum())
+    if not np.isfinite(total):
+        return math.nan
+    if total <= 0.0:
+        return 0.0
+    return float(power[kappa > cutoff_fraction].sum()) / total
+
+
+class TendencyMonitor(BaseMonitor):
+    r"""MONITOR: record the largest local tendency of each state field.
+
+    Evaluates the model's ``vector_field`` once at the end of each chunk, at
+    ``t1``, on the state with its boundary conditions applied, and records
+    ``max |∂x/∂t|`` over the interior cells of each field as
+    ``max_tendency_<field>``. A local instability shows here before it grows
+    into a global signal such as the energy. It records only, and never stops a
+    run.
+
+    The tendency is evaluated without the ``args`` the run's ``integrate_kwargs``
+    may pass, and without a ``jit``: its cost per chunk is one eager evaluation
+    of the right-hand side. On a traced state it raises a ``TypeError``.
+
+    Args:
+        ghost: The width of the ghost ring to drop from each field, or ``None``
+            to read ``model.grid.ghost`` (0 for a model without a grid).
+
+    Examples:
+        >>> import equinox as eqx
+        >>> import jax.numpy as jnp
+        >>> from sesmax_experiment.monitor import ChunkInfo, TendencyMonitor
+        >>> class State(eqx.Module):
+        ...     h: jnp.ndarray
+        >>> class Model(eqx.Module):
+        ...     def apply_boundary_conditions(self, state):
+        ...         return state
+        ...
+        ...     def vector_field(self, t, state, args=None):
+        ...         return State(h=-2.0 * state.h)
+        >>> info = ChunkInfo(0, 1, 0.0, 1.0, 0.0, False)
+        >>> TendencyMonitor().on_chunk_end(
+        ...     Model(), State(h=jnp.array([1.0, -3.0])), info
+        ... ).metrics
+        {'max_tendency_h': 6.0}
+    """
+
+    name = "tendency"
+
+    def __init__(self, ghost: int | None = None) -> None:
+        self.ghost = ghost
+
+    def on_chunk_end(self, model: Any, state: Any, info: ChunkInfo) -> MonitorVerdict:
+        _refuse_traced(self, model, state)
+        if not hasattr(model, "vector_field"):
+            msg = (
+                f"monitor {self.name!r} needs a model with a vector_field, and "
+                f"{type(model).__name__} has none: use it on a sesmax_core.Model."
+            )
+            raise TypeError(msg)
+        ghost = _ghost_width(model, self.ghost)
+        bc = getattr(model, "apply_boundary_conditions", lambda s: s)
+        tendency = model.vector_field(info.t1, bc(state), None)
+        metrics: dict[str, float] = {}
+        for name, arr in _named_arrays(tendency).items():
+            inner = _interior(arr, ghost, min(arr.ndim, 2))
+            if inner.size:
+                metrics[f"max_tendency_{name}"] = float(np.max(np.abs(inner)))
+        return MonitorVerdict(metrics=metrics)
+
+
+#: Each axis periodic or not for a model's ``bc_type``.
+_BC_TYPES = {"periodic": True, "wall": False}
+
+#: Each axis periodic or not for the spectral inversion a QG model names.
+_POISSON_BCS = {"fft": True, "dst": False, "dct": False}
+
+
+class SpectralTailMonitor(BaseMonitor):
+    r"""MONITOR: record the share of each field's variance in its highest wavenumbers.
+
+    At the end of each chunk, records the tail share of the interior
+    cells of each state field above ``cutoff_fraction`` of the largest resolved
+    wavenumber, as ``tail_share_<field>``. Variance piling up at the grid scale
+    is an early sign of an instability. It records only, and never stops a run.
+    The last two axes of a field are space (the last one of a 1-D field); any
+    axis before them, such as layers, adds to both sums. On a traced state it
+    raises a ``TypeError``.
+
+    Args:
+        cutoff_fraction: c, the fraction of the largest resolved wavenumber above
+            which variance counts as the tail. Defaults to 2/3, the cutoff of the
+            two-thirds dealiasing rule.
+        periodic: Whether each spatial axis is periodic (an FFT) or between
+            walls (a DCT-II): one bool for every axis, or one per axis in array
+            order, ``(y, x)``. ``None`` reads it from the model: its ``bc_type``
+            (``"periodic"`` or ``"wall"``), its ``periodic`` flag, its
+            ``poisson_bc`` (``"fft"`` is periodic, ``"dst"`` and ``"dct"`` are
+            walls, as in the QG models), or a spherical grid (periodic in
+            longitude, walled in latitude). A model that states none of these
+            raises a ``ValueError`` asking for ``periodic=``.
+        ghost: The width of the ghost ring to drop from each field, or ``None``
+            to read ``model.grid.ghost`` (0 for a model without a grid).
+
+    Examples:
+        >>> import equinox as eqx
+        >>> import jax.numpy as jnp
+        >>> from sesmax_experiment.monitor import ChunkInfo, SpectralTailMonitor
+        >>> class State(eqx.Module):
+        ...     h: jnp.ndarray
+        >>> x = jnp.arange(16)
+        >>> h = jnp.cos(2 * jnp.pi * 7 * x / 16)[None, :] * jnp.ones((8, 1))
+        >>> info = ChunkInfo(0, 1, 0.0, 1.0, 0.0, False)
+        >>> monitor = SpectralTailMonitor(periodic=True)
+        >>> verdict = monitor.on_chunk_end(None, State(h=h), info)
+        >>> round(verdict.metrics["tail_share_h"], 6)
+        1.0
+    """
+
+    name = "spectral_tail"
+
+    def __init__(
+        self,
+        cutoff_fraction: float = 2.0 / 3.0,
+        periodic: bool | tuple[bool, ...] | None = None,
+        ghost: int | None = None,
+    ) -> None:
+        if not 0.0 < cutoff_fraction <= 1.0:
+            msg = f"cutoff_fraction must be in (0, 1], got {cutoff_fraction}."
+            raise ValueError(msg)
+        self.cutoff_fraction = cutoff_fraction
+        self.periodic = periodic
+        self.ghost = ghost
+
+    def _periodic(self, model: Any) -> bool | tuple[bool, ...]:
+        """Whether each spatial axis is periodic, ``(y, x)``, as the model says."""
+        if self.periodic is not None:
+            return self.periodic
+        model = paramax.unwrap(model)
+        bc_type = getattr(model, "bc_type", None)
+        if isinstance(bc_type, str) and bc_type in _BC_TYPES:
+            return _BC_TYPES[bc_type]
+        flag = getattr(model, "periodic", None)
+        if isinstance(flag, bool):
+            return flag
+        poisson_bc = getattr(model, "poisson_bc", None)
+        if isinstance(poisson_bc, str) and poisson_bc in _POISSON_BCS:
+            return _POISSON_BCS[poisson_bc]
+        if isinstance(getattr(model, "grid", None), SphericalCGrid2D):
+            # Longitude wraps; latitude ends at its bounds.
+            return (False, True)
+        msg = (
+            f"monitor {self.name!r} cannot tell whether the domain of "
+            f"{type(model).__name__} is periodic: it states no bc_type, periodic "
+            f"flag, poisson_bc or spherical grid. Pass periodic= (one bool, or "
+            f"one per axis as (y, x))."
+        )
+        raise ValueError(msg)
+
+    def on_chunk_end(self, model: Any, state: Any, info: ChunkInfo) -> MonitorVerdict:
+        _refuse_traced(self, model, state)
+        ghost = _ghost_width(model, self.ghost)
+        periodic = self._periodic(model)
+        metrics: dict[str, float] = {}
+        for name, arr in _named_arrays(state).items():
+            dims = min(arr.ndim, 2)
+            inner = _interior(arr, ghost, dims)
+            if dims == 0 or inner.size == 0:
+                continue
+            metrics[f"tail_share_{name}"] = _tail_share(
+                inner, self.cutoff_fraction, periodic=periodic, spatial_dims=dims
+            )
+        return MonitorVerdict(metrics=metrics)
 
 
 def default_monitors() -> list[BaseMonitor]:
