@@ -32,6 +32,7 @@ from sesmax_experiment.problem import (
     LeastSquares,
     Problem,
     estimate,
+    twin as twin_experiment,
 )
 from sesmax_testing import L96State, Lorenz96
 
@@ -287,6 +288,31 @@ class TestLatentFilter:
         assert result.covariance is None
         assert bool(result.converged)
         assert result.diagnose()["spread"].shape == ()
+
+    def test_twin_scores_the_analysis_at_the_last_saved_time(self, setup):
+        """The truth evolves, so the analysis is scored against its final state."""
+        truth, background, observations = setup
+        problem = dataclasses.replace(
+            _problem(background, observations, Gaussian(background, 1.0)),
+            model=Lorenz96.create(F=7.5),
+        )
+        result = twin_experiment(
+            Lorenz96.create(F=8.0),
+            problem,
+            method=Ensemble(fx.LatentETKF, n_members=30, seed=1),
+            key=jax.random.key(2),
+            start=truth,
+        )
+        final = WINDOW.run(Lorenz96.create(F=8.0), truth).x[-1]
+        free = WINDOW.run(Lorenz96.create(F=7.5), background).x[-1]
+        np.testing.assert_allclose(result.truth["state"].x, final, atol=1e-12)
+        estimate_error = jnp.sqrt(
+            jnp.mean((result.result.estimate["state"].x - final) ** 2)
+        )
+        prior_error = jnp.sqrt(jnp.mean((free - final) ** 2))
+        np.testing.assert_allclose(result.rmse["state"], estimate_error, rtol=1e-12)
+        np.testing.assert_allclose(result.prior_rmse["state"], prior_error, rtol=1e-12)
+        assert result.rmse["state"] < result.prior_rmse["state"]
 
     def test_refuses_a_parameter_unknown(self, setup):
         _, background, observations = setup
