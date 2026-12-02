@@ -126,6 +126,25 @@ result = sxe.estimate(problem, method=dataclasses.replace(method, start=start))
 
 A monitor that asks to stop raises `RunStopped`, as in a run, with its reason; when every monitor that asks says the state is good, `resumable` is true and `frame.state` is the iterate to continue from. Monitors read concrete numbers on the host, so a fit monitor given a traced iterate raises `TypeError`.
 
+## A retrieval
+
+A retrieval estimates a field from one image through its observation operator alone, with no model and no time: radtrax's var3d is one. Its problem has `model=None` and `Window.at(t0)`, the window of one time, which saves the state as it is ($T = 1$) and runs nothing, so the cost is $\mathcal{J}(w) = \frac{1}{2} \Vert w \Vert^2 + \frac{1}{2} \Vert (y - h(x_b + \Sigma^{1/2} w)) / \sigma_\varepsilon \Vert^2$, radtrax's `build_cost_xi` with a diagonal background. A problem with no model needs its unknowns given (there are no defaults to read), names only the state or the observations in them, and takes `Observations`, not `PointObservations`, which read an observable of the model.
+
+```python
+problem = sxe.Problem(
+    model=None,
+    state=background,
+    window=sxe.Window.at(t0=0.0),
+    observations=sxe.Observations(values=cube.ravel()[None], std=std, operator=h),
+    unknowns={"state": sxe.Gaussian(background, std_b)},
+)
+method = sxe.Minimise(optx.BFGS(rtol=1e-10, atol=1e-10))
+result = sxe.estimate(problem, method=method)
+report = sxe.twin(None, problem, method=method, key=jax.random.key(0), start=true_field)
+```
+
+`Minimise`, `LeastSquares` and `Ensemble` solve it as they solve any problem. `Variational` refuses it, because vardax's 4D-Var runs a window of steps of a model. `twin` takes `truth=None` and the true field as `start`, and refuses a truth model or a spin-up. With a model and `Window.at`, `twin` refuses a `spinup` too, since no model is run in a window of one time; and the problem refuses an unknown that is a leaf of the model, since the data would not constrain it (a model is still useful there for `PointObservations`, which read it exactly).
+
 ## Read a field along a track
 
 An observation scattered in space and time, such as the sea-surface height an altimeter saw, is a row of `PointObservations`. Its operator is $h = m \circ L \circ o$: the observable $o$ is a field the model can show, which its component names (`Component.observables`, each an `Observable` of `sesmax_core.component`); the reading $L$ is a functax plan from the coordinates of the field's own point and the window's step times to the places and times of the rows, which drops land and renormalises its row; and the instrument $m$ maps the values read to what is measured. A row with `valid` False, outside the window or with no wet tap carries no weight, so a set is padded to a fixed count and a new pass does not compile again. A problem takes one set or several, and their misfits stack.

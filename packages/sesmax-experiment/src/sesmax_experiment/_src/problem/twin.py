@@ -89,9 +89,14 @@ def twin(
     its state is compared with the truth there, and the prior mean of the
     state with the background run over the window by the problem's model.
 
+    A retrieval (``model=None``, ``Window.at``) has no model to make the
+    truth: ``truth`` is ``None``, the true state is ``start`` and is observed
+    as it is, and there is no spin-up.
+
     Args:
         truth: The model that makes the truth, such as
-            ``Lorenz96.create(F=8.0)`` when the problem's model has F = 7.
+            ``Lorenz96.create(F=8.0)`` when the problem's model has F = 7;
+            ``None`` for a retrieval.
         problem: The problem; its observations give the operators, errors
             and masks, and their values are replaced.
         method: How the problem is solved.
@@ -108,11 +113,24 @@ def twin(
 
     Raises:
         ValueError: If ``truth`` is the problem's model, the problem has no
-            observations, or the state is an unknown and neither ``start``
+            observations, a retrieval is given a truth model or a spin-up,
+            the window is one time (``Window.at``) and a ``spinup`` is given,
+            or the state is an unknown and neither ``start``
             nor a ``spinup`` is given.
     """
+    if problem.model is None:
+        if truth is not None or spinup:
+            raise ValueError(
+                "twin of a retrieval (a problem with no model) takes truth=None "
+                "and no spinup: the truth is the state given as start=."
+            )
+    elif spinup and problem.window.single:
+        raise ValueError(
+            "twin takes no spinup with a window of one time (Window.at): the "
+            "truth is the state given as start=, and no model is run."
+        )
     # False for another structure, else a boolean array of the leaves
-    if bool(eqx.tree_equal(truth, problem.model)):
+    elif bool(eqx.tree_equal(truth, problem.model)):
         raise ValueError(
             "twin needs a truth model that is not the assimilating one: the "
             "twin would show the method in its best case."

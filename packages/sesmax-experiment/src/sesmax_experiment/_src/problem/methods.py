@@ -310,6 +310,11 @@ class Variational(eqx.Module):
     the analysis is finite and ``n_evaluations`` is 0. ``cost_end`` is the
     problem's cost at the analysed initial state, without model error.
 
+    A retrieval (a window of one time, ``Window.at``, with or without a
+    model) has no window of steps for 4D-Var, so it is refused; its cost is
+    the same least-squares cost, which ``Minimise`` and ``LeastSquares``
+    solve.
+
     Attributes:
         variational: A vardax 4D-Var class, ``vardax.WeakFourDVar`` or
             ``vardax.StrongFourDVar``.
@@ -324,6 +329,12 @@ class Variational(eqx.Module):
 
     def __call__(self, problem: Problem) -> Result:
         """Solve the problem: the analysed initial state, and the model error."""
+        if problem.model is None or problem.window.single:
+            raise ValueError(
+                "Variational runs vardax's 4D-Var over a window of steps of a "
+                "model; a retrieval at one time (Window.at) is solved by "
+                "Minimise or LeastSquares."
+            )
         try:
             import vardax
 
