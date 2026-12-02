@@ -42,10 +42,10 @@ def _same(a: Gaussian, b: Gaussian) -> None:
 
 
 class TestGaussian:
-    def test_whiten_inverts_unwhiten(self):
+    def test_whiten_inverts_decode(self):
         g = Gaussian(jnp.array([1.0, -2.0]), jnp.array([0.5, 3.0]))
         white = jnp.array([0.3, -1.1])
-        np.testing.assert_allclose(g.whiten(g.unwhiten(white)), white, rtol=1e-6)
+        np.testing.assert_allclose(g.whiten(g.decode(white)), white, rtol=1e-6)
 
     def test_log_prob_is_the_normal_density(self):
         g = Gaussian(1.0, 2.0)
@@ -138,7 +138,7 @@ def test_priors_round_trip_through_a_fit_on_lorenz96():
         prior = priors(model)["params.F"]
 
         def cost(white, args):
-            stored = prior.unwhiten(white)
+            stored = prior.decode(white)
             fitted = eqx.tree_at(lambda m: m.params.F.stored, model, stored)
             misfit = (rollout(fitted, state, dt=0.05, n_steps=10).x - observed) / 0.5
             return 0.5 * white**2 + 0.5 * jnp.sum(misfit**2)
@@ -146,7 +146,7 @@ def test_priors_round_trip_through_a_fit_on_lorenz96():
         solution = optx.minimise(
             cost, optx.BFGS(rtol=1e-8, atol=1e-8), jnp.asarray(0.0)
         )
-        estimate = prior.unwhiten(solution.value)
+        estimate = prior.decode(solution.value)
     # The Gauss-Newton posterior standard deviation of F here is 0.037 (the
     # estimate with this seed is 7.946); allow three of them about the truth.
     assert abs(float(estimate) - 8.0) < 3 * 0.037
@@ -161,7 +161,7 @@ class TestMaskedGaussian:
         masked = MaskedGaussian(self.MASK, Gaussian(jnp.arange(6.0).reshape(2, 3), 2.0))
         assert masked.size == 3
         white = jnp.array([1.0, -1.0, 0.5])
-        field = masked.unwhiten(white)
+        field = masked.decode(white)
         assert field.shape == (2, 3)
         assert jnp.all(field[~self.MASK] == 0.0)
         np.testing.assert_allclose(field[self.MASK], jnp.array([2.0, 0.0, 6.0]))

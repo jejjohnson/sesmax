@@ -76,6 +76,19 @@ On the Lorenz-96 twin of the tests (40 variables, 20 steps of 0.05, 400 observat
 
 The three gradient methods find the same minimum of $\mathcal{J}$, the Gauss–Newton ones in a sixteenth of the steps of BFGS, because they see the least-squares structure of the cost. The ensemble inversion uses no gradient: on this nonlinear window, with filterax's default `DataMisfitController`, it had not reached a pseudo-time of 1 after its default 50 iterations, so it ends ten times above the minimum (2164 against 199.98), with a state barely closer to the truth than the background (0.93); its F is within its spread of the truth. For the state alone with F = 8, `Variational(StrongFourDVar)` finds the minimum of `Minimise(BFGS)` (cost 204.65, whitened controls equal to $2 \times 10^{-8}$), and `Variational(WeakFourDVar)` with $\sigma_\eta = 10^{-3}$ is $1.4 \times 10^{-3}$ RMS away from it in the initial state, the part the model error absorbs.
 
+## A control in a basis or a decoder
+
+Whitening is one map from the numbers a method moves to the unknowns. An entry of the unknowns may be any `ControlMap`, the shape of vardax's `StateParameterization`: a map $z = g_\mathrm{dec}(\omega)$ with a penalty $\mathcal{R}(\omega)$, such as a reduced basis $z = \mu_z + \Phi \omega$ (`vardax.LinearParameterization`). `Gaussian` is the whitening map in the same shape, with `decode`, a penalty $\frac{1}{2} \Vert w \Vert^2$ and `init_control`. The problem takes the penalty to be quadratic, $\mathcal{R}(\omega) = \frac{1}{2} (\omega - \omega_0)^\top H (\omega - \omega_0)$, and whitens it, $u = L^\top (\omega - \omega_0)$ with $L L^\top = H$, so every method sees $\frac{1}{2} \Vert u \Vert^2$ and the problem has one control per mode. The trajectory is still that of the full model. `Problem.latent` gives $\omega$ back from the control, and `Problem.unknown_covariance` maps the covariance of the control to each unknown, $\Phi P \Phi^\top$ for a basis, so the part of the state outside the span has none.
+
+`Ensemble` with a latent filter such as `filterax.LatentETKF` runs through the window on a problem whose one unknown is the state. The members are drawn in the latent control, the forecast is the model in the latent coordinates (`sesmax_core.TransformedModel`, a Galerkin projection for a basis), the observation operator is lifted through the decoder, and `Result.trajectory` holds the analysis mean at each saved time.
+
+```python
+modes = vdx.linear_basis(Phi, variance=1.0)  # Phi: (40, 12)
+reduced = dataclasses.replace(forward, unknowns={"state": vdx.LinearParameterization(modes, background=background.x)})
+result = sxe.estimate(reduced, method=sxe.LeastSquares(GaussNewtonCG(rtol=1e-10, atol=1e-10)))
+filtered = sxe.estimate(reduced, method=sxe.Ensemble(fx.LatentETKF, n_members=30))
+```
+
 ## A twin
 
 A twin is the only place where an estimate can be wrong in a way we can see: the truth is a model of our own, the observations are drawn from it, and the estimate is scored against it. `twin` spins the truth up (`spinup` steps, so that it lies on its attractor), runs it over the window, replaces the values of each set of observations by a draw $y = h(x_\text{truth}) + \varepsilon$ from its own operator, error and mask, estimates, and returns a `TwinResult` with the RMS error of the estimate and of the prior mean by path (`diagnostix.skill.rmse`). The model that makes the truth must not be the one that assimilates it, or the twin shows the method in its best case, so `twin` refuses a truth equal to the problem's model. For the same reason, when the state is an unknown it needs `start=` or `spinup=` > 0, since a truth that starts at the background would make the state's estimate a best case.

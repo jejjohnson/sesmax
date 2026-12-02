@@ -4,17 +4,18 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from itertools import pairwise
-from typing import Any
+from typing import Any, Protocol, runtime_checkable
 
 import diffrax as dfx
 import equinox as eqx
 import jax
 import jax.numpy as jnp
+import jax.scipy.linalg as jsl
 import jax.tree_util as jtu
 import paramax
 from integrix.adjoint import to_diffrax_adjoint
 from jax.flatten_util import ravel_pytree
-from jaxtyping import Array, Bool, Float, PyTree
+from jaxtyping import Array, Bool, Float, PRNGKeyArray, PyTree
 
 from sesmax_core.forcing import Covariates
 from sesmax_core.train import rollout
@@ -287,6 +288,141 @@ def _reject_transforms(path: str, target: Any) -> None:
         )
 
 
+@runtime_checkable
+class ControlMap(Protocol):
+    """A map from the numbers a method moves to an unknown, with its penalty.
+
+    ``z = g_dec(ω)`` and ``R(ω)``: the structure of vardax's
+    ``StateParameterization``, which a reduced basis
+    (``vardax.LinearParameterization``), a coordinate network
+    (``vardax.NeuralFieldParameterization``) and the whitening map
+    (``Gaussian``) satisfy. An entry of ``Problem.unknowns`` is a
+    ``Gaussian``, a ``MaskedGaussian`` or any object of this shape.
+
+    ``Problem`` takes the penalty to be quadratic about the starting control,
+    ``R(ω) = ½ (ω - ω₀)ᵀ H (ω - ω₀)``, with ``H`` its Hessian at
+    ``ω₀ = init_control()``, positive definite. That holds for a basis with a
+    Gaussian prior on its coefficients and for a weight decay. An ensemble
+    method also needs the way back, ``encode(z) -> ω``; a
+    ``vardax.LinearParameterization`` without one is projected on its basis
+    by least squares.
+
+    Examples:
+        >>> import jax.numpy as jnp
+        >>> class Direct:
+        ...     def decode(self, theta, t=None):
+        ...         return theta
+        ...
+        ...     def penalty(self, theta):
+        ...         return 0.5 * jnp.sum(theta**2)
+        ...
+        ...     def init_control(self, *, key=None):
+        ...         return jnp.zeros(4)
+        >>> isinstance(Direct(), ControlMap)
+        True
+    """
+
+    def decode(self, theta: Any, t: float | None = None) -> Any:
+        """``z = g_dec(ω)``, the unknown from its control."""
+        ...
+
+    def penalty(self, theta: Any) -> Float[Array, ""]:
+        """``R(ω)``, the prior term in the control."""
+        ...
+
+    def init_control(self, *, key: PRNGKeyArray | None = None) -> Any:
+        """``ω₀``, the starting control, which the penalty is centred on."""
+        ...
+
+
+Unknown = Gaussian | MaskedGaussian | ControlMap
+
+
+class _Whitened(eqx.Module):
+    """A parameterization seen in the coordinates ``u = Lᵀ (ω - ω₀)``.
+
+    ``L Lᵀ = H`` is the Cholesky factor of the penalty's Hessian at ``ω₀``,
+    so a quadratic penalty is ``½‖u‖²``, the prior term of a whitened unknown.
+    For a ``Gaussian`` this map is the identity.
+
+    Attributes:
+        map: The parameterization.
+        start: ``ω₀``, flattened.
+        factor: ``L``, lower triangular, shape ``(D_ω, D_ω)``.
+        template: The target leaf or pytree the decoded value is shaped as.
+    """
+
+    map: Any
+    start: Float[Array, " latent"]
+    factor: Float[Array, "latent latent"]
+    template: PyTree
+
+    @classmethod
+    def build(cls, parameterization: Any, template: PyTree) -> _Whitened:
+        start = ravel_pytree(parameterization.init_control())[0]
+        _, unravel = ravel_pytree(parameterization.init_control())
+        hessian = jax.hessian(lambda flat: parameterization.penalty(unravel(flat)))(
+            start
+        )
+        factor = jnp.linalg.cholesky(0.5 * (hessian + hessian.T))
+        return cls(parameterization, start, factor, template)
+
+    @property
+    def size(self) -> int:
+        return int(self.start.size)
+
+    def latent(self, white: Float[Array, " latent"]) -> Any:
+        """``ω = ω₀ + L⁻ᵀ u``, in the structure of ``init_control``."""
+        _, unravel = ravel_pytree(self.map.init_control())
+        step = jsl.solve_triangular(self.factor.T, white, lower=False)
+        return unravel(self.start + step)
+
+    def __call__(self, white: Float[Array, " latent"]) -> PyTree:
+        """The unknown, shaped as its target, from ``u``."""
+        value = self.map.decode(self.latent(white))
+        if jtu.tree_structure(value) == jtu.tree_structure(self.template) and all(
+            jnp.shape(a) == jnp.shape(b)
+            for a, b in zip(
+                jtu.tree_leaves(value), jtu.tree_leaves(self.template), strict=True
+            )
+        ):
+            return value
+        flat, unravel = ravel_pytree(self.template)
+        values = ravel_pytree(value)[0]
+        if values.size != flat.size:
+            raise ValueError(
+                f"A parameterization decodes to {values.size} values, its "
+                f"unknown holds {flat.size}: give a map onto the whole leaf."
+            )
+        return unravel(values)
+
+    def encode(self, value: PyTree) -> Float[Array, " latent"]:
+        """``u = Lᵀ (g_enc(z) - ω₀)``, the way back an ensemble method needs.
+
+        ``g_enc`` is the map's own ``encode``, or for a linear basis with a
+        ``background`` (``vardax.LinearParameterization``) the least-squares
+        coefficients ``Φ⁺ (z - μ)``.
+
+        Raises:
+            TypeError: If the map has neither.
+        """
+        flat = ravel_pytree(value)[0]
+        if hasattr(self.map, "encode"):
+            theta = self.map.encode(value)
+        elif hasattr(self.map, "background") and hasattr(
+            getattr(self.map, "basis", None), "design_matrix"
+        ):
+            background = jnp.ravel(self.map.background)
+            theta = jnp.linalg.lstsq(self.map.basis.design_matrix, flat - background)[0]
+        else:
+            raise TypeError(
+                f"{type(self.map).__name__} has no encode(z) and is not a linear "
+                "basis, so an ensemble cannot start from it: give the map an "
+                "encode method."
+            )
+        return self.factor.T @ (ravel_pytree(theta)[0] - self.start)
+
+
 def priors(model: Any, state: PyTree) -> dict[str, Gaussian | MaskedGaussian]:
     """All the priors the packages below declare for a model and a background.
 
@@ -319,7 +455,13 @@ class Problem(eqx.Module):
 
     The control ``z`` stacks the unknowns, and the whitened control ``w``,
     with ``z = mu_z + Sigma_z^(1/2) w``, is what every method takes, so the
-    prior term is ``1/2 ||w||^2``. ``unknowns`` maps a path to its prior:
+    prior term is ``1/2 ||w||^2``. An unknown may instead be any
+    ``ControlMap``, ``z = g_dec(ω)`` with a penalty ``R(ω)``, such as a
+    reduced basis ``z = μ_z + Φ ω`` (``vardax.LinearParameterization``); its
+    block of ``w`` is then ``u = Lᵀ (ω - ω₀)`` with ``L Lᵀ`` the Hessian of
+    ``R``, so the prior term stays ``1/2 ||w||^2`` and the problem has one
+    control per mode. The trajectory is still that of the full model.
+    ``unknowns`` maps a path to its prior:
     ``"state"`` for the initial state, ``"params.F"`` or a path in the terms
     of the model for a leaf, or a path that starts at the observations
     (``"observations.operator.shift"``; ``"observations.1.instrument.gain"``
@@ -348,7 +490,9 @@ class Problem(eqx.Module):
         window: The window.
         observations: The observations, a sequence of sets, or ``None`` to
             only simulate.
-        unknowns: A path to its prior, or ``None`` for the defaults.
+        unknowns: A path to its prior (a ``Gaussian`` or a
+            ``MaskedGaussian``) or to a ``ControlMap``, or ``None`` for
+            the defaults.
         adjoint: The adjoint of each step's solve; the default gives reverse
             mode, which a gradient method needs.
     """
@@ -362,10 +506,10 @@ class Problem(eqx.Module):
         | Sequence[Observations | PointObservations]
         | None
     )
-    unknowns: Mapping[str, Gaussian | MaskedGaussian] | None = None
+    unknowns: Mapping[str, Unknown] | None = None
     adjoint: Any = eqx.field(static=True, default=dfx.RecursiveCheckpointAdjoint())
 
-    def resolved_unknowns(self) -> dict[str, Gaussian | MaskedGaussian]:
+    def resolved_unknowns(self) -> dict[str, Unknown]:
         """The unknowns: the given ones, or ``priors(model, state)``."""
         if self.unknowns is None:
             return priors(self.model, self.state)
@@ -396,7 +540,17 @@ class Problem(eqx.Module):
                         f"The mask of the unknown {path!r} has shape "
                         f"{prior.mask.shape}, the leaf {jnp.shape(target)}."
                     )
-                layout.append((path, prior.size, prior.unwhiten))
+                layout.append((path, prior.size, prior.decode))
+                continue
+            if not isinstance(prior, Gaussian):
+                if not isinstance(prior, ControlMap):
+                    raise TypeError(
+                        f"The unknown {path!r} is a {type(prior).__name__}: give "
+                        "a Gaussian, a MaskedGaussian or a map with decode, "
+                        "penalty and init_control (vardax's StateParameterization)."
+                    )
+                whitened = _Whitened.build(prior, target)
+                layout.append((path, whitened.size, whitened))
                 continue
             flat, unravel = ravel_pytree(target)
             mean = jnp.broadcast_to(ravel_pytree(prior.mean)[0], flat.shape)
@@ -417,7 +571,8 @@ class Problem(eqx.Module):
         """``z = mu_z + Sigma_z^(1/2) w``, as named pieces in their own structure.
 
         A ``MaskedGaussian`` unknown takes one control per active cell and is
-        zero on the other cells.
+        zero on the other cells. A ``ControlMap`` takes ``u`` and gives
+        ``g_dec(ω₀ + L⁻ᵀ u)``.
 
         Args:
             white: The whitened control ``w``, shape ``(D_z,)``.
@@ -431,6 +586,68 @@ class Problem(eqx.Module):
             pieces[path] = decoder(white[start : start + size])
             start += size
         return pieces
+
+    def _blocks(self, white: Float[Array, " control"]) -> dict[str, Array]:
+        """Each unknown's block of the control, by path."""
+        blocks: dict[str, Array] = {}
+        start = 0
+        for path, size, _ in self._layout():
+            blocks[path] = white[start : start + size]
+            start += size
+        return blocks
+
+    def latent(self, white: Float[Array, " control"]) -> dict[str, PyTree]:
+        """The control of each unknown in its own coordinates, by path.
+
+        ``w`` itself for a ``Gaussian`` or a ``MaskedGaussian``, and
+        ``ω = ω₀ + L⁻ᵀ u`` for a ``ControlMap``, in the structure of its
+        ``init_control`` (the coefficients of a basis).
+
+        Args:
+            white: The control ``w``, shape ``(D_z,)``.
+
+        Returns:
+            A dict from each path of the unknowns to its control.
+        """
+        out: dict[str, PyTree] = {}
+        blocks = self._blocks(white)
+        for path, _, decoder in self._layout():
+            block = blocks[path]
+            out[path] = (
+                decoder.latent(block) if isinstance(decoder, _Whitened) else block
+            )
+        return out
+
+    def unknown_covariance(
+        self,
+        white: Float[Array, " control"],
+        covariance: Float[Array, "control control"],
+    ) -> dict[str, Float[Array, "value value"]]:
+        """The covariance of each unknown, flattened, from that of the control.
+
+        ``J_k P_kk J_kᵀ`` with ``J_k`` the Jacobian of the unknown's decoder at
+        ``white``: ``diag(sigma) P diag(sigma)`` for a ``Gaussian`` and ``Φ P_ω Φᵀ``
+        for a basis, so the part of an unknown outside the basis has none. The
+        covariances between unknowns are left out.
+
+        Args:
+            white: The control at which the decoders are linearised.
+            covariance: ``P``, shape ``(D_z, D_z)``, such as
+                ``Result.covariance``.
+
+        Returns:
+            A dict from each path to its ``(D, D)`` covariance, with ``D`` the
+            number of values of the unknown.
+        """
+        out: dict[str, Array] = {}
+        start = 0
+        for path, size, decoder in self._layout():
+            block = white[start : start + size]
+            jacobian = jax.jacfwd(lambda b, d=decoder: ravel_pytree(d(b))[0])(block)
+            piece = covariance[start : start + size, start : start + size]
+            out[path] = jacobian @ piece @ jacobian.T
+            start += size
+        return out
 
     def _placed(self, white: Float[Array, " control"]) -> tuple[Any, PyTree, Any]:
         """The model, the initial state and the observations, the control in place."""

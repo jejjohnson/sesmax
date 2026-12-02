@@ -18,9 +18,15 @@ import optimistix as optx
 from jax.flatten_util import ravel_pytree
 from jaxtyping import Array, Float
 
+from sesmax_core import TransformedModel
 from sesmax_experiment._src.problem.estimate import Result, gauss_newton_result
-from sesmax_experiment._src.problem.problem import STATE, Observations, Problem
-from sesmax_param.priors import Gaussian
+from sesmax_experiment._src.problem.problem import (
+    STATE,
+    Observations,
+    Problem,
+    _Whitened,
+)
+from sesmax_param.priors import Gaussian, MaskedGaussian
 
 
 def _needs_observations(problem: Problem, method: str) -> None:
@@ -70,6 +76,54 @@ class LeastSquares(eqx.Module):
         )
 
 
+class _Codec(eqx.Module):
+    """An encoder and a decoder, as ``.encode`` and ``.decode``."""
+
+    to_latent: Any
+    from_latent: Any
+
+    def encode(self, value: Any) -> Any:
+        return self.to_latent(value)
+
+    def decode(self, latent: Any) -> Any:
+        return self.from_latent(latent)
+
+
+class _FlatCodec(eqx.Module):
+    """The state codec on flat vectors, as filterax's ensembles hold them."""
+
+    codec: _Codec
+    template: Any
+
+    def encode(self, flat: Float[Array, " state"]) -> Float[Array, " latent"]:
+        _, unravel = ravel_pytree(self.template)
+        return self.codec.encode(unravel(flat))
+
+    def decode(self, latent: Float[Array, " latent"]) -> Float[Array, " state"]:
+        return ravel_pytree(self.codec.decode(latent))[0]
+
+
+def _state_codec(problem: Problem) -> tuple[_Codec, int]:
+    """The map between the state and its latent control, and the latent size."""
+    prior = problem.resolved_unknowns()[STATE]
+    if isinstance(prior, MaskedGaussian):
+        raise ValueError(
+            "A latent filter needs a state whose control is a Gaussian or a "
+            "ControlMap; a MaskedGaussian state has no encoder."
+        )
+    ((_, size, decoder),) = problem._layout()
+    if isinstance(decoder, _Whitened):
+        return _Codec(decoder.encode, decoder), size
+    flat, _ = ravel_pytree(problem.state)
+    mean = jnp.broadcast_to(ravel_pytree(prior.mean)[0], flat.shape)
+    std = jnp.broadcast_to(ravel_pytree(prior.std)[0], flat.shape)
+
+    def encode(state: Any, mean: Array = mean, std: Array = std) -> Array:
+        return (ravel_pytree(state)[0] - mean) / std
+
+    return _Codec(encode, decoder), size
+
+
 class Ensemble(eqx.Module):
     """An ensemble Kalman process of filterax over the whitened control.
 
@@ -83,10 +137,28 @@ class Ensemble(eqx.Module):
     the mean of the final members; the members themselves are kept in
     ``Result.members``, and there is no covariance.
 
+    A latent filter, ``filterax.LatentETKF`` (any ``process`` with an
+    ``assimilate`` method), runs instead through the window on a problem whose
+    one unknown is the state, a ``Gaussian`` or a ``ControlMap`` such as
+    a basis. Its latent coordinates are the state's block of the control,
+    ``u``, so the members are drawn from ``N(0, I)`` there. The filter is
+    built as ``process(latent_map=, dynamics=, obs_op=, **settings)``: the
+    latent map is the unknown's decoder and its encoder; the dynamics are
+    the model in the latent coordinates, a ``sesmax_core.TransformedModel``
+    (a Galerkin projection for a basis) stepped by
+    ``sesmax_core.da.FilteraxDynamics``; and ``obs_op`` is the operator of the
+    problem's one ``Observations``, which filterax lifts through the decoder
+    (``filterax.LiftedObs``). The forecast steps once from each saved time to
+    the next, so the window must save after every step, and the observation
+    error must be constant in time and unmasked. ``Result.trajectory`` holds
+    the analysis mean at each saved time, ``estimate`` the state at the
+    last, ``white`` and ``members`` the latent analysis at the last.
+
     Attributes:
         process: A filterax run loop, such as ``filterax.EKI``, built as
             ``process(forward_fn=, obs=, noise_cov=, **settings)`` and run
-            with ``.run(members)``.
+            with ``.run(members)``; or a latent filter such as
+            ``filterax.LatentETKF``.
         n_members: ``N_E``.
         seed: The seed of the draw of the members.
         settings: More keyword arguments of ``process`` (``scheduler``,
@@ -101,6 +173,8 @@ class Ensemble(eqx.Module):
     def __call__(self, problem: Problem) -> Result:
         """Solve the problem: the mean of the members, and the members."""
         _needs_observations(problem, "Ensemble")
+        if hasattr(self.process, "assimilate"):
+            return self._filter(problem)
 
         @jax.jit
         def forward(white: Float[Array, " control"]) -> Float[Array, " data"]:
@@ -129,6 +203,91 @@ class Ensemble(eqx.Module):
             members=out.particles,
             innovation=problem.misfit(start),
             analysis_residual=problem.misfit(out.mean),
+        )
+
+    def _filter(self, problem: Problem) -> Result:
+        """A latent filter through the window: the analysis at each saved time."""
+        try:
+            from sesmax_core.da import FilteraxDynamics
+        except ImportError as exc:
+            raise ImportError(
+                "A latent filter needs filterax: install sesmax-experiment[da]."
+            ) from exc
+        unknowns = problem.resolved_unknowns()
+        if list(unknowns) != [STATE]:
+            raise ValueError(
+                "A latent filter estimates the state only: give "
+                f"unknowns={{'state': ...}}, not {sorted(unknowns)}."
+            )
+        window = problem.window
+        if window._on_grid() != list(range(1, window.size + 1)):
+            raise ValueError(
+                "A latent filter steps once between saved times: give a window "
+                "that saves after every step (n_steps, or ts on every step)."
+            )
+        sets = problem.observation_sets()
+        if len(sets) != 1 or not isinstance(sets[0], Observations):
+            raise ValueError("A latent filter needs one set of Observations.")
+        obs = sets[0]
+        if obs.mask is not None:
+            raise ValueError("A latent filter needs Observations without a mask.")
+        n_obs = obs.values.shape[-1]
+        if obs.std.ndim == 2 and obs.std.shape[0] != 1:
+            raise ValueError(
+                "A latent filter needs an observation error constant in time."
+            )
+        std = jnp.broadcast_to(obs.std[0] if obs.std.ndim == 2 else obs.std, (n_obs,))
+
+        codec, size = _state_codec(problem)
+        _, unravel = ravel_pytree(problem.state)
+        latent = jnp.zeros(size, ravel_pytree(problem.state)[0].dtype)
+        dynamics = FilteraxDynamics(
+            model=TransformedModel(
+                inner=problem.model, encode=codec.encode, decode=codec.decode
+            ),
+            template=latent,
+        )
+
+        def operator(flat: Float[Array, " state"]) -> Float[Array, " obs"]:
+            return obs.operator(unravel(flat))
+
+        flow = self.process(
+            latent_map=_FlatCodec(codec, problem.state),
+            dynamics=dynamics,
+            obs_op=operator,
+            **self.settings,
+        )
+        members = jax.random.normal(
+            jax.random.key(self.seed), (self.n_members, size), latent.dtype
+        )
+        times = window.times
+        out = flow.assimilate(
+            members,
+            [(obs.values[i], times[i]) for i in range(window.size)],
+            lx.DiagonalLinearOperator(std**2),
+            t0=window.t0,
+            in_x_space=False,
+        )
+        means = jnp.mean(out.analysis_history, axis=1)
+        trajectory = jax.vmap(unravel)(means)
+        predicted = jax.vmap(obs.operator)(trajectory)
+        residual = jnp.ravel((obs.values - predicted) / std)
+        start = jnp.zeros(problem.size)
+        white = jnp.mean(out.particles_z, axis=0)
+        return Result(
+            estimate={STATE: unravel(means[-1])},
+            white=white,
+            covariance=None,
+            dof_signal=None,
+            cost_start=problem.cost(start),
+            cost_end=0.5 * jnp.sum(residual**2),
+            expected_cost=jnp.asarray(0.5 * problem.count),
+            converged=jnp.all(jnp.isfinite(means)),
+            n_evaluations=window.size,
+            members=out.particles_z,
+            innovation=problem.misfit(start),
+            analysis_residual=residual,
+            trajectory=trajectory,
         )
 
 

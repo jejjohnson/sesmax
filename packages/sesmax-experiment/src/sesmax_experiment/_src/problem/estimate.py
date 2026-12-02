@@ -26,10 +26,15 @@ class Result(eqx.Module):
 
     Attributes:
         estimate: ``z_hat`` by path; a leaf that carries a prior is given in
-            its stored coordinates.
-        white: ``w_hat``, the same in whitened coordinates.
+            its stored coordinates. A filter gives the state at the last saved
+            time (see ``trajectory``).
+        white: ``w_hat``, the same in whitened coordinates; for an unknown
+            that is a ``ControlMap``, its latent coordinates whitened by
+            its penalty, which ``Problem.latent`` turns into ``ω``.
         covariance: ``P``, the whitened Gauss-Newton posterior covariance
-            ``(I + J_r^T J_r)^-1``, or ``None`` where a method gives none.
+            ``(I + J_r^T J_r)^-1``, or ``None`` where a method gives none;
+            ``Problem.unknown_covariance`` maps it to each unknown, as
+            ``Φ P Φᵀ`` for a basis.
         dof_signal: ``d_s = D_z - tr P``, or ``None`` with no covariance.
         cost_start: ``J`` at the prior mean.
         cost_end: ``J`` at the estimate.
@@ -42,6 +47,12 @@ class Result(eqx.Module):
         innovation: ``d = r(0)``, the stacked misfit at the prior mean, in
             units of ``sigma_eps`` (zero where masked), or ``None``.
         analysis_residual: ``r(w_hat)``, the same at the estimate, or ``None``.
+            For a filter it is the misfit of the analysis mean at each saved
+            time, and ``cost_end`` is ``½‖r_a‖²``.
+        trajectory: The analysis mean at the ``T`` saved times, stacked along
+            a leading axis in the structure of the state, for a filter, which
+            estimates the state at each time and not one run of the model;
+            ``None`` otherwise.
     """
 
     estimate: dict[str, PyTree]
@@ -56,6 +67,7 @@ class Result(eqx.Module):
     members: Float[Array, "member control"] | None = None
     innovation: Float[Array, " stacked"] | None = None
     analysis_residual: Float[Array, " stacked"] | None = None
+    trajectory: PyTree | None = None
 
     def diagnose(self) -> Mapping[str, Float[Array, ""]]:
         """The cost summaries, and the consistency of the innovations and spread.
