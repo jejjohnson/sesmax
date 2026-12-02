@@ -9,7 +9,10 @@ The terms of a right-hand side that read the state, in the package `sesmax-param
 | `RayleighRelaxation` | $-r (q - q_\text{ref})$ | `RayleighDamping2D`, `RayleighDamping3D`, `rayleigh_relaxation`, `rayleigh_tendency` |
 | `HarmonicDiffusion` | $\nabla \cdot (\kappa \nabla q)$ | new, over `gridax.diffuse` |
 | `BiharmonicDiffusion` | $-\kappa_4 \nabla^4 q$ | new, over `gridax.biharmonic` |
+| `NeuralTendency` | $g(\mathbf{x}; \boldsymbol{\theta})$ | new (sesmax#144) |
 
 Without a grid the drag and the relaxation are pointwise. On a 2-D or 3-D C-grid they give the same numbers as the operators they replace: coefficients given at T are averaged onto the faces, the tendency has a zero ghost ring, a mask zeroes dry points, and on a 3-D grid the drag acts on the bottom interior level. A pointwise `LinearDrag` whose rate is a profile, `r * jnp.zeros(nz).at[layer].set(1.0)[:, None, None]`, drags one layer as `linear_drag(..., layer=)` did, and its tendency is an exact zero wherever the rate is zero, even where the field is NaN (land). `AbstractForcing`, `ForcingSum`, `ForcingProduct` and `TimeVaryingForcing` are gone; the term algebra has the sums and products.
+
+A drag whose rate is learned point by point is a `LinearDrag` whose coefficient is a field at T (`jnp.full((grid.Ny, grid.Nx), 1e-4)`): every value is a leaf that `jax.grad` reaches, and `with_prior` puts a prior on it. `NeuralTendency` is for a law whose form is learned: it stacks the named fields into channels, calls any network on them (or on each point, `pointwise=True`), and writes one output channel per named field; an Equinox network's weights are leaves of the term.
 
 ::: sesmax_param.parameterizations
