@@ -2,6 +2,8 @@
 
 Needs the `[sim]` extra (`pip install sesmax-experiment[sim]`). A `RunSpec`, usually a YAML file, says which scenario and model to run and for how long. `simulate`, `spinup` and `restart` find the component that offers the model, run it in chunks and write the artifacts, and the command `sesmax-experiment` does the same from a shell. A run can write checkpoints, and one that a monitor stops resumably is continued by `restart`. The restart writes in a new directory and names the run it continues as `parent` in its `manifest.json`, beside the `options` given with the spec, and `open_run` follows those links to read the snapshots of a run of several jobs as one dataset.
 
+The `output` block of a spec says what is written. `snapshots.zarr` holds the whole state every `save_interval`. `output.fields` and `output.observables` name the fields of the state and the observables of the model's component (`Component.observables`) to write to `output.zarr` on their own cadence, `output.every` seconds of model time (the snapshots' by default), so a twin experiment can keep the surface height daily and the full state monthly. `output.means` writes the means over each interval between snapshots to `means.zarr`.
+
 ::: sesmax_experiment.sim
     options:
       filters: ["!^app$", "!^main$"]

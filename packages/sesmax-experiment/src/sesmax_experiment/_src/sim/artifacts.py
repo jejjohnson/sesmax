@@ -16,7 +16,7 @@ import numpy as np
 from pipekit_ops.saving import sha256_hex, stable_json
 
 from sesmax_core import io
-from sesmax_core.fields import values
+from sesmax_core.fields import is_field, values
 from sesmax_experiment._src.run.frame import ChunkFrame
 from sesmax_experiment._src.sim.spec import RunSpec
 
@@ -137,6 +137,16 @@ def means_dataset(means: dict[str, Any], *, time: float, start: float) -> Any:
     import xarray as xr
 
     arrays = {name: np.asarray(value) for name, value in means.items()}
+    data = {
+        name: (("time", *dims), arrays[name][None])
+        for name, dims in _named_dims(arrays).items()
+    }
+    coords = {"time": ("time", [float(time)]), "window_start": ("time", [start])}
+    return xr.Dataset(data, coords=coords)
+
+
+def _named_dims(arrays: dict[str, np.ndarray]) -> dict[str, tuple[str, ...]]:
+    """The dims of each array: by its rank, or ``<name>_<dim>`` where sizes clash."""
     shared = {
         name: _DIMS.get(array.ndim, tuple(f"{name}_{i}" for i in range(array.ndim)))
         for name, array in arrays.items()
@@ -145,14 +155,46 @@ def means_dataset(means: dict[str, Any], *, time: float, start: float) -> Any:
     for name, dims in shared.items():
         for dim, size in zip(dims, arrays[name].shape, strict=True):
             sizes.setdefault(dim, set()).add(size)
-    data = {}
-    for name, array in arrays.items():
-        dims = shared[name]
-        if any(len(sizes[dim]) > 1 for dim in dims):
-            dims = tuple(f"{name}_{dim}" for dim in dims)
-        data[name] = (("time", *dims), array[None])
-    coords = {"time": ("time", [float(time)]), "window_start": ("time", [start])}
-    return xr.Dataset(data, coords=coords)
+    return {
+        name: (
+            tuple(f"{name}_{dim}" for dim in dims)
+            if any(len(sizes[dim]) > 1 for dim in dims)
+            else dims
+        )
+        for name, dims in shared.items()
+    }
+
+
+def output_dataset(named: dict[str, Any], *, time: float) -> Any:
+    """The fields and the observables of one write of ``output.zarr``.
+
+    The dims are named as those of :func:`means_dataset`, so the variables of one
+    grid share them, and a variable that is a `gridax.CField` keeps its point in
+    the attributes that ``sesmax_core.io`` writes for a field of a state
+    (``cfield_dims``, ``cfield_loc``).
+
+    Args:
+        named: ``name -> value``, each an array or a `gridax.CField`.
+        time: The time of the write.
+
+    Returns:
+        An ``xarray.Dataset`` with one time.
+    """
+    import xarray as xr
+
+    arrays = {name: np.asarray(values(value)) for name, value in named.items()}
+    data = {
+        name: (("time", *dims), arrays[name][None], _point(named[name]))
+        for name, dims in _named_dims(arrays).items()
+    }
+    return xr.Dataset(data, coords={"time": ("time", [float(time)])})
+
+
+def _point(value: Any) -> dict[str, str]:
+    """The dims and the point of a `gridax.CField`, as ``sesmax_core.io`` keeps them."""
+    if not is_field(value):
+        return {}
+    return {"cfield_dims": " ".join(value.dims), "cfield_loc": str(value.loc)}
 
 
 def flat_diagnostics(diagnostics: Any) -> dict[str, float]:

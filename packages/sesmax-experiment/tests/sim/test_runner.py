@@ -532,6 +532,74 @@ class TestEndEarly:
         assert not (tmp_path / "final_state.zarr").exists()
 
 
+class TestOutput:
+    """``output.zarr``: the named fields and observables on their own cadence."""
+
+    def _spec(self, **output) -> RunSpec:
+        return shallow_water(save_interval=600.0, output=OutputSpec(**output))
+
+    @pytest.mark.slow
+    def test_it_holds_only_the_names_at_every(self, tmp_path: Path) -> None:
+        result = simulate(
+            self._spec(fields=["h"], observables=["ssh"], every=200.0), tmp_path
+        )
+        ds = io.load_dataset(tmp_path / "output.zarr")
+        assert set(ds.data_vars) == {"h", "ssh"}
+        np.testing.assert_array_equal(ds["time"], [0.0, 200.0, 400.0, 600.0])
+        # The snapshots keep their own cadence.
+        snapshots = io.load_dataset(tmp_path / "snapshots.zarr")
+        np.testing.assert_array_equal(snapshots["time"], [0.0, 600.0])
+        assert ds.attrs["save_interval"] == snapshots.attrs["save_interval"]
+        # The observable of the testing component is the height at T.
+        assert ds["ssh"].attrs["cfield_loc"] == "T"
+        np.testing.assert_array_equal(ds["ssh"][-1], np.asarray(result.state.h))
+        np.testing.assert_array_equal(ds["h"][0], snapshots["h"][0])
+        np.testing.assert_array_equal(ds["h"][-1], snapshots["h"][-1])
+
+    @pytest.mark.slow
+    def test_the_cadence_need_not_divide_the_snapshots(self, tmp_path: Path) -> None:
+        spec = shallow_water(
+            save_interval=200.0, output=OutputSpec(fields=["u"], every=250.0)
+        )
+        simulate(spec, tmp_path)
+        ds = io.load_dataset(tmp_path / "output.zarr")
+        np.testing.assert_array_equal(ds["time"], [0.0, 250.0, 500.0, 600.0])
+        snapshots = io.load_dataset(tmp_path / "snapshots.zarr")
+        np.testing.assert_array_equal(snapshots["time"], [0.0, 200.0, 400.0, 600.0])
+
+    def test_every_defaults_to_the_snapshots(self) -> None:
+        timeline = timeline_of(
+            shallow_water(save_interval=200.0, output=OutputSpec(fields=["h"]))
+        )
+        assert timeline.edges.tolist() == [0.0, 200.0, 400.0, 600.0]
+
+    def test_a_spinup_cuts_no_chunks_for_it(self) -> None:
+        spec = self._spec(fields=["h"], every=200.0)
+        assert timeline_of(spec, only_final=True).edges.tolist() == [0.0, 600.0]
+
+    @pytest.mark.slow
+    def test_a_restart_keeps_the_cadence_of_its_run(self, tmp_path: Path) -> None:
+        # From t = 100, between two writes, the next is at t = 150, not at 250.
+        path = _checkpoint(tmp_path, {"sesmax_sim_t": 100.0}, t=100.0)
+        spec = self._spec(fields=["h"], every=150.0)
+        restart(spec, tmp_path / "next", restart_from=path)
+        ds = io.load_dataset(tmp_path / "next" / "output.zarr")
+        np.testing.assert_array_equal(ds["time"], [150.0, 300.0, 450.0, 600.0])
+
+    @pytest.mark.parametrize(
+        ("output", "match"),
+        [
+            ({"fields": ["eta"]}, r"output.fields names \['eta'\]"),
+            ({"observables": ["sst"]}, "does not offer"),
+        ],
+    )
+    def test_an_unknown_name_is_refused(
+        self, tmp_path: Path, output: dict, match: str
+    ) -> None:
+        with pytest.raises(ValueError, match=match):
+            simulate(self._spec(**output), tmp_path)
+
+
 class TestMeans:
     def _spec(self, **output) -> RunSpec:
         return lorenz96(output=OutputSpec(means=["x", "energy"], **output))

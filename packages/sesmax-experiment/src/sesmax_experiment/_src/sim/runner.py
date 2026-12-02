@@ -33,12 +33,13 @@ from sesmax_experiment._src.monitor import (
 from sesmax_experiment._src.run.chunks import run_chunks
 from sesmax_experiment._src.run.frame import ChunkFrame, RunStopped
 from sesmax_experiment._src.run.schedules import Due, at_snapshots
-from sesmax_experiment._src.run.timeline import Timeline
+from sesmax_experiment._src.run.timeline import Timeline, _multiples
 from sesmax_experiment._src.sim.artifacts import (
     SnapshotStore,
     flat_diagnostics,
     manifest,
     means_dataset,
+    output_dataset,
     run_attrs,
     write_json,
 )
@@ -153,6 +154,9 @@ def timeline_of(
 ) -> Timeline:
     """The times of a spec: a snapshot every ``save_interval``, and the end.
 
+    A spec that writes ``output.zarr`` also ends a chunk at each of its writes,
+    every ``output.every``.
+
     Args:
         spec: The spec.
         only_final: One snapshot, the end, beside the start.
@@ -163,8 +167,19 @@ def timeline_of(
     """
     times = spec.timestepping
     interval = times.t1 - times.t0 if only_final else times.save_interval
-    timeline = Timeline.build(times.t0, times.t1, chunk=interval, snapshot=interval)
+    # The chunks end at the writes of output.zarr too, which a spin-up has none of.
+    every = None if only_final else _output_every(spec)
+    chunk = interval if every is None else every
+    timeline = Timeline.build(times.t0, times.t1, chunk=chunk, snapshot=interval)
     return timeline.subdivided(max(diagnostics_per_save, 1))
+
+
+def _output_every(spec: RunSpec) -> float | None:
+    """The cadence of ``output.zarr``, or ``None`` if the spec writes none."""
+    if not spec.output.writes_output():
+        return None
+    every = spec.output.every
+    return spec.timestepping.save_interval if every is None else float(every)
 
 
 def _not_finite(state: Any) -> list[str]:
@@ -289,6 +304,60 @@ class _Means:
         return dataclasses.replace(frame, state=self.model.reset(frame.state))
 
 
+class _Outputs:
+    """The fields and the observables of ``output.zarr``, written on their cadence.
+
+    The writes fall at ``t0 + k every`` from the spec's start, and at its end, so a
+    restart writes on the cadence of the run it continues.
+    """
+
+    def __init__(
+        self,
+        spec: RunSpec,
+        component: Component,
+        model: Model,
+        state0: Any,
+        store: SnapshotStore,
+    ) -> None:
+        output, times = spec.output, spec.timestepping
+        state_fields = [field.name for field in dataclasses.fields(state0)]
+        if missing := [name for name in output.fields if name not in state_fields]:
+            raise ValueError(
+                f"output.fields names {missing}, which are not fields of the state "
+                f"({', '.join(state_fields)})"
+            )
+        offered = {} if component.observables is None else component.observables(model)
+        if missing := [name for name in output.observables if name not in offered]:
+            raise ValueError(
+                f"output.observables names {missing}, which the component "
+                f"{component.name!r} does not offer for a {type(model).__name__}; "
+                f"offered: {sorted(offered)}"
+            )
+        self.fields = list(output.fields)
+        self.observables = {name: offered[name] for name in output.observables}
+        self.store = store
+        every = _output_every(spec) or times.save_interval
+        self.times = np.asarray(_multiples(times.t0, times.t1, every))
+        self.close = 1e-9 * max(abs(times.t1), abs(times.t1 - times.t0), 1.0)
+
+    def due(self, frame: ChunkFrame) -> bool:
+        """Whether the end of a chunk is a write."""
+        return bool(np.any(np.abs(self.times - frame.info.t1) <= self.close))
+
+    def write(self, frame: ChunkFrame) -> None:
+        """The named fields and observables of the state of a frame."""
+        state = frame.state
+        named: dict[str, Any] = {name: getattr(state, name) for name in self.fields}
+        for name, observable in self.observables.items():
+            named[name] = observable.read(state)
+        self.store.append(output_dataset(named, time=frame.info.t1))
+
+    def __call__(self, frame: ChunkFrame) -> None:
+        """Write a frame if it is due."""
+        if self.due(frame):
+            self.write(frame)
+
+
 def _quantity(model: Model, state0: Any, name: str) -> Callable[[Any], Any]:
     """A field of the state, or of the model's diagnostics, by name."""
     fields = [field.name for field in dataclasses.fields(state0)]
@@ -322,12 +391,15 @@ def _integrate(
     due: Due | None,
     checkpoint: Callable[[ChunkFrame], Any],
     means: _Means | None = None,
+    outputs: _Outputs | None = None,
 ) -> tuple[Any, RunStopped | None]:
     """The chunks of a run: its last state, and the stop if it was resumable.
 
     A complete stop is returned too: the run ended early, and is finished. With
     ``means`` the model carries its integrals, and everything but the means sees
-    the model's own state.
+    the model's own state. With ``outputs`` the named fields and observables are
+    written at the ends of chunks on their cadence, the start included when it is
+    a snapshot, and at the last state of a run that ends early.
     """
     inner = _same if means is None else means.inner
 
@@ -335,8 +407,13 @@ def _integrate(
         seen.snapshot(inner(frame))
         if means is not None:
             means.write(frame)
+        # The start is not a chunk, so no stage sees it.
+        if outputs is not None and frame.info.index < 0:
+            outputs(inner(frame))
 
     stages: list[Operator] = [Tap(lambda frame: seen.chunk(inner(frame)))]
+    if outputs is not None:
+        stages.append(Tap(lambda frame: outputs(inner(frame)), name="output"))
     if due is not None:
 
         def write(frame: ChunkFrame) -> None:
@@ -369,6 +446,9 @@ def _integrate(
         bad = _not_finite(frame.state)
         if bad or not stop.resumable:
             raise _diverged(mode, stop) from stop
+        if outputs is not None and (stop.complete or outputs.due(frame)):
+            # The monitors stopped it before the stage that writes it.
+            outputs.write(frame)
         if stop.complete or frame.info.index + 1 == timeline.n_chunks:
             # It has reached what it was for, or its time was up as it ended:
             # there is nothing to resume, and its last state is a snapshot.
@@ -405,7 +485,12 @@ def _clear(output_dir: Path) -> None:
     remove_stale(output_dir)
     if (output_dir / "final_state.zarr").exists():
         shutil.rmtree(output_dir / "final_state.zarr")
-    for name in ("means.zarr", "means.partial.zarr"):
+    for name in (
+        "means.zarr",
+        "means.partial.zarr",
+        "output.zarr",
+        "output.partial.zarr",
+    ):
         if (output_dir / name).exists():
             shutil.rmtree(output_dir / name)
     for name in ("metrics.json", "manifest.json"):
@@ -444,6 +529,10 @@ def _run(
     if spec.output.means and not only_final:
         store = SnapshotStore(output_dir, attrs, name="means")
         means = _Means(model, state0, spec.output.means, store, t0)
+    outputs = None
+    if spec.output.writes_output() and not only_final:
+        store = SnapshotStore(output_dir, attrs, name="output")
+        outputs = _Outputs(spec, component, model, state0, store)
     keep = checkpointing or Checkpointing(due=Due(lambda frame: False))
     checkpoints = CheckpointStore(
         output_dir / DIRECTORY, keep_last=keep.keep_last, keep_every=keep.keep_every
@@ -488,6 +577,7 @@ def _run(
             due=None if checkpointing is None else checkpointing.due,
             checkpoint=checkpoint,
             means=means,
+            outputs=outputs,
         )
         wall_seconds = time.perf_counter() - start
         stopped = stop is not None and not stop.complete
@@ -520,6 +610,8 @@ def _run(
         snapshots_path = snapshots.finish() if writes_snapshots else None
         if means is not None and means.store.partial.exists():
             means.store.finish()
+        if outputs is not None:
+            outputs.store.finish()
         if not stopped:
             final_state_path = output_dir / "final_state.zarr"
             io.save_dataset(
@@ -587,7 +679,9 @@ def simulate(
     the run goes, and snapshots are streamed to ``snapshots.partial.zarr``. A run
     that succeeds leaves ``snapshots.zarr``, ``final_state.zarr``, ``metrics.json``,
     ``resolved.yaml`` and ``manifest.json``, and ``means.zarr`` if the spec's
-    ``output.means`` names quantities; one that fails leaves none of these. One
+    ``output.means`` names quantities, and ``output.zarr`` if ``output.fields``
+    or ``output.observables`` names any, on the cadence ``output.every``; one
+    that fails leaves none of these. One
     that a monitor stops resumably, as ``WatchdogMonitor`` does, leaves a checkpoint
     in place of ``final_state.zarr`` and ``metrics.json``. One that a monitor ends
     early as complete, as ``SteadyStateMonitor`` does, is finished: it writes all of
