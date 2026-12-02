@@ -43,7 +43,15 @@ class _Residual(eqx.Module):
     def __call__(
         self, state: PyTree, t: float = 0.0, args: PyTree | None = None
     ) -> PyTree:
-        restricted = self.restrict(_tendency(self.fine, state, t, args))
+        # x after the fine model's boundary conditions, once for f and for R
+        if isinstance(self.fine, Model):
+            state = self.fine.apply_boundary_conditions(state)
+            fine = self.fine.vector_field(t, state, args)
+        else:
+            fine = self.fine(state)
+        # R f(x)
+        restricted = self.restrict(fine)
+        # f_c(R x)
         coarse = _tendency(self.coarse, self.restrict(state), t, args)
         return jax.tree.map(jnp.subtract, restricted, coarse)
 
@@ -81,8 +89,10 @@ def residual(
         A function ``s(state, t=0.0, args=None)`` of the full state that
         returns a pytree with the structure of the kept state. A ``Model``
         is called as ``vector_field(t, apply_boundary_conditions(state),
-        args)``; the function is an ``eqx.Module``, so ``jit``, ``vmap`` and
-        ``grad`` see the leaves of both models.
+        args)``, and a fine ``Model``'s boundary conditions are applied
+        once, so R restricts the same state f saw (its ghost cells filled);
+        the function is an ``eqx.Module``, so ``jit``, ``vmap`` and ``grad``
+        see the leaves of both models.
 
     Examples:
         >>> import jax.numpy as jnp

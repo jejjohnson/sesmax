@@ -8,6 +8,7 @@ import jax.numpy as jnp
 import jax.random as jr
 import numpy as np
 
+from sesmax_core import Model
 from sesmax_param import residual
 from sesmax_testing import L96State, L96TState, Lorenz96, Lorenz96t
 
@@ -49,11 +50,32 @@ def test_the_other_layout_of_the_fast_variables_is_wrong() -> None:
     assert float(jnp.max(jnp.abs(s.x - wrong))) > 1.0
 
 
-def test_identity_restriction_of_the_same_model_is_zero() -> None:
-    model = Lorenz96t.create(F=F)
+def test_a_coarser_forcing_leaves_the_difference_of_forcings() -> None:
+    """With R = id and f_c = f at F_c, s = (F - F_c, 0)."""
     state = jax.tree.map(lambda a: a[0], _states(1))
-    s = residual(model, model, lambda x: x)(state)
-    assert all(float(jnp.max(jnp.abs(leaf))) == 0.0 for leaf in jax.tree.leaves(s))
+    fine, coarse = Lorenz96t.create(F=F), Lorenz96t.create(F=F / 2)
+    s = residual(fine, coarse, lambda x: x)(state)
+    np.testing.assert_allclose(s.x, F - F / 2, rtol=0.0, atol=_round_off(state.x))
+    np.testing.assert_array_equal(s.y, 0.0)
+
+
+class _Ring(Model):
+    """A 1-D field with a periodic ghost cell at each end, and no tendency."""
+
+    def vector_field(self, t, state, args=None):
+        return jnp.zeros_like(state)
+
+    def apply_boundary_conditions(self, state):
+        # x[0] = x[N-2], x[N-1] = x[1]
+        return state.at[0].set(state[-2]).at[-1].set(state[1])
+
+
+def test_the_restriction_sees_the_state_after_the_boundary_conditions() -> None:
+    """R reads a ghost cell, so it must see the state the fine model saw."""
+    state = jnp.array([0.0, 1.0, 2.0, 3.0, 0.0])
+    s = residual(_Ring(), lambda xbar: xbar, lambda x: x[:1])(state)
+    # s = R f(x) - R x = 0 - x[0] after the BCs = -x[N-2]
+    np.testing.assert_array_equal(s, [-3.0])
 
 
 def test_a_known_closure_is_recovered() -> None:
