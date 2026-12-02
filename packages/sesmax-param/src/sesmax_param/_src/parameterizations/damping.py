@@ -1,4 +1,4 @@
-"""Rayleigh relaxation toward a reference, and harmonic and biharmonic diffusion."""
+"""Rayleigh relaxation, harmonic and biharmonic diffusion, and hyperviscosity."""
 
 from __future__ import annotations
 
@@ -168,3 +168,132 @@ class BiharmonicDiffusion(Parameterization):
                 for name in self.fields
             },
         )
+
+
+class Hyperviscosity(Parameterization):
+    """Hyperviscosity ``dq/dt = (-1)ⁿ⁺¹ νₙ ∇²ⁿq`` of order ``n`` of each named field.
+
+    The scale-selective stabilisation of a grid-point model: ``n`` passes of
+    `gridax.diffuse` with a unit diffusivity, so the walls and the coast are
+    no-flux for ``q`` and for every ``∇²ᵐq``, and the sign makes it damp at
+    every order. Order 2 is `BiharmonicDiffusion`. Order 1 is
+    `HarmonicDiffusion` only with a constant coefficient: that term puts a
+    field of coefficients inside the divergence, ``∇·(κ ∇q)``, and this one
+    outside, ``ν₁ ∇²q``.
+
+    A wave of wavenumber ``k`` decays at the rate ``νₙ k²ⁿ``, so a higher
+    order leaves the large scales closer to untouched for the same damping
+    at the grid scale. On the grid the rate is ``νₙ λⁿ``, with ``λ`` the
+    eigenvalue of the discrete Laplacian; it is largest at the grid scale,
+    ``λ_max = 4/Δx² + 4/Δy²``, and a wave ``m`` grid cells long has
+    ``λ = (4/Δ²) sin²(π/m)`` along each axis. The setting fixes the length
+    scale a run resolves: over a time ``T``, the waves shorter than
+    ``2π (νₙ T)^(1/2n)`` lose more than a factor ``e``. `from_timescale`
+    sets ``νₙ`` from the e-folding time at the grid scale, so the setting
+    reads the same on every grid. Forward Euler is stable for
+    ``Δt ≤ 2 / (νₙ λ_maxⁿ)``.
+
+    Attributes:
+        coefficient: The hyperviscosity ``νₙ`` [m²ⁿ/s], a leaf (a number is
+            stored as an array).
+        fields: The names of the fields it acts on, at T.
+        grid: A 2-D or 3-D C-grid; on a 3-D grid it acts on each level.
+        order: The order ``n ≥ 1``, the number of Laplacians.
+        mask: The wet points of ``grid``, or ``None``.
+
+    Examples:
+        >>> import equinox as eqx
+        >>> import gridax
+        >>> import numpy as np
+        >>> from sesmax_param.parameterizations import Hyperviscosity
+        >>> class Tracer(eqx.Module):
+        ...     q: np.ndarray
+        >>> grid = gridax.CartesianCGrid2D.from_interior(8, 8, 8.0, 8.0)
+        >>> term = Hyperviscosity.from_timescale(
+        ...     1.0, fields=("q",), grid=grid, order=3
+        ... )
+        >>> float(term.coefficient) == 1.0 / 8.0**3
+        True
+        >>> float(abs(term(0.0, Tracer(q=np.ones(grid.shape))).q).max())
+        0.0
+    """
+
+    coefficient: Float[Array, "*field"] = eqx.field(converter=as_parameter)
+    fields: tuple[str, ...] = eqx.field(static=True)
+    grid: CartesianCGrid2D | CartesianCGrid3D
+    order: int = eqx.field(static=True, default=2)
+    mask: Mask2D | Mask3D | None = None
+
+    def __check_init__(self) -> None:
+        """Reject an order below 1."""
+        if not isinstance(self.order, int) or self.order < 1:
+            msg = (
+                f"Hyperviscosity order must be an integer >= 1, got {self.order!r}; "
+                "use order=2 for biharmonic and order=3 or 4 for a sharper cut."
+            )
+            raise ValueError(msg)
+
+    @classmethod
+    def from_timescale(
+        cls,
+        timescale: float,
+        *,
+        fields: tuple[str, ...],
+        grid: CartesianCGrid2D | CartesianCGrid3D,
+        order: int = 2,
+        mask: Mask2D | Mask3D | None = None,
+    ) -> Hyperviscosity:
+        """The hyperviscosity that damps the grid scale with an e-folding time ``τ``.
+
+        ``νₙ = 1 / (τ λ_maxⁿ)``, with ``λ_max = 4/Δx² + 4/Δy²`` the largest
+        eigenvalue of the discrete Laplacian, so the shortest wave the grid
+        holds decays as about ``exp(-t/τ)`` whatever the spacing and the
+        order. It is about, not exact, because with no-flux walls the
+        shortest wave of ``N`` cells along an axis has ``λ = (4/Δ²)
+        sin²(π(N-1)/2N)``, a little below ``4/Δ²``, so its rate is
+        ``(sin²(π(N-1)/2N))ⁿ/τ``: ``0.89/τ`` for ``N = 8`` and ``n = 3``,
+        closer to ``1/τ`` on a larger grid.
+        Forward Euler is then stable for ``Δt ≤ 2τ``.
+
+        Args:
+            timescale: The e-folding time ``τ > 0`` of the grid-scale wave [s].
+            fields: The names of the fields it acts on, at T.
+            grid: A 2-D or 3-D C-grid.
+            order: The order ``n ≥ 1``.
+            mask: The wet points of ``grid``, or ``None``.
+
+        Returns:
+            The term, with its coefficient a leaf.
+
+        Raises:
+            ValueError: If ``timescale`` is not positive.
+        """
+        if not timescale > 0:
+            msg = (
+                f"timescale must be positive, got {timescale!r}; "
+                "it is the e-folding time of the grid-scale wave, in seconds."
+            )
+            raise ValueError(msg)
+        dx = float(grid.spacing("x"))
+        dy = float(grid.spacing("y"))
+        lambda_max = 4.0 / dx**2 + 4.0 / dy**2
+        return cls(
+            1.0 / (timescale * lambda_max**order),
+            fields=fields,
+            grid=grid,
+            order=order,
+            mask=mask,
+        )
+
+    def __call__(self, t: float, state: PyTree, args: PyTree | None = None) -> PyTree:
+        """The hyperviscous tendency, zero in the fields it does not name."""
+        sign = 1.0 if self.order % 2 == 1 else -1.0
+        values = {}
+        for name in self.fields:
+            q = getattr(state, name)
+            # ∇²ⁿq as n no-flux Laplacians with a unit diffusivity
+            for _ in range(self.order):
+                q = gridax.diffuse(q, self.grid, kappa=1.0, mask=self.mask)
+            # dq/dt = (-1)ⁿ⁺¹ νₙ ∇²ⁿq
+            values[name] = sign * self.coefficient * q
+        return tendency_of(state, values)
