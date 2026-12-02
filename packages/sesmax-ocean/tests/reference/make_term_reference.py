@@ -34,8 +34,6 @@ import jax.numpy as jnp
 import numpy as np
 
 
-jax.config.update("jax_enable_x64", True)
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "support"))
 
 from gridax import Mask2D
@@ -196,6 +194,9 @@ def _template(model: Any) -> Any:
 
 
 def main() -> None:
+    # here, not at import: the tests import this module, and a global x64
+    # switch would leak into every test that runs after them in the process
+    jax.config.update("jax_enable_x64", True)
     arrays: dict[str, np.ndarray] = {}
     key = jax.random.key(266)
     cases = {**create_cases(), **scenario_cases()}
