@@ -14,7 +14,8 @@ out of ``sesmax_core`` (sesmax#261) and the parameterizations:
 - :mod:`sesmax_param.parameterizations`: the terms that read the state, as
   :class:`Parameterization` subclasses: linear and quadratic drag, Rayleigh
   relaxation, harmonic and biharmonic diffusion (sesmax#262), and
-  hyperviscosity of any order (sesmax#106).
+  hyperviscosity of any order (sesmax#106), and the Smagorinsky and learned
+  eddy viscosities of momentum (sesmax#265).
 - :mod:`sesmax_param.priors`: priors on leaves (:func:`with_prior`,
   :func:`lognormal`) and :func:`priors`, which reads them by path
   (sesmax#263).
@@ -60,11 +61,13 @@ from sesmax_param.parameterizations import (
     BiharmonicDiffusion,
     HarmonicDiffusion,
     Hyperviscosity,
+    LearnedViscosity,
     LinearDrag,
     NeuralTendency,
     Parameterization,
     QuadraticDrag,
     RayleighRelaxation,
+    Smagorinsky,
 )
 from sesmax_param.priors import (
     Gaussian,
@@ -89,6 +92,7 @@ __all__ = [
     "HarmonicDiffusion",
     "HatInTime",
     "Hyperviscosity",
+    "LearnedViscosity",
     "LinearDrag",
     "MaskedGaussian",
     "NeuralTendency",
@@ -96,6 +100,7 @@ __all__ = [
     "QuadraticDrag",
     "RayleighRelaxation",
     "SeasonalWindForcing",
+    "Smagorinsky",
     "SpatialBasis",
     "TemporalBasis",
     "TransformedForcing",

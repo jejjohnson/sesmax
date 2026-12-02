@@ -1,8 +1,8 @@
 """Parameterizations: the terms of a right-hand side that read the state.
 
-Drag, Rayleigh relaxation, diffusion, hyperviscosity and a network's
-tendency, each a `Term` of the core whose coefficient is a leaf, so a model
-is a sum such as
+Drag, Rayleigh relaxation, diffusion, hyperviscosity, the eddy viscosities
+of momentum (Smagorinsky and a learned one) and a network's tendency, each a
+`Term` of the core whose coefficient is a leaf, so a model is a sum such as
 ``dynamics + wind + drag + diffusion`` and a law is replaced in one line.
 They replace the ``AbstractForcing`` operators of sesmax-core (sesmax#262):
 on a C-grid they give the same numbers as ``LinearDrag2D``,
@@ -23,15 +23,21 @@ from sesmax_param._src.parameterizations.damping import (
 )
 from sesmax_param._src.parameterizations.drag import LinearDrag, QuadraticDrag
 from sesmax_param._src.parameterizations.learned import NeuralTendency
+from sesmax_param._src.parameterizations.viscosity import (
+    LearnedViscosity,
+    Smagorinsky,
+)
 
 
 __all__ = [
     "BiharmonicDiffusion",
     "HarmonicDiffusion",
     "Hyperviscosity",
+    "LearnedViscosity",
     "LinearDrag",
     "NeuralTendency",
     "Parameterization",
     "QuadraticDrag",
     "RayleighRelaxation",
+    "Smagorinsky",
 ]

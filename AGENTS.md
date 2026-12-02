@@ -73,6 +73,7 @@ find out whether it exists:
 | Lifting a forcing field onto a tendency component | `ForcingTerm`, `add_to`, `add_vector_to` |
 | A drag, a relaxation toward a reference, a harmonic or biharmonic diffusion, or a hyperviscosity in a tendency | `LinearDrag`, `QuadraticDrag`, `RayleighRelaxation`, `HarmonicDiffusion`, `BiharmonicDiffusion`, `Hyperviscosity` (`sesmax_param.parameterizations`), added to a `TermModel`'s terms |
 | A network in a tendency (a learned law of some fields from others) | `NeuralTendency` (`sesmax_param.parameterizations`); a learned drag rate per cell is `LinearDrag` with a field of coefficients |
+| An eddy viscosity of momentum (Smagorinsky, or a learned one) | `Smagorinsky`, `LearnedViscosity` (`sesmax_param.parameterizations`), over `gridax.stress_divergence` |
 | A known field from outside the model (a wind product, a bathymetry, a mask) read by a term or an observation operator | `Covariates`, with `InterpolatedForcing` for a record in time |
 | A softplus or sigmoid on a parameter, or `stop_gradient` to freeze one | `Reparametrised("softplus").parameter`, `Reparametrised("sigmoid", lower=a, upper=b).parameter` (`gauss_flows_maps.reparam`); `frozen`, `trainable_mask` |
 | A prior on a parameter, or a list of a model's unknowns and their priors | `with_prior`, `lognormal`, `priors` (`sesmax_param.priors`) |
