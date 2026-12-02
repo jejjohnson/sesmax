@@ -197,7 +197,7 @@ print(
 
 This prints `8.0 7.93 1.1 0.29`: the true $`F`$ and its estimate, then the RMS error of the state at the start of the window, for the background and for the estimate. The estimate of $`F`$ is 0.07 from the truth, found from 400 noisy values, and the error of the state at the start of the window fell from 1.1 to 0.29. On a CPU the block takes about half a minute, most of it compiling the window and its gradient. It runs in float64, because 4D-Var on a chaotic model loses digits in float32.
 
-Nothing here is specific to Lorenz-96. A component's model, a forcing from `sesmax_param` as one of the unknowns, or `PointObservations` read through the model's observables change the `Problem` and leave `estimate` and `twin` as they are. Swapping `Minimise` for `LeastSquares`, `Ensemble` or `Variational` (the last two need `[da]`) changes the method and leaves the problem. The rest is in the [API reference](https://jejjohnson.github.io/sesmax/reference/) and the [design](https://jejjohnson.github.io/sesmax/sesmax-experiment/).
+Nothing here is specific to Lorenz-96. A component's model, a forcing from `sesmax_param` as one of the unknowns, or `PointObservations` read through the model's observables change the `Problem` and leave `estimate` and `twin` as they are. Swapping `Minimise` for `LeastSquares` or `Ensemble` (which needs `[da]`) changes the method and leaves the problem. `Variational` (vardax's 4D-Var, also `[da]`) estimates the initial state only, so with it this problem drops `params.F` from its unknowns. The rest is in the [API reference](https://jejjohnson.github.io/sesmax/reference/) and the [design](https://jejjohnson.github.io/sesmax/sesmax-experiment/).
 
 ## ⏱️ A run in chunks
 
