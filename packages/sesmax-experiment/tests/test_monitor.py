@@ -12,6 +12,7 @@ import signal
 import equinox as eqx
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
 from sesmax_experiment.monitor import (
@@ -24,7 +25,9 @@ from sesmax_experiment.monitor import (
     NonFiniteMonitor,
     SignalMonitor,
     SolverHealthMonitor,
+    SpectralTailMonitor,
     SteadyStateMonitor,
+    TendencyMonitor,
     ThroughputMonitor,
     WatchdogMonitor,
     default_monitors,
@@ -393,3 +396,120 @@ class TestTracedInputs:
         bad = mon.on_chunk_end(None, _FakeState(u=jnp.array([1.0, jnp.inf])), _info())
         assert bad.terminate
         assert bad.reason is not None and "u" in bad.reason
+
+
+class _LinearDecay(eqx.Module):
+    """``du/dt = -rate * u``, so the tendency's peak is known."""
+
+    rate: float = 2.0
+
+    def apply_boundary_conditions(self, state):
+        return state
+
+    def vector_field(self, t, state, args=None):
+        return _FakeState(u=-self.rate * state.u)
+
+
+class TestTendencyMonitor:
+    def test_records_a_known_peak(self) -> None:
+        state = _FakeState(u=jnp.array([0.5, -4.0, 1.0]))
+        verdict = TendencyMonitor().on_chunk_end(_LinearDecay(), state, _info())
+        assert verdict.metrics == {"max_tendency_u": pytest.approx(8.0)}
+        assert not verdict.terminate
+
+    def test_drops_the_ghost_ring(self) -> None:
+        u = jnp.zeros((5, 5)).at[0, 0].set(100.0).at[2, 2].set(1.0)
+        verdict = TendencyMonitor(ghost=1).on_chunk_end(
+            _LinearDecay(), _FakeState(u=u), _info()
+        )
+        assert verdict.metrics["max_tendency_u"] == pytest.approx(2.0)
+
+    def test_a_model_without_a_vector_field_raises(self) -> None:
+        with pytest.raises(TypeError, match="vector_field"):
+            TendencyMonitor().on_chunk_end(
+                _FakeModel(invs={}), _FakeState(u=jnp.ones(3)), _info()
+            )
+
+    def test_raises_on_a_traced_state(self) -> None:
+        mon = TendencyMonitor()
+
+        def f(u):
+            mon.on_chunk_end(_LinearDecay(), _FakeState(u=u), _info())
+            return jnp.sum(u)
+
+        with pytest.raises(TypeError, match=r"monitor 'tendency'.*traced"):
+            jax.jit(f)(jnp.ones(3))
+
+
+class TestSpectralTailMonitor:
+    @pytest.mark.parametrize(("mode", "share"), [(2, 0.0), (7, 1.0)])
+    def test_a_single_fourier_mode_has_a_known_tail_share(self, mode, share) -> None:
+        x = np.arange(32)
+        u = jnp.asarray(np.sin(2 * np.pi * mode * x / 32)[None, :] * np.ones((16, 1)))
+        # Mode 7 of 32 points is 7/16 of the Nyquist wavenumber: below 2/3,
+        # above 0.4.
+        verdict = SpectralTailMonitor(cutoff_fraction=0.4).on_chunk_end(
+            None, _FakeState(u=u), _info()
+        )
+        assert verdict.metrics["tail_share_u"] == pytest.approx(share, abs=1e-12)
+        assert not verdict.terminate
+
+    def test_two_equal_modes_split_the_variance(self) -> None:
+        x = np.arange(64)
+        u = np.cos(2 * np.pi * 3 * x / 64) + np.cos(2 * np.pi * 30 * x / 64)
+        verdict = SpectralTailMonitor().on_chunk_end(
+            None, _FakeState(u=jnp.asarray(u)), _info()
+        )
+        assert verdict.metrics["tail_share_u"] == pytest.approx(0.5)
+
+    def test_a_smooth_field_between_walls_has_no_tail(self) -> None:
+        # A ramp is smooth between walls, but periodic it jumps at the edges.
+        ramp = jnp.linspace(0.0, 1.0, 64)[None, :] * jnp.ones((64, 1))
+        wall = SpectralTailMonitor(periodic=False).on_chunk_end(
+            None, _FakeState(u=ramp), _info()
+        )
+        box = SpectralTailMonitor(periodic=True).on_chunk_end(
+            None, _FakeState(u=ramp), _info()
+        )
+        assert wall.metrics["tail_share_u"] < 1e-3
+        assert box.metrics["tail_share_u"] > 10 * wall.metrics["tail_share_u"]
+
+    def test_a_constant_field_has_no_tail(self) -> None:
+        verdict = SpectralTailMonitor().on_chunk_end(
+            None, _FakeState(u=jnp.ones((4, 4))), _info()
+        )
+        assert verdict.metrics["tail_share_u"] == 0.0
+
+    def test_cutoff_outside_the_unit_interval_raises(self) -> None:
+        with pytest.raises(ValueError, match="cutoff_fraction"):
+            SpectralTailMonitor(cutoff_fraction=0.0)
+
+    def test_raises_on_a_traced_state(self) -> None:
+        mon = SpectralTailMonitor()
+
+        def f(u):
+            mon.on_chunk_end(None, _FakeState(u=u), _info())
+            return jnp.sum(u)
+
+        with pytest.raises(TypeError, match=r"monitor 'spectral_tail'.*traced"):
+            jax.grad(f)(jnp.ones((4, 4)))
+
+
+@pytest.mark.parametrize("bc", ["periodic", "wall"])
+def test_tendency_and_tail_run_host_side_on_a_built_model(bc) -> None:
+    from sesmax_testing import LinearShallowWater2D, LinearSW2DState
+
+    model = LinearShallowWater2D.create(nx=16, ny=12, bc=bc)
+    shape = (model.grid.Ny, model.grid.Nx)
+    y, x = np.meshgrid(np.arange(shape[0]), np.arange(shape[1]), indexing="ij")
+    h = jnp.asarray(np.exp(-((x - 8.5) ** 2 + (y - 6.5) ** 2) / 8.0))
+    zeros = jnp.zeros(shape)
+    state = LinearSW2DState(h=h, u=zeros, v=zeros)
+    info = _info()
+    tendency = TendencyMonitor().on_chunk_end(model, state, info).metrics
+    tail = SpectralTailMonitor().on_chunk_end(model, state, info).metrics
+    assert set(tendency) == {"max_tendency_h", "max_tendency_u", "max_tendency_v"}
+    # A height bump at rest drives the velocities, not the height.
+    assert tendency["max_tendency_h"] == 0.0
+    assert tendency["max_tendency_u"] > 0.0
+    assert 0.0 <= tail["tail_share_h"] < 0.05

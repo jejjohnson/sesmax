@@ -327,7 +327,9 @@ Every public name in `sesmax_core`, `sesmax_experiment`, `sesmax_ocean`, `sesmax
 | `NonFiniteMonitor` | class | FAIL-HARD: terminate the run if any state field holds NaN/Inf. |
 | `SignalMonitor` | class | Stop the run, resumably, at the next edge after a signal. |
 | `SolverHealthMonitor` | class | MONITOR: surface diffrax per-chunk solver statistics. |
+| `SpectralTailMonitor` | class | MONITOR: record the share of each field's variance in its highest wavenumbers. |
 | `SteadyStateMonitor` | class | End the run, as complete, once a diagnostic has stopped changing. |
+| `TendencyMonitor` | class | MONITOR: record the largest local tendency of each state field. |
 | `ThroughputMonitor` | class | MONITOR: report simulated seconds per wallclock second per chunk. |
 | `WatchdogMonitor` | class | Stop the run, resumably, if cumulative wallclock exceeds a ceiling. |
 | `default_monitors` | function | The runner's default monitor set — preserves legacy behavior. |
