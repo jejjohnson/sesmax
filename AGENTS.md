@@ -188,7 +188,7 @@ Most rules here are tests, so CI tells you when one breaks. Read a test's docstr
 | The `bare-install` job in `ci.yml` | Each package installs and imports alone, with no workspace around it |
 | `--doctest-modules` on each package's sources (`addopts`) | Every docstring `Examples:` block runs and prints what it says |
 | `filterwarnings = ["error", …]` | A warning in a test is a failure (deprecation warnings excepted) |
-| `[tool.coverage.report] fail_under = 30` | Coverage of the packages in every coverage-enabled run (CI, `make test-cov`); deliberately low to start, raised as the moved code gains tests |
+| `[tool.coverage.report] fail_under = 30` | Coverage in every coverage-enabled run: of each package alone in its CI job, of all packages together in `make test-cov`; deliberately low to start, raised as the moved code gains tests |
 | `strict_markers = true` | Only the registered tier markers (`slow`, `integration`) exist |
 | ruff (`select = E, F, I, UP, B, SIM, RUF`), ty | Lint (the whole repo, notebook code cells included), format, types on `packages/*/src` and `scripts` |
 
@@ -250,9 +250,23 @@ The markers are registered in `pyproject.toml` (`strict_markers = true`):
 
 Every test whose name starts with `test_grad` is tagged `slow` automatically
 (`packages/sesmax-core/tests/conftest.py`, as in somax). CI ("Tests",
-`ci.yml`) runs the fast tier with coverage on Python 3.12 and 3.13
-(`uv run pytest -v -m "not slow"`); `full-tests.yml` runs every tier on
-demand and weekly. Select the fast tier locally with
+`ci.yml`) runs the fast tier with one job per package, each measuring its own
+package's coverage. On main every package runs on Python 3.12 and 3.13. On a
+pull request only the packages a change can reach run, on 3.13: a change to
+the shared config, sesmax-core or sesmax-testing runs every package, a change
+to sesmax-param runs param, ocean and experiment, a change to sesmax-ocean
+runs ocean and experiment, and a change to sesmax-experiment runs experiment.
+The `changes` job in `ci.yml` holds these rules; when a package's tests start
+importing another package, add the edge there. The workspace checks in
+`tests/` run as their own job, and the "Tests passed" job summarises them all.
+`full-tests.yml` runs every tier on demand and weekly. To run one package's job
+locally:
+
+```bash
+uv run pytest -m "not slow" -o addopts="--import-mode=importlib --doctest-modules" --cov=sesmax_param packages/sesmax-param/tests packages/sesmax-param/src/sesmax_param
+```
+
+Select the fast tier locally with
 `uv run pytest -m "not slow and not integration"`.
 
 ### Tests that assert on random draws
