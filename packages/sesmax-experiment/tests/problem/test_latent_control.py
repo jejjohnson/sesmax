@@ -13,8 +13,10 @@ plain model, from the same members.
 from __future__ import annotations
 
 import dataclasses
+from typing import Any
 
 import diffrax as dfx
+import equinox as eqx
 import jax
 import jax.numpy as jnp
 import lineax as lx
@@ -151,7 +153,90 @@ class TestBasisControl:
         )
 
 
+class _Shift(eqx.Module):
+    """``z = x_b + ω`` with a given penalty and start, as a ``ControlMap``."""
+
+    background: L96State
+    start: jax.Array
+    penalty_fn: Any = eqx.field(static=True)
+
+    def decode(self, theta, t=None):
+        return L96State(x=self.background.x + theta)
+
+    def penalty(self, theta):
+        return self.penalty_fn(theta)
+
+    def init_control(self, *, key=None):
+        return self.start
+
+
+class TestPenaltyIsChecked:
+    """The whitening holds the penalty exactly, or the problem refuses it."""
+
+    def test_weight_decay_started_off_its_minimum(self, setup):
+        """½‖ω‖² from ω₀ = 0.5: the cost is R(ω) plus the misfit, exactly.
+
+        Before the fix the whitening was centred on ω₀, and the cost at
+        w = 0.7 was 9284.72 against the true 9303.72.
+        """
+        _, background, observations = setup
+        control = _Shift(background, 0.5 * jnp.ones(40), lambda t: 0.5 * jnp.sum(t**2))
+        problem = _problem(background, observations, control)
+        w = 0.7 * jnp.ones(problem.size)
+        omega = problem.latent(w)["state"]
+        expected = control.penalty(omega) + 0.5 * jnp.sum(problem.misfit(w) ** 2)
+        np.testing.assert_allclose(problem.cost(w), expected, rtol=1e-12)
+        # u = 0 is the minimiser of the penalty, not init_control
+        np.testing.assert_allclose(
+            problem.latent(jnp.zeros(40))["state"], 0.0, atol=1e-12
+        )
+
+    def test_rejects_a_quartic_term(self, setup):
+        _, background, observations = setup
+        control = _Shift(
+            background,
+            jnp.zeros(40),
+            lambda t: 0.5 * jnp.sum(t**2) + 0.25 * jnp.sum(t**4),
+        )
+        problem = _problem(background, observations, control)
+        with pytest.raises(eqx.EquinoxRuntimeError, match="not quadratic"):
+            problem.cost(jnp.zeros(problem.size))
+
+    def test_rejects_a_zero_weight_decay(self, setup):
+        _, background, observations = setup
+        control = _Shift(background, jnp.zeros(40), lambda t: 0.0 * jnp.sum(t**2))
+        problem = _problem(background, observations, control)
+        with pytest.raises(eqx.EquinoxRuntimeError, match="not positive definite"):
+            problem.cost(jnp.zeros(problem.size))
+
+
+def _flat_etkf_mean(background, observations, std: float) -> jax.Array:
+    """filterax's flat ETKF on the plain model, members drawn with ``std``."""
+    noise = jax.random.normal(jax.random.key(1), (20, 40))
+    members = background.x + std * noise
+    flat = fx.ETKF(
+        dynamics=da.FilteraxDynamics(model=Lorenz96.create(F=8.0), template=background),
+        obs_op=lambda x: x[::2],
+    ).assimilate(
+        members,
+        [(observations.values[i], WINDOW.times[i]) for i in range(WINDOW.size)],
+        lx.DiagonalLinearOperator(0.25 * jnp.ones(20)),
+        t0=WINDOW.t0,
+    )
+    return jnp.mean(flat.analysis_history, axis=1)
+
+
 class TestLatentFilter:
+    def test_gaussian_state_with_std_is_the_flat_etkf(self, setup):
+        """A Gaussian of std 2 is the flat ETKF from members scaled by 2."""
+        _, background, observations = setup
+        latent = estimate(
+            _problem(background, observations, Gaussian(background, 2.0)),
+            method=Ensemble(fx.LatentETKF, n_members=20, seed=1),
+        )
+        flat_mean = _flat_etkf_mean(background, observations, 2.0)
+        np.testing.assert_allclose(latent.trajectory.x, flat_mean, atol=1e-9)
+
     def test_identity_basis_is_the_flat_etkf(self, setup):
         """LatentETKF on the identity basis equals ETKF on the plain model."""
         _, background, observations = setup

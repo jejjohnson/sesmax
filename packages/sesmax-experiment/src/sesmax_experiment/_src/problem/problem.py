@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Mapping, Sequence
 from itertools import pairwise
 from typing import Any, Protocol, runtime_checkable
@@ -299,10 +300,16 @@ class ControlMap(Protocol):
     (``Gaussian``) satisfy. An entry of ``Problem.unknowns`` is a
     ``Gaussian``, a ``MaskedGaussian`` or any object of this shape.
 
-    ``Problem`` takes the penalty to be quadratic about the starting control,
-    ``R(ω) = ½ (ω - ω₀)ᵀ H (ω - ω₀)``, with ``H`` its Hessian at
-    ``ω₀ = init_control()``, positive definite. That holds for a basis with a
-    Gaussian prior on its coefficients and for a weight decay. An ensemble
+    ``Problem`` takes the penalty to be a quadratic with a positive definite
+    Hessian ``H``, ``R(ω) = R(ω̂) + ½ (ω - ω̂)ᵀ H (ω - ω̂)``, and checks it
+    (an error otherwise). That holds for a basis with a Gaussian prior on its
+    coefficients and for a weight decay ``β > 0``; it fails for a zero weight
+    decay and for any term of higher order. The whitened control is centred
+    on the minimiser ``ω̂``, found from the gradient and the Hessian at
+    ``ω₀ = init_control()``, so every method starts at ``ω̂``, not at
+    ``ω₀``: for a network with a weight decay about zero
+    (``vardax.NeuralFieldParameterization``) that is the zero network, so
+    centre its penalty on the weights to start from. An ensemble
     method also needs the way back, ``encode(z) -> ω``; a
     ``vardax.LinearParameterization`` without one is projected on its basis
     by least squares.
@@ -331,7 +338,7 @@ class ControlMap(Protocol):
         ...
 
     def init_control(self, *, key: PRNGKeyArray | None = None) -> Any:
-        """``ω₀``, the starting control, which the penalty is centred on."""
+        """``ω₀``, a control at which the penalty's Hessian is taken."""
         ...
 
 
@@ -339,15 +346,16 @@ Unknown = Gaussian | MaskedGaussian | ControlMap
 
 
 class _Whitened(eqx.Module):
-    """A parameterization seen in the coordinates ``u = Lᵀ (ω - ω₀)``.
+    """A parameterization seen in the coordinates ``u = Lᵀ (ω - ω̂)``.
 
-    ``L Lᵀ = H`` is the Cholesky factor of the penalty's Hessian at ``ω₀``,
-    so a quadratic penalty is ``½‖u‖²``, the prior term of a whitened unknown.
-    For a ``Gaussian`` this map is the identity.
+    ``L Lᵀ = H`` is the Cholesky factor of the penalty's Hessian and ``ω̂``
+    its minimiser, so a quadratic penalty is ``R(ω̂) + ½‖u‖²``, the prior term
+    of a whitened unknown up to a constant. For a ``Gaussian`` this map is the
+    identity.
 
     Attributes:
         map: The parameterization.
-        start: ``ω₀``, flattened.
+        start: ``ω̂``, the minimiser of the penalty, flattened; ``u = 0``.
         factor: ``L``, lower triangular, shape ``(D_ω, D_ω)``.
         template: The target leaf or pytree the decoded value is shaped as.
     """
@@ -359,20 +367,71 @@ class _Whitened(eqx.Module):
 
     @classmethod
     def build(cls, parameterization: Any, template: PyTree) -> _Whitened:
-        start = ravel_pytree(parameterization.init_control())[0]
-        _, unravel = ravel_pytree(parameterization.init_control())
-        hessian = jax.hessian(lambda flat: parameterization.penalty(unravel(flat)))(
-            start
+        """Whiten a map's penalty about its minimiser, checking it is quadratic.
+
+        With ``g`` and ``H`` the gradient and the Hessian of ``R`` at
+        ``ω₀ = init_control()``, the minimiser is ``ω̂ = ω₀ - H⁻¹ g``. The
+        penalty is then checked at a second point, one prior standard
+        deviation from ``ω̂`` along a fixed direction ``v``: its Hessian there
+        must be ``H`` and its value ``R(ω̂) + ½‖v‖²``. The checks run where the
+        problem is evaluated, under ``jit`` as well, through
+        ``equinox.error_if``.
+
+        Raises:
+            equinox.EquinoxRuntimeError: If ``H`` is not positive definite (a
+                zero weight decay, a penalty flat along a direction), or if the
+                penalty is not quadratic (a quartic term, a penalty that is
+                not twice differentiable).
+        """
+        start, unravel = ravel_pytree(parameterization.init_control())
+
+        def penalty(flat: Float[Array, " latent"]) -> Float[Array, ""]:
+            return parameterization.penalty(unravel(flat))
+
+        def hessian_at(flat: Float[Array, " latent"]) -> Float[Array, "latent latent"]:
+            hessian = jax.hessian(penalty)(flat)
+            return 0.5 * (hessian + hessian.T)
+
+        hessian = hessian_at(start)
+        factor = jnp.linalg.cholesky(hessian)
+        definite = jnp.all(jnp.isfinite(factor))
+        factor = eqx.error_if(
+            factor,
+            ~definite,
+            "The penalty of a ControlMap has a Hessian at init_control() that is "
+            "not positive definite (a zero weight decay, or a penalty flat along "
+            "some direction), so it is no Gaussian prior on the control: give a "
+            "penalty with a positive definite Hessian.",
         )
-        factor = jnp.linalg.cholesky(0.5 * (hessian + hessian.T))
-        return cls(parameterization, start, factor, template)
+        centre = start - jsl.cho_solve((factor, True), jax.grad(penalty)(start))
+        direction = jax.random.normal(jax.random.key(0), start.shape, start.dtype)
+        probe = centre + jsl.solve_triangular(factor.T, direction, lower=False)
+        tol = math.sqrt(float(jnp.finfo(start.dtype).eps))
+        rise = 0.5 * jnp.sum(direction**2)
+        # traced tolerances, so no jnp.allclose
+        same_hessian = jnp.max(jnp.abs(hessian_at(probe) - hessian)) <= tol * jnp.max(
+            jnp.abs(hessian)
+        )
+        same_value = jnp.abs(penalty(probe) - penalty(centre) - rise) <= tol * (
+            1.0 + rise
+        )
+        factor = eqx.error_if(
+            factor,
+            definite & ~(same_hessian & same_value),
+            "The penalty of a ControlMap is not quadratic: its Hessian or its "
+            "value one standard deviation from its minimum is not that of the "
+            "quadratic at init_control(). Problem whitens the penalty and would "
+            "drop the rest; give a quadratic penalty (a Gaussian prior on the "
+            "control, a weight decay).",
+        )
+        return cls(parameterization, centre, factor, template)
 
     @property
     def size(self) -> int:
         return int(self.start.size)
 
     def latent(self, white: Float[Array, " latent"]) -> Any:
-        """``ω = ω₀ + L⁻ᵀ u``, in the structure of ``init_control``."""
+        """``ω = ω̂ + L⁻ᵀ u``, in the structure of ``init_control``."""
         _, unravel = ravel_pytree(self.map.init_control())
         step = jsl.solve_triangular(self.factor.T, white, lower=False)
         return unravel(self.start + step)
@@ -397,7 +456,7 @@ class _Whitened(eqx.Module):
         return unravel(values)
 
     def encode(self, value: PyTree) -> Float[Array, " latent"]:
-        """``u = Lᵀ (g_enc(z) - ω₀)``, the way back an ensemble method needs.
+        """``u = Lᵀ (g_enc(z) - ω̂)``, the way back an ensemble method needs.
 
         ``g_enc`` is the map's own ``encode``, or for a linear basis with a
         ``background`` (``vardax.LinearParameterization``) the least-squares
@@ -458,8 +517,9 @@ class Problem(eqx.Module):
     prior term is ``1/2 ||w||^2``. An unknown may instead be any
     ``ControlMap``, ``z = g_dec(ω)`` with a penalty ``R(ω)``, such as a
     reduced basis ``z = μ_z + Φ ω`` (``vardax.LinearParameterization``); its
-    block of ``w`` is then ``u = Lᵀ (ω - ω₀)`` with ``L Lᵀ`` the Hessian of
-    ``R``, so the prior term stays ``1/2 ||w||^2`` and the problem has one
+    block of ``w`` is then ``u = Lᵀ (ω - ω̂)`` with ``L Lᵀ`` the Hessian of
+    the quadratic ``R`` and ``ω̂`` its minimiser, so the prior term stays
+    ``1/2 ||w||^2`` (``R(ω) - R(ω̂)``) and the problem has one
     control per mode. The trajectory is still that of the full model.
     ``unknowns`` maps a path to its prior:
     ``"state"`` for the initial state, ``"params.F"`` or a path in the terms
@@ -572,7 +632,7 @@ class Problem(eqx.Module):
 
         A ``MaskedGaussian`` unknown takes one control per active cell and is
         zero on the other cells. A ``ControlMap`` takes ``u`` and gives
-        ``g_dec(ω₀ + L⁻ᵀ u)``.
+        ``g_dec(ω̂ + L⁻ᵀ u)``.
 
         Args:
             white: The whitened control ``w``, shape ``(D_z,)``.
@@ -600,7 +660,7 @@ class Problem(eqx.Module):
         """The control of each unknown in its own coordinates, by path.
 
         ``w`` itself for a ``Gaussian`` or a ``MaskedGaussian``, and
-        ``ω = ω₀ + L⁻ᵀ u`` for a ``ControlMap``, in the structure of its
+        ``ω = ω̂ + L⁻ᵀ u`` for a ``ControlMap``, in the structure of its
         ``init_control`` (the coefficients of a basis).
 
         Args:
