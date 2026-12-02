@@ -341,3 +341,34 @@ class TestMeans:
     def test_bad_ones_are_refused(self, means: list, match: str) -> None:
         with pytest.raises(ValueError, match=match):
             _make_spec(output=OutputSpec(means=means)).validate()
+
+
+class TestOutput:
+    def test_it_is_absent_by_default(self) -> None:
+        output = _make_spec().to_dict()["output"]
+        assert not {"fields", "observables", "every"} & set(output)
+
+    def test_it_survives_a_round_trip(self) -> None:
+        output = OutputSpec(fields=["h"], observables=["ssh", "u"], every=86400.0)
+        spec = _make_spec(output=output)
+        loaded = RunSpec.from_dict(spec.to_dict()).output
+        assert (loaded.fields, loaded.observables, loaded.every) == (
+            ["h"],
+            ["ssh", "u"],
+            86400.0,
+        )
+
+    @pytest.mark.parametrize(
+        ("output", "match"),
+        [
+            ({"fields": [""]}, "output.fields must be names"),
+            ({"observables": ["ssh", "ssh"]}, "names one twice"),
+            ({"fields": ["h"], "observables": ["h"]}, "both name"),
+            ({"every": 10.0}, "neither names anything"),
+            ({"fields": ["h"], "every": 0.0}, "must be a positive number"),
+            ({"fields": ["h"], "every": 1.0e12}, "cannot exceed"),
+        ],
+    )
+    def test_a_bad_one_is_refused(self, output: dict, match: str) -> None:
+        with pytest.raises(ValueError, match=match):
+            _make_spec(output=OutputSpec(**output)).validate()
