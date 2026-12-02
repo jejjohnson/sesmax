@@ -176,8 +176,10 @@ class Hyperviscosity(Parameterization):
     The scale-selective stabilisation of a grid-point model: ``n`` passes of
     `gridax.diffuse` with a unit diffusivity, so the walls and the coast are
     no-flux for ``q`` and for every ``∇²ᵐq``, and the sign makes it damp at
-    every order. Order 1 is `HarmonicDiffusion` and order 2 is
-    `BiharmonicDiffusion` with a constant coefficient.
+    every order. Order 2 is `BiharmonicDiffusion`. Order 1 is
+    `HarmonicDiffusion` only with a constant coefficient: that term puts a
+    field of coefficients inside the divergence, ``∇·(κ ∇q)``, and this one
+    outside, ``ν₁ ∇²q``.
 
     A wave of wavenumber ``k`` decays at the rate ``νₙ k²ⁿ``, so a higher
     order leaves the large scales closer to untouched for the same damping
@@ -245,7 +247,12 @@ class Hyperviscosity(Parameterization):
 
         ``νₙ = 1 / (τ λ_maxⁿ)``, with ``λ_max = 4/Δx² + 4/Δy²`` the largest
         eigenvalue of the discrete Laplacian, so the shortest wave the grid
-        holds decays as ``exp(-t/τ)`` whatever the spacing and the order.
+        holds decays as about ``exp(-t/τ)`` whatever the spacing and the
+        order. It is about, not exact, because with no-flux walls the
+        shortest wave of ``N`` cells along an axis has ``λ = (4/Δ²)
+        sin²(π(N-1)/2N)``, a little below ``4/Δ²``, so its rate is
+        ``(sin²(π(N-1)/2N))ⁿ/τ``: ``0.89/τ`` for ``N = 8`` and ``n = 3``,
+        closer to ``1/τ`` on a larger grid.
         Forward Euler is then stable for ``Δt ≤ 2τ``.
 
         Args:
