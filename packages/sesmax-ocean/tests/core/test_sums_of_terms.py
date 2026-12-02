@@ -137,3 +137,28 @@ def test_a_law_is_replaced_by_one_property() -> None:
         np.testing.assert_allclose(
             other.vector_field(0.0, state).q, expected, rtol=0.0, atol=1e-18
         )
+
+
+@pytest.mark.parametrize("case", ["barotropic_qg-open", "baroclinic_qg-open"])
+def test_vector_field_inverts_once(case: str) -> None:
+    """The dynamics and the drag share one inversion of ``q``.
+
+    ``jit`` merges two inversions of the same ``q`` on the way forward, but
+    ``jax.grad`` keeps both, which made the gradient of the tendency some 40%
+    slower.
+    """
+    model, state = _build(case)
+    calls: list[int] = []
+
+    class Counting(type(model)):  # type: ignore[misc]
+        def _invert_pv(self, q: Any) -> Any:
+            calls.append(1)
+            return super()._invert_pv(q)
+
+    counting = Counting(
+        **{f.name: getattr(model, f.name) for f in dataclasses.fields(model)}
+    )
+    assert float(jnp.abs(counting.drag(0.0, state).q).max()) > 0.0
+    calls.clear()
+    counting.vector_field(0.0, state)
+    assert len(calls) == 1

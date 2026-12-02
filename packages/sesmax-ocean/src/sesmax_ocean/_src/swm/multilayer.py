@@ -245,6 +245,11 @@ class MultilayerShallowWater2D(Model):
         sum on the walls and checks that it is finite. The leaves are read as
         stored: on a model with constrained parameters, take
         ``paramax.unwrap(model).terms``.
+
+        The dynamics and the Laplacian are bound methods, so each term carries
+        the whole model: priors and gradients go through the model
+        (``priors(model)``, ``jax.grad`` with respect to ``model``), not through
+        ``terms``, whose leaves repeat the model's.
         """
         return TermFn(self.dynamics) + self.wind + self.viscosity + self.drag
 

@@ -19,6 +19,8 @@ class DragsTheAnomaly(BarotropicQG):
 
 `vector_field` is the sum, with the model's constraint applied to it: the shallow-water models hold the velocity tendency on their walls, and the models on the sphere hold it on their polar rows. The sum gives the tendencies the models gave before they were split, to round-off in float64 (`packages/sesmax-ocean/tests/core/test_sums_of_terms.py`).
 
+Priors and gradients go through the model, not through `terms`. `dynamics`, and the Laplacian or vorticity that `viscosity` and `drag` hold, are bound methods, so each term carries the whole model and `terms` repeats its leaves: `priors(model.terms)` of a barotropic QG model lists eight leaves where `priors(model)` lists two. Take `priors(model)` and `jax.grad` with respect to the model. The QG models invert their potential vorticity once in `vector_field` and hand the streamfunction to both the dynamics and the drag; each term called on its own inverts it again.
+
 The viscosity applies the model's own Laplacian, and the drag of the QG models acts on the relative vorticity of their inversion. The drags and diffusions of `sesmax_param.parameterizations` use other stencils, so they are not the models' terms; a model that wants one overrides its property.
 
 ::: sesmax_ocean.terms

@@ -42,6 +42,11 @@ from sesmax_ocean._src.terms import LateralViscosity, VorticityDrag
 _WALLS = BC(x=Dirichlet(0.0), y=Dirichlet(0.0))
 
 
+def _is_none(x: object) -> bool:
+    """Whether ``x`` is ``None``, a node ``eqx.tree_at`` must replace."""
+    return x is None
+
+
 class BarotropicQGState(State):
     """State for the barotropic quasi-geostrophic model.
 
@@ -146,6 +151,10 @@ class BarotropicQG(Model):
     y_offset: Float[Array, "Ny Nx"]
     wind_forcing: Float[Array, "Ny Nx"]
     poisson_bc: str = eqx.field(static=True, default="dst")
+    #: The streamfunction of the state that :meth:`vector_field` is summing
+    #: the terms of, so that the dynamics and the drag share one inversion
+    #: (``jax.grad`` does not merge two). ``None`` everywhere else.
+    _psi: Float[Array, "Ny Nx"] | None = eqx.field(default=None, repr=False)
     #: The discretisation of the advection J(psi, q), which a manifest records:
     #: Arakawa's (1966) average of three forms, which conserves energy and
     #: enstrophy in the discrete sum (``gridax.arakawa_jacobian``). The energy
@@ -172,6 +181,10 @@ class BarotropicQG(Model):
             q, self.grid.spacing("x"), self.grid.spacing("y"), bc=self.poisson_bc
         )
 
+    def _streamfunction(self, q: Any) -> Any:
+        """``ψ`` of ``q``: the one :meth:`vector_field` shares, or a new inversion."""
+        return self._invert_pv(q) if self._psi is None else self._psi
+
     @property
     def terms(self) -> Term:
         """The right-hand side as a sum: ``dynamics + wind + drag + viscosity``.
@@ -180,6 +193,11 @@ class BarotropicQG(Model):
         replaces one law by overriding one property. The leaves are read as
         stored: on a model with constrained parameters, take
         ``paramax.unwrap(model).terms``.
+
+        The drag and the dynamics are bound methods, so each term carries the
+        whole model: priors and gradients go through the model
+        (``priors(model)``, ``jax.grad`` with respect to ``model``), not through
+        ``terms``, whose leaves repeat the model's.
         """
         return TermFn(self.dynamics) + self.wind + self.drag + self.viscosity
 
@@ -189,7 +207,7 @@ class BarotropicQG(Model):
         """The advection of the total PV, ``-J(ψ, q + βy)``."""
         q = values(state.q)
         # 1. PV inversion: nabla^2 psi = q (anomaly)
-        psi = self._invert_pv(q)
+        psi = self._streamfunction(q)
         # 2. Advection: -J(psi, q + beta*y)  (advect total PV)
         jacobian = arakawa_jacobian(psi, q + self.beta_y, self.grid)
         return BarotropicQGState(q=placed(-jacobian, state.q, "T"))
@@ -214,7 +232,7 @@ class BarotropicQG(Model):
 
     def _relative_vorticity(self, q: Float[Array, "Ny Nx"]) -> Float[Array, "Ny Nx"]:
         """``ζ = ∇²ψ`` of the streamfunction that ``q`` inverts to."""
-        return self.ops.laplacian(self._invert_pv(q), at="T")
+        return self.ops.laplacian(self._streamfunction(q), at="T")
 
     def _laplacian(self, field: Any, at: str) -> Any:
         """The Laplacian of the viscosity, gridax's at ``at``."""
@@ -223,8 +241,13 @@ class BarotropicQG(Model):
     def vector_field(
         self, t: float, state: PyTree, args: PyTree | None = None
     ) -> BarotropicQGState:
-        """Compute PV anomaly tendency, the sum :attr:`terms`."""
-        return self.terms(t, state, args)
+        """Compute PV anomaly tendency, the sum :attr:`terms`.
+
+        ψ is inverted once here and shared by the dynamics and the drag.
+        """
+        psi = self._invert_pv(values(state.q))
+        shared = eqx.tree_at(lambda m: m._psi, self, psi, is_leaf=_is_none)
+        return shared.terms(t, state, args)
 
     def apply_boundary_conditions(self, state: PyTree) -> BarotropicQGState:
         """q = 0 on the four walls (free slip), which lie on the corners 0 and N."""
