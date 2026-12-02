@@ -17,11 +17,20 @@ the estimate against the truth. :func:`priors` merges the defaults that
 cells of a field that is zero elsewhere. An unknown may also be any
 :class:`ControlMap`, a map ``z = g_dec(ω)`` with a penalty, such as a
 reduced basis, and :class:`Ensemble` runs filterax's ``LatentETKF`` through
-it.
+it. :func:`bilevel` learns scales of a problem, such as a prior standard
+deviation set by :func:`with_prior_std`, by the gradient of an outer loss
+such as the held-out :func:`misfit` through the estimate, with argminax's
+``hypergradient``.
 """
 
 from __future__ import annotations
 
+from sesmax_experiment._src.problem.bilevel import (
+    BilevelResult,
+    bilevel,
+    misfit,
+    with_prior_std,
+)
 from sesmax_experiment._src.problem.estimate import (
     Method,
     Minimise,
@@ -51,6 +60,7 @@ from sesmax_param.priors import Gaussian, MaskedGaussian
 
 
 __all__ = [
+    "BilevelResult",
     "ControlMap",
     "Ensemble",
     "FitCheckpointing",
@@ -67,9 +77,12 @@ __all__ = [
     "TwinResult",
     "Variational",
     "Window",
+    "bilevel",
     "estimate",
+    "misfit",
     "observation_operator",
     "priors",
     "simulate",
     "twin",
+    "with_prior_std",
 ]
