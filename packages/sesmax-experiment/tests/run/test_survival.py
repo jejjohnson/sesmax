@@ -73,7 +73,7 @@ def test_linear_shallow_water_at_a_stable_and_an_unstable_dt(
 ) -> None:
     """The gravity wave's CFL step is dx / c = 1e4 m / 31.3 m/s, about 320 s."""
     model, states = _shallow_water()
-    result = survival_fraction(model, states, t1=6.0e5, dt=dt, chunk=1.0e5)
+    result = survival_fraction(model, states, t1=6.0e5, dt=dt, chunk=1.2e5)
     assert (result.n_survived, result.n_members) == (survivors, B)
 
 
@@ -122,3 +122,31 @@ def test_the_run_records_when_each_member_failed() -> None:
     np.testing.assert_array_equal(run.frame.failure_time, expected)
     single = run_chunks(model, L96State(x=states.x[0]), timeline, dt=0.01)
     assert single.frame.failure_time is None
+
+
+@pytest.mark.parametrize(("t1", "dt"), [(1.0, 1.0), (100.0, 100.0), (1.0, 0.01)])
+def test_the_model_sees_exactly_the_requested_dt(monkeypatch, t1, dt) -> None:
+    from sesmax_experiment._src.run.stages import AdvanceChunk
+
+    grids = []
+    original = AdvanceChunk._settings
+
+    def record(self, t0, t1_):
+        settings = original(self, t0, t1_)
+        grids.append(np.diff(np.asarray(settings["stepsize_controller"].ts)))
+        return settings
+
+    monkeypatch.setattr(AdvanceChunk, "_settings", record)
+    model, states = _lorenz96()
+    survival_fraction(model, states, t1=t1, dt=dt)
+    steps = np.concatenate(grids)
+    np.testing.assert_allclose(steps, dt)
+    assert len(steps) == round(t1 / dt)
+
+
+def test_a_chunk_that_is_not_whole_steps_or_a_dt_beyond_the_run_is_refused() -> None:
+    model, states = _lorenz96()
+    with pytest.raises(ValueError, match="whole number of steps"):
+        survival_fraction(model, states, t1=1.0, dt=0.1, chunk=0.25)
+    with pytest.raises(ValueError, match="at most the run"):
+        survival_fraction(model, states, t1=1.0, dt=2.0)

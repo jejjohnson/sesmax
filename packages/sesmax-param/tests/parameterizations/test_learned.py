@@ -242,3 +242,34 @@ class TestNeuralTendency:
         weights = jax.tree.leaves(g.terms.terms[-1].term.network)
         assert all(bool(jnp.isfinite(leaf).all()) for leaf in leaves)
         assert any(float(jnp.abs(w).max()) > 0.0 for w in weights)
+
+
+class TestNeuralTendencyFields:
+    """A `gridax.CField` output keeps its point in the tendency."""
+
+    def test_cfield_output_keeps_stagger_and_structure(self):
+        from gridax import CField
+
+        class State(eqx.Module):
+            u: CField
+            h: CField
+
+        u = CField(jnp.ones((4, 5)), ("y", "x"), loc="U")
+        h = CField(jnp.ones((4, 5)), ("y", "x"), loc="T")
+        state = State(u=u, h=h)
+        term = NeuralTendency(
+            lambda x: 2.0 * x,
+            inputs=("h",),
+            outputs=("u",),
+            pointwise=True,
+            locations=("U",),
+            input_locations=("T",),
+            mixed_points=True,
+        )
+        tend = term(0.0, state)
+        assert jax.tree.structure(tend) == jax.tree.structure(state)
+        assert tend.u.loc == "U"
+        np.testing.assert_allclose(tend.u.data, 2.0)
+        assert float(jnp.abs(tend.h.data).max()) == 0.0
+        summed = jax.tree.map(jnp.add, tend, tend)
+        assert summed.u.loc == "U"
