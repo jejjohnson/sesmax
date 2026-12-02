@@ -228,8 +228,8 @@ The loop, the cadence, the sinks and the retry are pipekit's. The steps are diff
 | what a component offers a run | `sesmax_core.component`: `Component`, `BuiltRun` | used |
 | halts inside a step | `sesmax_core`: `guard_finite`, `guard_positive`, `guard_ceiling` | exist; a model places them |
 | conserved quantities | `Diagnostics.invariants` of a model | exist where a model defines them |
-| a tracker of experiments | `pipekit_experiment.ExperimentTracker`: `start_run`, `log_metrics`, `log_artifact`, `end_run` | exists, not used |
-| a writer of metrics | `pipekit_train`: `MetricWriter`, `JSONLWriter` | exists, and written again here |
+| a tracker of experiments | `pipekit_experiment.ExperimentTracker`: `start_run`, `log_metrics`, `log_artifact`, `end_run` | exists, used, through `TrackerWriter` |
+| a writer of metrics | `pipekit_experiment.MetricWriter` | exists, used (no longer in `pipekit_train`, and no longer written again here) |
 | early stopping on a metric | `pipekit_train.EarlyStopping` | exists, for a training loop |
 | a forecast and an analysis in turn | `pipekit_cycle.DACycle` | exists, not used |
 | an ensemble through a cycle | `pipekit_cycle.EnsembleCycle` | exists; it loops over the members in Python |
@@ -242,7 +242,7 @@ Three pieces of pipekit were looked at and left: `Until`, which loops to a predi
 
 Gaps, each with the package that should own it. None is filed.
 
-- **One writer of metrics.** `pipekit_train.MetricWriter` has `write(step, metrics)` and `close`, and the one here has `write_scalars(step, scalars)`, `flush` and `close`. Their lines differ too: pipekit-train nests the numbers under `metrics` with a timestamp, and this package writes them flat, with `null` for a number that is not finite. Two loops of one stack should share one protocol, and its home is pipekit-experiment, beside the tracker it stands in for.
+- **One writer of metrics (closed).** Both loops use `pipekit_experiment.MetricWriter`, with `write(step, metrics)` and `close`. `JsonLinesWriter` flushes each line in `write`. The flat line, with `null` for a number that is not finite, stays this package's format.
 - **A running integral along a solve.** The accumulator of the section on means is a model in more variables, so its home is the core, beside `ScaledModel` and the proposed `TransformedModel`. Nothing upstream is missing for it.
 - **The next step of an adaptive solve.** diffrax does not hand back the controller's state, so a chunk cannot continue the controller of the one before. Carrying it would be a change to integrix's `DiffraxForwardModel`. This page recommends not asking for it (open question SR-3).
 
@@ -356,8 +356,8 @@ The fit loop of pipekit-train and this loop are the same design at two places:
 | a watcher | `Callback`, five hooks | `Monitor`, three hooks |
 | a stop | `EarlyStopping.should_stop` | `MonitorVerdict.terminate`, with `resumable` |
 | a cadence | `every_n_steps` | `Due`, in chunks, model time or wall time |
-| the numbers | `MetricWriter`, `JSONLWriter` | `MetricWriter`, `JsonLinesWriter` |
-| a tracker | `LogToExperiment` | proposed, a writer over `ExperimentTracker` |
+| the numbers | `MetricWriter` (pipekit-experiment), `JSONLWriter` | `MetricWriter` (pipekit-experiment), `JsonLinesWriter`, `TrackerWriter` |
+| a tracker | `LogToExperiment` | `TrackerWriter`, a writer over `ExperimentTracker`, no longer proposed |
 | a checkpoint | `Checkpoint`, with orbax | `CheckpointStore`, with zarr and a rename |
 
 ### A run from a file
@@ -467,7 +467,7 @@ writer = TrackerWriter(tracker, run_name="gyre")     # pipekit_experiment.Experi
 - **R6, an ensemble.** The chunk is mapped over a leading axis with `eqx.filter_vmap`, and the stages see a frame of members. sesmax#108 is its first user.
 - **R7, lineage.** A restart writes in a new directory, by design, since it must not replace what it reads. The link back is then the only way to read a run of three jobs as one.
 - **R8, a watched fit.** optimistix solvers ([Rader, Lyons and Kidger, 2024](https://arxiv.org/abs/2402.09983)) can be stepped from the host, which turns an iteration into a chunk. The cost is the host's time per iteration, which is nothing beside a model run and doubled the time of a toy (measured below). A fit that is not watched stays one compiled call.
-- **R9, a tracker.** `MetricWriter` is the seam. A writer over `ExperimentTracker` sends the same lines to MLflow or to Weights & Biases, as `LogToExperiment` does for a fit.
+- **R9, a tracker.** `MetricWriter` is the seam. `TrackerWriter` is a writer over `ExperimentTracker` that sends the same lines to MLflow or to Weights & Biases, as `LogToExperiment` does for a fit. A run takes it as `simulate(spec, out, writers=[writer])`. The caller owns the writer and ends the run: `writer.end(status)`, or a `with` block, which ends it as `completed` or as `failed` on an exception.
 
 ### What it does not own
 
@@ -615,7 +615,7 @@ while True:
     # (z_i, s_i) ↦ (z_{i+1}, s_{i+1})
     z, state, _ = step(z, state)
     i += 1
-    writer.write_scalars(i, {"cost": float(value(z)), "grad_norm": float(norm(grad(z)))})
+    writer.write(i, {"cost": float(value(z)), "grad_norm": float(norm(grad(z)))})
     if bool(done(z, state)):
         break
 # 380 iterations; z equals the result of one optx.minimise call, with a difference of 0
@@ -712,7 +712,7 @@ R0 to R3 depend on nothing and are small. R4 and R6 are the two that change what
 | SR-4 | Is an early end a flag on the verdict, or a third kind of exception? | a flag, `complete` | `RunComplete` beside `RunStopped` |
 | SR-5 | An ensemble as an argument of `run_chunks`, or its own function? | an argument, since the stages are the same | `run_members` |
 | SR-6 | Does a restart append to the store it continues? | no, a new directory and a link back | append in place, which a failed job could corrupt |
-| SR-7 | Whose `MetricWriter`? | one protocol in pipekit-experiment, used by pipekit-train and here | keep two, with an adapter |
+| SR-7 | Whose `MetricWriter`? | decided: one protocol in pipekit-experiment, used by pipekit-train and here | keep two, with an adapter |
 | SR-8 | Does `SimulationCheckpointer` stay? | remove it: the runner never used it, and `[checkpoint]` installs orbax for nothing | keep it for users who call it directly |
 | SR-9 | On a failure, does the command offer to replay the last chunk a step at a time? | yes, later, from the newest checkpoint with `Timeline.subdivided` | leave it to the user |
 | SR-10 | A different number of steps per chunk compiles again. Do we pad? | no, a spec gives equal chunks; document it for `Timeline.build` | pad the step times to one length |

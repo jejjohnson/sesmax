@@ -4,6 +4,8 @@
 directory, find the component that offers the spec's model, run it in chunks and
 write the artifacts. ``sesmax-experiment`` is the same on the command line.
 :func:`open_run` reads the snapshots of a run and of the runs it continues.
+:class:`TrackerWriter` sends the lines of ``metrics.jsonl`` to an experiment tracker
+as well; ``MetricWriter`` is pipekit-experiment's protocol, re-exported.
 """
 
 from __future__ import annotations
@@ -21,10 +23,12 @@ except ImportError as exc:
         "Install them with `pip install sesmax-experiment[sim]`."
     ) from exc
 
+from pipekit_experiment import MetricWriter
+
 from sesmax_experiment._src.sim.app import app, main
 from sesmax_experiment._src.sim.checkpoints import Checkpointing, CheckpointStore
 from sesmax_experiment._src.sim.checks import check_bounded_metric, check_cfl
-from sesmax_experiment._src.sim.record import JsonLinesWriter, MetricWriter
+from sesmax_experiment._src.sim.record import JsonLinesWriter, TrackerWriter
 from sesmax_experiment._src.sim.runner import (
     IntegrationDivergedError,
     SimulationResult,
@@ -61,6 +65,7 @@ __all__ = [
     "ScenarioSpec",
     "SimulationResult",
     "TimesteppingSpec",
+    "TrackerWriter",
     "app",
     "build_run",
     "check_bounded_metric",

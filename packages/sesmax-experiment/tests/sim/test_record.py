@@ -6,12 +6,14 @@ import json
 from pathlib import Path
 
 import numpy as np
+import pytest
+from pipekit_experiment import Run
 from run_specs import shallow_water
 
-from sesmax_experiment._src.sim.record import HealthRecord
+from sesmax_experiment._src.sim.record import Fanout, HealthRecord
 from sesmax_experiment.monitor import ChunkInfo
 from sesmax_experiment.run import ChunkFrame
-from sesmax_experiment.sim import JsonLinesWriter, MetricWriter, simulate
+from sesmax_experiment.sim import JsonLinesWriter, MetricWriter, TrackerWriter, simulate
 
 
 def _frame(index: int, t0: float, t1: float, wall: float, **metrics) -> ChunkFrame:
@@ -31,10 +33,8 @@ class _Keep:
     def __init__(self) -> None:
         self.lines: list[tuple[int, dict]] = []
 
-    def write_scalars(self, step, scalars) -> None:
-        self.lines.append((step, dict(scalars)))
-
-    def flush(self) -> None: ...
+    def write(self, step, metrics) -> None:
+        self.lines.append((step, dict(metrics)))
 
     def close(self) -> None: ...
 
@@ -63,7 +63,7 @@ def test_the_speed_leaves_the_first_chunk_out() -> None:
 
 def test_the_lines_are_json(tmp_path: Path) -> None:
     writer = JsonLinesWriter(tmp_path / "m.jsonl")
-    writer.write_scalars(1, {"a": 0.5, "b": np.nan, "c": -np.inf})
+    writer.write(1, {"a": 0.5, "b": np.nan, "c": -np.inf})
     writer.close()
     line = json.loads((tmp_path / "m.jsonl").read_text())
     assert line == {"step": 1, "a": 0.5, "b": None, "c": None}
@@ -78,3 +78,83 @@ def test_a_run_writes_a_line_per_chunk(tmp_path: Path) -> None:
     assert [line["t"] for line in lines] == [100, 200, 300, 400, 500, 600]
     assert lines[-1]["eta_seconds"] == 0.0
     assert lines[0]["num_steps"] == 10
+
+
+class _Tracker:
+    """An ExperimentTracker that keeps what it is sent."""
+
+    def __init__(self) -> None:
+        self.started: list[tuple[str, dict]] = []
+        self.lines: list[tuple[int, dict]] = []
+        self.ended: list[str] = []
+
+    def start_run(self, name, config) -> Run:
+        self.started.append((name, config))
+        return Run(run_id=name, pipeline_hash="")
+
+    def log_metrics(self, run, metrics, step) -> None:
+        self.lines.append((step, dict(metrics)))
+
+    def log_artifact(self, run, path, name) -> None: ...
+
+    def end_run(self, run, status) -> None:
+        self.ended.append(status)
+
+
+def test_the_tracker_writer_is_a_metric_writer() -> None:
+    assert isinstance(TrackerWriter(_Tracker(), run_name="r"), MetricWriter)
+
+
+def test_the_tracker_writer_opens_logs_and_ends_one_run() -> None:
+    tracker = _Tracker()
+    writer = TrackerWriter(tracker, run_name="gyre", config={"dt": 60.0})
+    writer.write(1, {"t": 10.0, "cfl": np.nan})
+    writer.close()
+    writer.close()
+    assert tracker.started == [("gyre", {"dt": 60.0})]
+    assert tracker.lines[0][0] == 1
+    assert np.isnan(tracker.lines[0][1]["cfl"])
+    assert tracker.ended == ["completed"]
+    with pytest.raises(RuntimeError, match="has ended"):
+        writer.write(2, {"t": 20.0})
+
+
+def test_a_failed_block_ends_the_run_as_failed() -> None:
+    tracker = _Tracker()
+    with pytest.raises(ValueError), TrackerWriter(tracker, run_name="r"):
+        raise ValueError
+    assert tracker.ended == ["failed"]
+
+
+def test_an_end_with_a_status_wins_over_close() -> None:
+    tracker = _Tracker()
+    writer = TrackerWriter(tracker, run_name="r")
+    writer.end("failed")
+    writer.close()
+    assert tracker.ended == ["failed"]
+
+
+def test_a_tracker_without_end_run_is_refused() -> None:
+    with pytest.raises(TypeError, match="not an ExperimentTracker"):
+        TrackerWriter(object(), run_name="r")
+
+
+def test_the_tracker_gets_the_lines_of_metrics_jsonl(tmp_path: Path) -> None:
+    tracker = _Tracker()
+    with TrackerWriter(tracker, run_name="sw") as writer:
+        simulate(
+            shallow_water(save_interval=200.0),
+            tmp_path,
+            diagnostics_per_save=2,
+            writers=[writer],
+        )
+    lines = [
+        json.loads(x) for x in (tmp_path / "metrics.jsonl").read_text().split("\n")[:-1]
+    ]
+    assert [step for step, _ in tracker.lines] == [line.pop("step") for line in lines]
+    assert [metrics for _, metrics in tracker.lines] == lines
+    assert tracker.ended == ["completed"]
+
+
+def test_the_fanout_does_not_close_the_writers_it_is_given() -> None:
+    assert not hasattr(Fanout, "close")

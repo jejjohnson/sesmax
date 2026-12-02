@@ -16,6 +16,7 @@ import jax
 import numpy as np
 import paramax
 from loguru import logger
+from pipekit_experiment import MetricWriter
 from pipekit_ops import Branch, Identity, Lambda, Operator, Tap
 
 from sesmax_core import Accumulated, Model, io
@@ -60,7 +61,7 @@ from sesmax_experiment._src.sim.progress import (
     start_run_log,
     stop_run_log,
 )
-from sesmax_experiment._src.sim.record import HealthRecord, JsonLinesWriter
+from sesmax_experiment._src.sim.record import Fanout, HealthRecord, JsonLinesWriter
 from sesmax_experiment._src.sim.report import chunk_line
 from sesmax_experiment._src.sim.spec import RunSpec, dump_yaml, stepper_kwargs
 from sesmax_experiment._src.sim.units import (
@@ -510,6 +511,7 @@ def _run(
     monitors: Sequence[Monitor] | None,
     checkpointing: Checkpointing | None,
     diagnostics_per_save: int,
+    writers: Sequence[MetricWriter] = (),
     parent: dict[str, Any] | None = None,
 ) -> SimulationResult:
     """Integrate, and write everything a run writes."""
@@ -554,7 +556,7 @@ def _run(
             nondimensional=built.coordinates == "nondimensional",
         ),
         log=run_log.log,
-        record=HealthRecord(writer, t1=t1, first_step=first_step),
+        record=HealthRecord(Fanout([writer, *writers]), t1=t1, first_step=first_step),
         store=snapshots if writes_snapshots else None,
     )
     run_log.log.debug(
@@ -671,6 +673,7 @@ def simulate(
     diagnostics_per_save: int = 1,
     monitors: Sequence[Monitor] | None = None,
     checkpointing: Checkpointing | None = None,
+    writers: Sequence[MetricWriter] = (),
     among: Mapping[str, Component] | None = None,
 ) -> SimulationResult:
     """Run a spec from its initial condition, and write its artifacts.
@@ -696,6 +699,9 @@ def simulate(
         monitors: The monitors; ``default_monitors()`` by default.
         checkpointing: When checkpoints are written, and which are kept; by default
             only where a monitor stops the run resumably.
+        writers: More ``pipekit_experiment.MetricWriter`` for the lines of
+            ``metrics.jsonl``, such as a :class:`TrackerWriter`; none by default.
+            The caller owns them: the run writes to them and does not close them.
         among: The components to look in; the installed ones by default.
 
     Returns:
@@ -722,6 +728,7 @@ def simulate(
         monitors=monitors,
         checkpointing=checkpointing,
         diagnostics_per_save=diagnostics_per_save,
+        writers=writers,
     )
 
 
@@ -732,6 +739,7 @@ def spinup(
     diagnostics_per_save: int = 1,
     monitors: Sequence[Monitor] | None = None,
     checkpointing: Checkpointing | None = None,
+    writers: Sequence[MetricWriter] = (),
     among: Mapping[str, Component] | None = None,
 ) -> SimulationResult:
     """Run a spec for its final state alone, which a restart then starts from.
@@ -743,6 +751,9 @@ def spinup(
         monitors: The monitors; ``default_monitors()`` by default.
         checkpointing: When checkpoints are written, and which are kept; by default
             only where a monitor stops the run resumably.
+        writers: More ``pipekit_experiment.MetricWriter`` for the lines of
+            ``metrics.jsonl``, such as a :class:`TrackerWriter`; none by default.
+            The caller owns them: the run writes to them and does not close them.
         among: The components to look in; the installed ones by default.
 
     Returns:
@@ -770,6 +781,7 @@ def spinup(
         monitors=monitors,
         checkpointing=checkpointing,
         diagnostics_per_save=diagnostics_per_save,
+        writers=writers,
     )
 
 
@@ -943,6 +955,7 @@ def restart(
     diagnostics_per_save: int = 1,
     monitors: Sequence[Monitor] | None = None,
     checkpointing: Checkpointing | None = None,
+    writers: Sequence[MetricWriter] = (),
     among: Mapping[str, Component] | None = None,
 ) -> SimulationResult:
     """Run a spec from a saved state.
@@ -964,6 +977,9 @@ def restart(
         monitors: The monitors; ``default_monitors()`` by default.
         checkpointing: When checkpoints are written, and which are kept; by default
             only where a monitor stops the run resumably.
+        writers: More ``pipekit_experiment.MetricWriter`` for the lines of
+            ``metrics.jsonl``, such as a :class:`TrackerWriter`; none by default.
+            The caller owns them: the run writes to them and does not close them.
         among: The components to look in; the installed ones by default.
 
     Returns:
@@ -1017,5 +1033,6 @@ def restart(
         monitors=monitors,
         checkpointing=checkpointing,
         diagnostics_per_save=diagnostics_per_save,
+        writers=writers,
         parent=_parent(found, path, ds.attrs, Path(output_dir)),
     )
