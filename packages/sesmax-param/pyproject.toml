@@ -28,11 +28,11 @@ dependencies = [
     # The constraints and priors on leaves.
     "paramax>=0.0.5",
     # The spatial and temporal bases of the forcing bank.
-    "functax[jax] @ git+https://github.com/jejjohnson/functax@v0.0.13",
+    "functax[jax] @ git+https://github.com/jejjohnson/functax@v0.0.16",
     # The grids, interpolation and stencils of the wind-stress operators.
-    "gridax[jax,pipekit] @ git+https://github.com/jejjohnson/gridax@gridax-v0.3.4#subdirectory=packages/gridax",
+    "gridax[jax,pipekit] @ git+https://github.com/jejjohnson/gridax@gridax-v0.4.3#subdirectory=packages/gridax",
     # The reference density the wind-stress operators default to.
-    "geophysix @ git+https://github.com/jejjohnson/geophysix@v0.0.10",
+    "geophysix @ git+https://github.com/jejjohnson/geophysix@v0.0.12",
 ]
 
 [project.urls]
@@ -49,5 +49,5 @@ allow-direct-references = true
 packages = ["src/sesmax_param"]
 
 [tool.uv.sources]
-geophysix = { git = "https://github.com/jejjohnson/geophysix", tag = "v0.0.10" }
-gridax = { git = "https://github.com/jejjohnson/gridax", tag = "gridax-v0.3.4", subdirectory = "packages/gridax" }
+geophysix = { git = "https://github.com/jejjohnson/geophysix", tag = "v0.0.12" }
+gridax = { git = "https://github.com/jejjohnson/gridax", tag = "gridax-v0.4.3", subdirectory = "packages/gridax" }
