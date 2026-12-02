@@ -1053,7 +1053,7 @@ Every public name in `sesmax_core`, `sesmax_experiment`, `sesmax_ocean`, `sesmax
 
 <!-- upstream -->
 
-Listed at gridax 0.4.4, spectraldiffx 0.1.2, diffrax 0.7.2, lineax 0.1.1, paramax 0.0.5, gauss-flows-maps 0.2.1, pipekit-ops 0.4.0, functax 0.0.16.
+Listed at gridax 0.4.3, spectraldiffx 0.1.2, diffrax 0.7.2, lineax 0.1.1, paramax 0.0.5, gauss-flows-maps 0.2.1, pipekit-ops 0.4.0, functax 0.0.16.
 
 ## Upstream: `gridax`
 
@@ -1138,7 +1138,6 @@ Finite-volume stencils on Arakawa C-grids: the grids, interpolation, differences
 | `avg_z_fwd_3d` | function | Forward average in z, 3-D: T → W points. |
 | `bernoulli_potential` | function | The Bernoulli potential ``K + g h``, at T. |
 | `biharmonic` | function | The biharmonic diffusion of a tracer, ``-κ₄ ∇²(∇²f)``, at T. |
-| `biharmonic_stress_divergence` | function | The biharmonic viscous stress ``−S(ν₄; S(1; u, v))``, at U and V. |
 | `collocate` | function | A field of a C-grid, on its collocated grid (``grid.collocated()``). |
 | `combine` | function | Apply an element-wise function to fields on the same point. |
 | `coriolis` | function | The Coriolis tendencies ``(+f v, -f u)``, at U and V. |
@@ -1198,7 +1197,6 @@ Finite-volume stencils on Arakawa C-grids: the grids, interpolation, differences
 | `strain_magnitude_squared` | function | Squared strain magnitude (pointwise). |
 | `strain_rate_squared` | function | The squared strain rate ``σₙ² + σₛ²``, at T. |
 | `streamfn_to_ssh` | function | Convert streamfunction to sea surface height. |
-| `stress_divergence` | function | The divergence of the viscous stress ``∇·(2νE)``, at U and V. |
 | `stretching_term` | function | Cross-layer stretching term for multi-layer QG models. |
 | `superbee` | function | Superbee flux limiter. |
 | `sw_potential_vorticity` | function | The shallow-water potential vorticity ``(ζ + f) / h``, at X. |
