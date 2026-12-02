@@ -37,6 +37,7 @@ from sesmax_core.validation import (
     require_non_negative,
     require_positive,
 )
+from sesmax_ocean._src.errors import ConfigurationError
 from sesmax_ocean._src.swm._shared import (
     BCS,
     UPWIND,
@@ -486,7 +487,7 @@ class NonlinearShallowWater2D(SumOfTerms):
         context = "NonlinearShallowWater2D.from_reduced_gravity"
         clash = sorted(set(create_kw) & {"g", "H0"})
         if clash:
-            raise ValueError(
+            raise ConfigurationError(
                 f"{context}: {clash} is set by g_prime and H and cannot be "
                 f"passed through to create(); drop it, or call create() directly."
             )

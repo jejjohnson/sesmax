@@ -42,6 +42,7 @@ from sesmax_core.validation import (
     require_non_negative,
     require_positive,
 )
+from sesmax_ocean._src.errors import ConfigurationError
 from sesmax_ocean._src.resolution import (
     check_deformation_radius,
     check_munk_width,
@@ -533,7 +534,7 @@ class BaroclinicQG(SumOfTerms):
                     f"n_layers ({n_layers}), len(H) ({len(H)}), and "
                     f"len(g_prime) ({len(g_prime)}) must all be equal"
                 )
-                raise ValueError(msg)
+                raise ConfigurationError(msg)
             strat = StratificationProfile.from_layers(H=list(H), g_prime=list(g_prime))
 
         nl = strat.nl

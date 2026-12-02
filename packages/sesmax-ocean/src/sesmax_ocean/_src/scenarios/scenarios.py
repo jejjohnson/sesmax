@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, get_args
 
+from sesmax_ocean._src.errors import ConfigurationError, UnknownNameError
 from sesmax_ocean._src.scenarios.blocks import known, read
 from sesmax_ocean._src.scenarios.types import (
     Constants,
@@ -45,7 +46,7 @@ def double_gyre(params: Mapping[str, Any]) -> Scenario:
         {"nx": int, "ny": int, "Lx": float, "Ly": float},
     )
     if missing := sorted({"nx", "ny"} - set(grid)):
-        raise ValueError(f"{where}.grid missing required key(s) {missing}")
+        raise ConfigurationError(f"{where}.grid missing required key(s) {missing}")
     consts = read(
         f"{where}.consts",
         params.get("consts", {}),
@@ -60,7 +61,7 @@ def double_gyre(params: Mapping[str, Any]) -> Scenario:
     known(f"{where}.initial_condition", initial, ("type", "params"))
     kind = initial.get("type", "at_rest")
     if kind not in get_args(InitialConditionKind):
-        raise ValueError(
+        raise ConfigurationError(
             f"{where}: unknown initial_condition.type {kind!r}; supported: "
             f"{sorted(get_args(InitialConditionKind))}"
         )
@@ -109,9 +110,9 @@ def decaying_turbulence(params: Mapping[str, Any]) -> Scenario:
     """
     where = "decaying_turbulence: scenario"
     if params.get("forcing"):
-        raise ValueError(f"{where}: decaying turbulence has no forcing block")
+        raise ConfigurationError(f"{where}: decaying turbulence has no forcing block")
     if params.get("nondim"):
-        raise ValueError(
+        raise ConfigurationError(
             f"{where}: there is no dimensionless form, since "
             "BarotropicQG.from_nondimensional needs beta_hat > 0; use consts"
         )
@@ -121,14 +122,14 @@ def decaying_turbulence(params: Mapping[str, Any]) -> Scenario:
         {"nx": int, "ny": int, "Lx": float, "Ly": float},
     )
     if missing := sorted({"nx", "ny"} - set(grid)):
-        raise ValueError(f"{where}.grid missing required key(s) {missing}")
+        raise ConfigurationError(f"{where}.grid missing required key(s) {missing}")
     consts = read(
         f"{where}.consts",
         params.get("consts", {}),
         dict.fromkeys(("f0", "beta", "rho0", "g"), float),
     )
     if consts.setdefault("beta", 0.0) != 0.0:
-        raise ValueError(
+        raise ConfigurationError(
             f"{where}.consts.beta={consts['beta']!r}; this scenario has no planetary "
             "gradient, so beta is zero (use double_gyre for a beta-plane)"
         )
@@ -136,7 +137,7 @@ def decaying_turbulence(params: Mapping[str, Any]) -> Scenario:
     known(f"{where}.initial_condition", initial, ("type", "params"))
     kind = initial.get("type", "random_vorticity")
     if kind not in get_args(InitialConditionKind):
-        raise ValueError(
+        raise ConfigurationError(
             f"{where}: unknown initial_condition.type {kind!r}; supported: "
             f"{sorted(get_args(InitialConditionKind))}"
         )
@@ -177,7 +178,9 @@ def get_scenario(name: str) -> ScenarioEntry:
         KeyError: If there is none.
     """
     if name not in SCENARIOS:
-        raise KeyError(f"unknown scenario {name!r}; available: {sorted(SCENARIOS)}")
+        raise UnknownNameError(
+            f"unknown scenario {name!r}; available: {sorted(SCENARIOS)}"
+        )
     return SCENARIOS[name]
 
 

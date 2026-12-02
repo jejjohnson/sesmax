@@ -13,6 +13,8 @@ import jax.numpy as jnp
 from gridax import SphericalCGrid2D
 from jaxtyping import Array, Float
 
+from sesmax_ocean._src.errors import GeometryError
+
 
 def latitudes(grid: SphericalCGrid2D) -> Float[Array, "Ny Nx"]:
     """The latitude of every T-point, in radians."""
@@ -39,7 +41,7 @@ def require_global_longitude(context: str, lon_range: tuple[float, float]) -> No
     """
     span = float(lon_range[1]) - float(lon_range[0])
     if abs(span - 360.0) > 1.0e-9:
-        raise ValueError(
+        raise GeometryError(
             f"{context}: lon_range={lon_range!r} spans {span:g} degrees, but "
             f"the zonal boundary condition is periodic and only a full 360 "
             f"degree span closes on itself. A regional sector needs "
@@ -68,7 +70,7 @@ def require_open_poles(context: str, lat_range: tuple[float, float]) -> None:
     """
     lat_min, lat_max = (float(value) for value in lat_range)
     if lat_min <= -90.0 or lat_max >= 90.0:
-        raise ValueError(
+        raise GeometryError(
             f"{context}: lat_range={lat_range!r} reaches a pole. The polar "
             f"rows carry a solid-wall condition, which is right for a "
             f"latitude band and wrong at a true pole, where the sphere is "

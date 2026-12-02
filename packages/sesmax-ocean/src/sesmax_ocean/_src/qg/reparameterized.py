@@ -35,6 +35,7 @@ from sesmax_core.validation import (
     require_non_negative,
     require_positive,
 )
+from sesmax_ocean._src.errors import ConfigurationError
 from sesmax_ocean._src.resolution import (
     check_deformation_radius,
     check_munk_width,
@@ -503,7 +504,7 @@ class ReparameterizedQG(SumOfTerms):
                 "The geostrophic projection uses Dirichlet Helmholtz "
                 "inversion which is incompatible with periodic BCs."
             )
-            raise ValueError(msg)
+            raise ConfigurationError(msg)
 
         swm = MultilayerShallowWater2D.create(
             nx=nx,

@@ -24,6 +24,7 @@ from gridax import (
 from jaxtyping import Float
 
 from sesmax_core import Model, State
+from sesmax_ocean._src.errors import ConfigurationError, GeometryError
 from sesmax_ocean._src.scenarios.blocks import (
     known,
     model_params,
@@ -59,7 +60,7 @@ def _with_ghosts(
     if array.shape == (ny + 2, nx + 2):
         return array
     if array.shape != (ny, nx):
-        raise ValueError(
+        raise GeometryError(
             f"{name} has shape {array.shape}; expected the physical grid "
             f"{(ny, nx)} or the ghosted grid {(ny + 2, nx + 2)}"
         )
@@ -79,7 +80,7 @@ def _band(name: str, scenario: Scenario) -> dict[str, Any]:
     """
     geometry = scenario.geometry
     if geometry.lon_bounds is None or geometry.lat_bounds is None:
-        raise ValueError(
+        raise GeometryError(
             f"{name} requires a spherical geometry, with lon_bounds and lat_bounds; "
             f"got kind={geometry.kind!r}"
         )
@@ -134,7 +135,7 @@ def _numbers(
     """The arguments of ``from_nondimensional``."""
     known(f"{name}: scenario.nondim", nondim, allowed)
     if "rossby" not in nondim:
-        raise ValueError(f"{name}: scenario.nondim requires 'rossby'")
+        raise ConfigurationError(f"{name}: scenario.nondim requires 'rossby'")
     starts_from(name, scenario, "at_rest")
     if scenario.forcing.tau_x is not None or scenario.forcing.tau_y is not None:
         raise NotImplementedError(
@@ -178,7 +179,7 @@ def _spherical_swm_nondimensional(
     name = "spherical_swm"
     stratification = {"burger", "froude", "lamb"}
     if not stratification & set(nondim):
-        raise ValueError(
+        raise ConfigurationError(
             f"{name}: scenario.nondim requires one of {sorted(stratification)}"
         )
     others = {"rossby", "ekman", "ekman_lateral", "wind_hat", "check_resolution"}
@@ -192,7 +193,7 @@ def _spherical_qg(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, S
     no_layers(name, spec)
     starts_from(name, scenario, "at_rest")
     if scenario.forcing.tau_y is not None:
-        raise ValueError(
+        raise ConfigurationError(
             "spherical_qg is forced by the curl of the wind stress, one field, which "
             "a scenario gives as 'tau_x'; it has no use for 'tau_y'"
         )

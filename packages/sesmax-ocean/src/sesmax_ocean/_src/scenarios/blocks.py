@@ -11,6 +11,7 @@ from typing import Any
 
 from gridax.schemes import TVD, WENO, Scheme, Upwind
 
+from sesmax_ocean._src.errors import ConfigurationError, UnknownNameError
 from sesmax_ocean._src.scenarios.types import Scenario
 
 
@@ -38,7 +39,7 @@ def scheme(name: str) -> Scheme:
         ValueError: If there is none.
     """
     if name not in SCHEMES:
-        raise ValueError(f"unknown method {name!r}; known: {sorted(SCHEMES)}")
+        raise UnknownNameError(f"unknown method {name!r}; known: {sorted(SCHEMES)}")
     return SCHEMES[name]
 
 
@@ -49,7 +50,7 @@ def known(where: str, block: Mapping[str, Any], allowed: Iterable[str]) -> None:
         ValueError: If one is not.
     """
     if unknown := sorted(set(block) - set(allowed)):
-        raise ValueError(
+        raise ConfigurationError(
             f"{where}: unknown key(s) {unknown}; supported: {sorted(allowed)}"
         )
 
@@ -127,10 +128,10 @@ def layers(
     where = f"{name}: model.stratification"
     block = read(where, stratification, dict.fromkeys(("H", "g_prime"), _floats))
     if missing := sorted({"H", "g_prime"} - set(block)):
-        raise ValueError(f"{where} missing required key(s) {missing}")
+        raise ConfigurationError(f"{where} missing required key(s) {missing}")
     H, g_prime = block["H"], block["g_prime"]
     if len(H) != len(g_prime):
-        raise ValueError(
+        raise ConfigurationError(
             f"{where}: {len(H)} thicknesses and {len(g_prime)} reduced gravities; "
             "both must match the number of layers"
         )
@@ -148,4 +149,6 @@ def no_layers(name: str, model: Mapping[str, Any]) -> None:
         ValueError: If it is.
     """
     if model.get("stratification"):
-        raise ValueError(f"{name} has one layer: it reads no model.stratification")
+        raise ConfigurationError(
+            f"{name} has one layer: it reads no model.stratification"
+        )

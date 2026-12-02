@@ -69,6 +69,7 @@ The [capability index](capabilities.md) lists every public name on one page, wit
 | [Initial conditions](ocean_initial_conditions.md) | `at_rest`, `uniform_westerly`, `zonal_jet`, `gaussian_blob`, `step_function`, `random_vorticity`, `flat`, `gaussian_mountain`, `geostrophic_balance`, `add_random_noise` |
 | [Basin data](ocean_basins.md) | `BASINS`, `placeholder_bundle`, `write_bundle` |
 | [Model checks](ocean_checks.md) | `check_pv_inversion`, `check_static_stability` |
+| [Errors](ocean_errors.md) | `SesmaxOceanError`, `ConfigurationError`, `UnknownNameError`, `GeometryError`, `PriorError`, `BundleError` |
 | [Resolution checks](ocean_resolution.md) | `check_munk_width`, `check_stommel_width`, `check_deformation_radius`, `check_equatorial_deformation_radius`, `AssertionFailedError` |
 | [Metrics](ocean_eval.md) | `rms_divergence`, `total_enstrophy`, `kinetic_energy`, `geostrophic_imbalance`, `qg_balance_residual`, `compute_eval_metrics` |
 | [Observables](ocean_observables.md) | `ocean_observables` |
