@@ -19,12 +19,17 @@ class ChunkFrame:
         info: The chunk: its index, times, wall time and solver statistics.
         metrics: What the monitors measured, as ``"monitor.metric" -> value``.
         messages: What the monitors said, as ``"[monitor] message"``.
+        failure_time: For an ensemble, the time each member failed, ``NaN`` for
+            one that has not; ``None`` for one state. A member that fails in a
+            chunk has the chunk's end, ``info.t1``, so the time is known to the
+            length of a chunk.
     """
 
     state: PyTree
     info: ChunkInfo
     metrics: dict[str, float] = dataclasses.field(default_factory=dict)
     messages: tuple[str, ...] = ()
+    failure_time: tuple[float, ...] | None = None
 
 
 class RunStopped(RuntimeError):

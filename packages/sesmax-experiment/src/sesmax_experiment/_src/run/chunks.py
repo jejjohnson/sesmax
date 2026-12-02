@@ -74,8 +74,9 @@ def run_chunks(
     an ensemble must say how many members it has. Each member has its own copy of
     the monitors; a member that fails is held at its last good state while the
     others go on, and each frame records the share that survive as
-    ``members.survival`` (see :class:`RunMonitors`). With a ``mesh`` the members
-    are split over its devices. Build it with ``AxisType.Auto``, for example
+    ``members.survival`` and the time each member failed as ``failure_time``
+    (see :class:`RunMonitors` and :func:`survival_fraction`). With a ``mesh`` the
+    members are split over its devices. Build it with ``AxisType.Auto``, for example
     ``jax.make_mesh((4,), ("d",), axis_types=(AxisType.Auto,))``: with an
     ``Explicit`` axis, the default of jax 0.12, a periodic stencil along the split
     axis, diffrax's buffer of stages and the mapped integration all raise, and with
@@ -149,6 +150,7 @@ def run_chunks(
             wall_seconds=0.0,
             is_snapshot=0 in timeline.snapshots,
         ),
+        failure_time=None if members is None else (float("nan"),) * members,
     )
     kept: list[ChunkFrame] = []
     take = kept.append if on_snapshot is None else on_snapshot

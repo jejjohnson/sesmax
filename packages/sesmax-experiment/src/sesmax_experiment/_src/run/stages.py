@@ -215,8 +215,9 @@ class RunMonitors(Operator):
     each one's last request was. A monitor with ``per_member = False``, one
     that reads no state such as ``WatchdogMonitor``, is asked once per chunk about
     the whole ensemble. The frame records the survival fraction, the share of
-    members that have not failed, as ``members.survival``; the numbers of the
-    per-member monitors are not recorded.
+    members that have not failed, as ``members.survival``, and the time each
+    member failed, the end of the chunk in which it did, as ``failure_time``; the
+    numbers of the per-member monitors are not recorded.
 
     Args:
         model: The model the monitors see.
@@ -243,6 +244,7 @@ class RunMonitors(Operator):
             tuple(copy.deepcopy(m) for m in each) for _ in range(members or 0)
         )
         self._alive = np.ones(members or 0, dtype=bool)
+        self._failed_at = np.full(members or 0, np.nan)
         self._good: Any = None
         self._started: list[tuple[Monitor, int | None]] = []
         self._asked: dict[int, _Asked] = {}
@@ -308,6 +310,7 @@ class RunMonitors(Operator):
         for index in np.flatnonzero(self._alive):
             if solved is not None and not solved[index]:
                 self._alive[index] = False
+                self._failed_at[index] = frame.info.t1
                 self._asked.pop(int(index), None)
                 failure = f"member {index} failed: the solver did not succeed"
                 messages.append(f"[members] {failure}")
@@ -322,6 +325,7 @@ class RunMonitors(Operator):
                 continue
             self._asked.pop(int(index), None)
             self._alive[index] = False
+            self._failed_at[index] = frame.info.t1
             failure = f"member {index} failed: {asked.reason}"
             messages.append(f"[members] {failure}")
         state = frame.state
@@ -344,6 +348,7 @@ class RunMonitors(Operator):
             | whole.metrics
             | {"members.survival": survival},
             messages=tuple(messages),
+            failure_time=tuple(float(t) for t in self._failed_at),
         )
         if not self._alive.any():
             raise RunStopped(f"every member failed; the last: {failure}", frame)
