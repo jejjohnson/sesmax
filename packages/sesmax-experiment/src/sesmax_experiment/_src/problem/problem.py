@@ -28,6 +28,7 @@ from sesmax_experiment._src.problem.observations import (
 from sesmax_param.priors import (
     Gaussian,
     MaskedGaussian,
+    OperatorGaussian,
     WithPrior,
     priors as term_priors,
 )
@@ -342,8 +343,9 @@ class ControlMap(Protocol):
     ``StateParameterization``, which a reduced basis
     (``vardax.LinearParameterization``), a coordinate network
     (``vardax.NeuralFieldParameterization``) and the whitening map
-    (``Gaussian``) satisfy. An entry of ``Problem.unknowns`` is a
-    ``Gaussian``, a ``MaskedGaussian`` or any object of this shape.
+    (``Gaussian``, ``OperatorGaussian``) satisfy. An entry of
+    ``Problem.unknowns`` is a ``Gaussian``, a ``MaskedGaussian``, an
+    ``OperatorGaussian`` or any object of this shape.
 
     ``Problem`` takes the penalty to be a quadratic with a positive definite
     Hessian ``H``, ``R(ω) = R(ω̂) + ½ (ω - ω̂)ᵀ H (ω - ω̂)``, and checks it
@@ -387,7 +389,7 @@ class ControlMap(Protocol):
         ...
 
 
-Unknown = Gaussian | MaskedGaussian | ControlMap
+Unknown = Gaussian | MaskedGaussian | OperatorGaussian | ControlMap
 
 
 class _Whitened(eqx.Module):
@@ -527,7 +529,9 @@ class _Whitened(eqx.Module):
         return self.factor.T @ (ravel_pytree(theta)[0] - self.start)
 
 
-def priors(model: Any, state: PyTree) -> dict[str, Gaussian | MaskedGaussian]:
+def priors(
+    model: Any, state: PyTree
+) -> dict[str, Gaussian | MaskedGaussian | OperatorGaussian]:
     """All the priors the packages below declare for a model and a background.
 
     The priors of the terms come from ``sesmax_param.priors`` (each leaf that
@@ -544,7 +548,9 @@ def priors(model: Any, state: PyTree) -> dict[str, Gaussian | MaskedGaussian]:
         A dict from a path (``"state"``, ``"params.F"``, a path in the terms)
         to its prior.
     """
-    merged: dict[str, Gaussian | MaskedGaussian] = dict(term_priors(model))
+    merged: dict[str, Gaussian | MaskedGaussian | OperatorGaussian] = dict(
+        term_priors(model)
+    )
     for component in components().values():
         if component.priors is not None:
             merged.update(component.priors(model, state))
@@ -578,7 +584,10 @@ class Problem(eqx.Module):
     declare; an entry given here replaces the default of the same path. A leaf
     that carries a prior (``sesmax_param.WithPrior``) is estimated in its
     stored coordinates. A ``MaskedGaussian`` holds one control per active
-    cell of its leaf and puts zero on the others.
+    cell of its leaf and puts zero on the others. An ``OperatorGaussian``,
+    ``z = μ + L ω`` with ``Σ_z = L Lᵀ`` and L a gaussx or lineax operator
+    (a Kronecker product, a low-rank update), is whitened by its own L: its
+    block of ``w`` is ``ω``, with no Hessian formed.
 
     ``observations`` is one set or several, one per instrument, each an
     ``Observations`` (the same values at every step) or a
@@ -607,7 +616,8 @@ class Problem(eqx.Module):
         observations: The observations, a sequence of sets, or ``None`` to
             only simulate.
         unknowns: A path to its prior (a ``Gaussian`` or a
-            ``MaskedGaussian``) or to a ``ControlMap``, or ``None`` for
+            ``MaskedGaussian`` or an ``OperatorGaussian``) or to a
+            ``ControlMap``, or ``None`` for
             the defaults.
         adjoint: The adjoint of each step's solve; the default gives reverse
             mode, which a gradient method needs.
@@ -699,12 +709,28 @@ class Problem(eqx.Module):
                     )
                 layout.append((path, prior.size, prior.decode))
                 continue
+            if isinstance(prior, OperatorGaussian):
+                # already whitened by its scale L, so its block is ω itself
+                flat, unravel = ravel_pytree(target)
+                if prior.size != flat.size:
+                    raise ValueError(
+                        f"The unknown {path!r} has a prior of {prior.size} "
+                        f"values and the leaf holds {flat.size}: give a scale "
+                        "with one column per value of the leaf."
+                    )
+
+                def scaled(white, prior=prior, unravel=unravel):
+                    return unravel(jnp.ravel(prior.decode(white)))
+
+                layout.append((path, prior.size, scaled))
+                continue
             if not isinstance(prior, Gaussian):
                 if not isinstance(prior, ControlMap):
                     raise TypeError(
                         f"The unknown {path!r} is a {type(prior).__name__}: give "
-                        "a Gaussian, a MaskedGaussian or a map with decode, "
-                        "penalty and init_control (vardax's StateParameterization)."
+                        "a Gaussian, a MaskedGaussian, an OperatorGaussian or a "
+                        "map with decode, penalty and init_control (vardax's "
+                        "StateParameterization)."
                     )
                 whitened = _Whitened.build(prior, target)
                 layout.append((path, whitened.size, whitened))
@@ -728,7 +754,8 @@ class Problem(eqx.Module):
         """``z = mu_z + Sigma_z^(1/2) w``, as named pieces in their own structure.
 
         A ``MaskedGaussian`` unknown takes one control per active cell and is
-        zero on the other cells. A ``ControlMap`` takes ``u`` and gives
+        zero on the other cells. An ``OperatorGaussian`` takes ``ω`` and gives
+        ``μ + L ω``. A ``ControlMap`` takes ``u`` and gives
         ``g_dec(ω̂ + L⁻ᵀ u)``.
 
         Args:
@@ -756,7 +783,8 @@ class Problem(eqx.Module):
     def latent(self, white: Float[Array, " control"]) -> dict[str, PyTree]:
         """The control of each unknown in its own coordinates, by path.
 
-        ``w`` itself for a ``Gaussian`` or a ``MaskedGaussian``, and
+        ``w`` itself for a ``Gaussian``, a ``MaskedGaussian`` or an
+        ``OperatorGaussian``, and
         ``ω = ω̂ + L⁻ᵀ u`` for a ``ControlMap``, in the structure of its
         ``init_control`` (the coefficients of a basis).
 
@@ -783,9 +811,10 @@ class Problem(eqx.Module):
         """The covariance of each unknown, flattened, from that of the control.
 
         ``J_k P_kk J_kᵀ`` with ``J_k`` the Jacobian of the unknown's decoder at
-        ``white``: ``diag(sigma) P diag(sigma)`` for a ``Gaussian`` and ``Φ P_ω Φᵀ``
-        for a basis, so the part of an unknown outside the basis has none. The
-        covariances between unknowns are left out.
+        ``white``: ``diag(sigma) P diag(sigma)`` for a ``Gaussian``, ``L P Lᵀ``
+        for an ``OperatorGaussian`` and ``Φ P_ω Φᵀ`` for a basis, so the part
+        of an unknown outside the basis has none. The covariances between
+        unknowns are left out.
 
         Args:
             white: The control at which the decoders are linearised.

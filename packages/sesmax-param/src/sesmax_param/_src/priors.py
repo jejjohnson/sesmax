@@ -14,12 +14,14 @@ from collections.abc import Callable
 from typing import Any
 
 import equinox as eqx
+import gaussx
 import jax
 import jax.numpy as jnp
 import jax.tree_util as jtu
+import lineax as lx
 import numpy as np
 import paramax
-from jaxtyping import Array, ArrayLike, Bool, Float, Int, PyTree
+from jaxtyping import Array, ArrayLike, Bool, Float, Int, PRNGKeyArray, PyTree
 
 
 def _as_arrays(tree: Any) -> Any:
@@ -31,9 +33,9 @@ class Gaussian(eqx.Module):
 
     The prior of one leaf: ``mean`` and ``std`` broadcast against it. The
     mean may also be a pytree, such as the background of a whole state, which
-    an experiment's problem flattens; the methods below take arrays. It
-    stands in for gaussx's Gaussian prior free of NumPyro
-    (jejjohnson/gaussx#888) until that is released.
+    an experiment's problem flattens; the methods below take arrays. A prior
+    whose square root is an operator (a Kronecker product, a low-rank
+    update) is :class:`OperatorGaussian`, of which this is the diagonal case.
 
     It is the whitening map of an experiment's control, and it satisfies
     vardax's ``StateParameterization`` protocol as that map: ``decode`` is
@@ -94,6 +96,131 @@ class Gaussian(eqx.Module):
         white = self.whiten(value)
         log_norm = jnp.log(self.std) + 0.5 * jnp.log(2.0 * jnp.pi)
         return jnp.sum(-0.5 * white**2 - log_norm * jnp.ones_like(white))
+
+
+class OperatorGaussian(eqx.Module):
+    """N(μ, L Lᵀ), with a scale operator L: gaussx's ``GaussianPrior`` on a leaf.
+
+    The whitened control is ``ω = L⁻¹ (z - μ)``, of length ``N``, and
+    ``decode`` is ``z = μ + L ω`` shaped like the mean, so the prior term is
+    ``½‖ω‖²`` as for :class:`Gaussian`. Every map goes through the structure
+    of L (``gaussx.GaussianPrior``): a Kronecker product ``A ⊗ B`` works per
+    factor and takes the control as the coefficient array flattened
+    row-major, a low-rank update applies Woodbury, a diagonal divides. A
+    diagonal ``L = diag(sigma)`` is :class:`Gaussian` ``(mu, sigma)``.
+
+    It satisfies the same ``decode``, ``penalty`` and ``init_control``
+    protocol as :class:`Gaussian`, so it is an entry of an experiment's
+    unknowns or the prior of a leaf (:func:`with_prior`).
+
+    Attributes:
+        prior: gaussx's prior on the flattened value, ``loc`` of shape
+            ``(N,)`` and the square scale L.
+        shape: The shape of the value ``z``, that of the mean given; ``(N,)``
+            without one.
+
+    Examples:
+        >>> import gaussx
+        >>> import lineax as lx
+        >>> L_t = lx.MatrixLinearOperator(
+        ...     jnp.array([[1.0, 0.0], [0.5, 2.0]]), lx.lower_triangular_tag
+        ... )
+        >>> L_s = lx.DiagonalLinearOperator(jnp.array([1.0, 2.0, 4.0]))
+        >>> g = OperatorGaussian(gaussx.Kronecker(L_t, L_s), mean=jnp.ones((2, 3)))
+        >>> g.size, g.decode(jnp.zeros(6)).shape
+        (6, (2, 3))
+        >>> g.decode(jnp.array([1.0, 0.0, 0.0, 0.0, 0.0, 0.0])).tolist()
+        [[2.0, 1.0, 1.0], [1.5, 1.0, 1.0]]
+        >>> g.whiten(g.decode(jnp.arange(6.0))).tolist()
+        [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]
+    """
+
+    prior: gaussx.GaussianPrior
+    shape: tuple[int, ...] = eqx.field(static=True)
+
+    def __init__(
+        self, scale: lx.AbstractLinearOperator, mean: ArrayLike | None = None
+    ) -> None:
+        """Build the prior from its scale and its mean.
+
+        Args:
+            scale: The square, non-singular scale L, with ``L Lᵀ = Σ``.
+            mean: The mean ``μ``, of any shape with ``N`` elements, or
+                ``None`` for zeros of shape ``(N,)``.
+
+        Raises:
+            ValueError: If the scale is not square or the mean does not have
+                ``N`` elements.
+        """
+        if mean is None:
+            self.prior = gaussx.GaussianPrior(scale=scale)
+            self.shape = (scale.in_size(),)
+            return
+        mean = jnp.asarray(mean)
+        if mean.size != scale.in_size():
+            raise ValueError(
+                f"OperatorGaussian: the mean has {mean.size} elements and the "
+                f"scale is {scale.out_size()} x {scale.in_size()}: give a mean "
+                "with one element per column of the scale."
+            )
+        self.prior = gaussx.GaussianPrior(mean.reshape(-1), scale)
+        self.shape = tuple(mean.shape)
+
+    @property
+    def size(self) -> int:
+        """``N``, the number of controls and of values."""
+        return int(self.prior.loc.shape[0])
+
+    @property
+    def mean(self) -> Float[Array, "*shape"]:
+        """The mean ``μ``, shaped like the value."""
+        return self.prior.loc.reshape(self.shape)
+
+    @property
+    def scale(self) -> lx.AbstractLinearOperator:
+        """The scale operator L."""
+        return self.prior.scale
+
+    def decode(
+        self, white: ArrayLike, t: float | None = None
+    ) -> Float[Array, "*shape"]:
+        """``z = μ + L ω``: a value from its whitened coordinate.
+
+        Args:
+            white: The whitened coordinate ``ω``, ``N`` values in any shape.
+            t: Unused; the map does not depend on time.
+
+        Returns:
+            The value ``z``, shaped like the mean.
+        """
+        del t
+        white = jnp.reshape(jnp.asarray(white), (self.size,))
+        return self.prior.unwhiten(white).reshape(self.shape)
+
+    def whiten(self, value: ArrayLike) -> Float[Array, " N"]:
+        """``ω = L⁻¹ (z - μ)``: the whitened coordinate of a value, flat."""
+        return self.prior.whiten(jnp.reshape(jnp.asarray(value), (self.size,)))
+
+    def penalty(self, white: ArrayLike) -> Float[Array, ""]:
+        """``R(ω) = ½‖ω‖²``, the prior term in whitened coordinates."""
+        return 0.5 * jnp.sum(jnp.asarray(white) ** 2)
+
+    def init_control(self, *, key: Any = None) -> Float[Array, " N"]:
+        """``ω = 0``, the whitened coordinate of the mean.
+
+        Args:
+            key: Unused; the start is the mean.
+        """
+        del key
+        return jnp.zeros(self.size, self.prior.loc.dtype)
+
+    def log_prob(self, value: ArrayLike) -> Float[Array, ""]:
+        """``log N(z; μ, L Lᵀ) = -½‖ω‖² - log|det L| - (N/2) log 2π``."""
+        return self.prior.log_prob(jnp.reshape(jnp.asarray(value), (self.size,)))
+
+    def sample(self, key: PRNGKeyArray) -> Float[Array, "*shape"]:
+        """A draw ``z = μ + L ω`` with ``ω ~ N(0, I)``, shaped like the mean."""
+        return self.prior.sample(key).reshape(self.shape)
 
 
 class MaskedGaussian(eqx.Module):
@@ -217,7 +344,7 @@ class WithPrior(paramax.AbstractUnwrappable[Array]):
     transform: Callable[[Array], Array] | None = eqx.field(static=True, default=None)
 
     @property
-    def prior(self) -> Gaussian | MaskedGaussian:
+    def prior(self) -> Gaussian | MaskedGaussian | OperatorGaussian:
         """The prior on the stored value."""
         return self.wrapped_prior.tree
 
@@ -228,7 +355,9 @@ class WithPrior(paramax.AbstractUnwrappable[Array]):
         return self.transform(self.stored)
 
 
-def with_prior(value: ArrayLike, prior: Gaussian | MaskedGaussian) -> WithPrior:
+def with_prior(
+    value: ArrayLike, prior: Gaussian | MaskedGaussian | OperatorGaussian
+) -> WithPrior:
     """A leaf with a prior; a leaf without one is fixed.
 
     Args:
@@ -306,7 +435,9 @@ def path_name(path: tuple[Any, ...]) -> str:
     return ".".join(_key_name(key) for key in path)
 
 
-def priors(model: PyTree) -> dict[str, Gaussian | MaskedGaussian]:
+def priors(
+    model: PyTree,
+) -> dict[str, Gaussian | MaskedGaussian | OperatorGaussian]:
     """The prior of every leaf of a model that carries one, by path.
 
     Walks the pytree with ``jax.tree_util``; each :class:`WithPrior` gives one
@@ -317,9 +448,9 @@ def priors(model: PyTree) -> dict[str, Gaussian | MaskedGaussian]:
         model: A model, a term or any pytree.
 
     Returns:
-        A dict from a dotted path to the prior (a :class:`Gaussian` or a
-        :class:`MaskedGaussian`) on that leaf's stored value, in the order of
-        the pytree.
+        A dict from a dotted path to the prior (a :class:`Gaussian`, a
+        :class:`MaskedGaussian` or an :class:`OperatorGaussian`) on that
+        leaf's stored value, in the order of the pytree.
 
     Examples:
         >>> import equinox as eqx

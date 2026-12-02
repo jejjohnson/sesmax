@@ -409,6 +409,7 @@ Every public name in `sesmax_core`, `sesmax_experiment`, `sesmax_ocean`, `sesmax
 |---|---|---|
 | `Gaussian` | class | Re-exported from `sesmax_param`. |
 | `MaskedGaussian` | class | Re-exported from `sesmax_param`. |
+| `OperatorGaussian` | class | Re-exported from `sesmax_param`. |
 
 ## `sesmax_experiment.run`
 

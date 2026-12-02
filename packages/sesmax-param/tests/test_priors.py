@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import equinox as eqx
+import gaussx
 import jax
 import jax.numpy as jnp
+import jax.scipy.linalg as jsl
+import lineax as lx
 import numpy as np
 import optimistix as optx
 import paramax
@@ -16,6 +19,7 @@ from sesmax_param import (
     Gaussian,
     LinearDrag,
     MaskedGaussian,
+    OperatorGaussian,
     WithPrior,
     lognormal,
     priors,
@@ -172,3 +176,82 @@ class TestMaskedGaussian:
         field = jnp.full((2, 3), 1.5)
         expected = Gaussian(1.0, 0.5).log_prob(jnp.full(3, 1.5))
         np.testing.assert_allclose(masked.log_prob(field), expected, rtol=1e-6)
+
+
+def _lower(n: int, seed: int) -> jnp.ndarray:
+    """A well-conditioned lower-triangular factor with a positive diagonal."""
+    a = jax.random.normal(jax.random.key(seed), (n, n))
+    return jnp.tril(0.3 * a, -1) + jnp.diag(1.0 + jnp.abs(jnp.diag(a)))
+
+
+class TestOperatorGaussian:
+    """A scale operator L (sesmax#320): against a dense Cholesky and the diagonal."""
+
+    @pytest.fixture(autouse=True)
+    def _float64(self):
+        with jax.enable_x64(True):
+            yield
+
+    def _kronecker(self) -> tuple[OperatorGaussian, jnp.ndarray, jnp.ndarray]:
+        L_t, L_s = _lower(3, 0), _lower(4, 1)
+        mean = jax.random.normal(jax.random.key(2), (3, 4))
+        scale = gaussx.Kronecker(
+            lx.MatrixLinearOperator(L_t, lx.lower_triangular_tag),
+            lx.MatrixLinearOperator(L_s, lx.lower_triangular_tag),
+        )
+        return OperatorGaussian(scale, mean=mean), mean, jnp.kron(L_t, L_s)
+
+    def test_a_kronecker_scale_is_the_dense_cholesky_of_its_covariance(self):
+        prior, mean, dense = self._kronecker()
+        # Σ = L Lᵀ, and its Cholesky factor is L: both factors are lower
+        cholesky = jnp.linalg.cholesky(dense @ dense.T)
+        np.testing.assert_allclose(cholesky, dense, rtol=1e-12, atol=1e-12)
+        white = jax.random.normal(jax.random.key(3), (12,))
+        value = mean.reshape(-1) + cholesky @ white
+        np.testing.assert_allclose(prior.decode(white), value.reshape(3, 4), rtol=1e-12)
+        np.testing.assert_allclose(
+            prior.whiten(value.reshape(3, 4)),
+            jsl.solve_triangular(cholesky, value - mean.reshape(-1), lower=True),
+            rtol=1e-10,
+        )
+        np.testing.assert_allclose(
+            prior.log_prob(value),
+            jax.scipy.stats.multivariate_normal.logpdf(
+                value, mean.reshape(-1), dense @ dense.T
+            ),
+            rtol=1e-12,
+        )
+
+    def test_it_is_a_control_map_whitened_by_its_scale(self):
+        prior, mean, _ = self._kronecker()
+        assert prior.size == 12
+        assert prior.decode(prior.init_control()).shape == (3, 4)
+        np.testing.assert_array_equal(prior.decode(prior.init_control()), mean)
+        assert float(prior.penalty(jnp.full(12, 2.0))) == 24.0
+
+    def test_a_diagonal_scale_is_the_gaussian_exactly(self):
+        mean, std = jnp.array([7.0, -1.0, 0.5]), jnp.array([2.0, 0.1, 3.0])
+        diagonal = OperatorGaussian(lx.DiagonalLinearOperator(std), mean=mean)
+        gaussian = Gaussian(mean, std)
+        white, value = jnp.array([1.5, -2.0, 0.25]), jnp.array([8.0, 0.0, 2.0])
+        np.testing.assert_array_equal(diagonal.decode(white), gaussian.decode(white))
+        np.testing.assert_array_equal(diagonal.whiten(value), gaussian.whiten(value))
+        np.testing.assert_array_equal(diagonal.penalty(white), gaussian.penalty(white))
+        np.testing.assert_allclose(
+            diagonal.log_prob(value), gaussian.log_prob(value), rtol=1e-12
+        )
+
+    def test_the_mean_must_have_one_value_per_column(self):
+        with pytest.raises(ValueError, match="one element per column"):
+            OperatorGaussian(lx.DiagonalLinearOperator(jnp.ones(3)), mean=jnp.zeros(4))
+
+    def test_a_leaf_carries_it_and_priors_reads_it_back(self):
+        prior = OperatorGaussian(
+            lx.DiagonalLinearOperator(jnp.ones(3)), mean=jnp.zeros(3)
+        )
+        model = eqx.tree_at(
+            lambda m: m.params.F,
+            Lorenz96.create(F=8.0),
+            with_prior(jnp.zeros(3), prior),
+        )
+        assert eqx.tree_equal(priors(model)["params.F"], prior)
