@@ -35,9 +35,12 @@ from sesmax_core import (
     PhysConsts,
     Scales,
     State,
+    Term,
+    TermFn,
     as_parameter,
 )
-from sesmax_core.fields import each, values
+from sesmax_core.fields import each, placed, values
+from sesmax_core.forcing import ConstantForcing, ForcingTerm, add_to
 from sesmax_core.validation import require_non_negative, require_positive
 from sesmax_ocean._src.spherical._geometry import (
     latitudes,
@@ -45,6 +48,7 @@ from sesmax_ocean._src.spherical._geometry import (
     require_open_poles,
 )
 from sesmax_ocean._src.swm._shared import UPWIND
+from sesmax_ocean._src.terms import BottomDrag, LateralViscosity
 
 
 # Periodic in longitude; zero on the wall of a streamfunction, which lies between
@@ -297,36 +301,67 @@ class SphericalQG(Model):
         q = fill_ghosts(q, self.grid, _FLAT, stagger="T")
         return self.ops.laplacian(q, at="T")
 
+    @property
+    def terms(self) -> Term:
+        """The right-hand side as a sum: ``dynamics + wind + viscosity + drag``.
+
+        Each piece is a property that reads the model's leaves, so a subclass
+        replaces one law by overriding one property; ``vector_field`` holds the
+        sum at the polar walls. The leaves are read as stored: on a model with
+        constrained parameters, take ``paramax.unwrap(model).terms``.
+        """
+        return TermFn(self.dynamics) + self.wind + self.viscosity + self.drag
+
+    def dynamics(
+        self, t: float, state: PyTree, args: PyTree | None = None
+    ) -> SphericalQGState:
+        """The advection of the absolute vorticity, where beta comes from."""
+        q = values(state.q)
+        psi = self.invert_pv(q)
+        u, v = self.velocities(psi)
+        advection = self._advection(q + self.f_field, u, v)
+        return SphericalQGState(q=placed(advection, state.q, "T"))
+
+    @property
+    def wind(self) -> ForcingTerm:
+        """The wind, ``τ₀ F``, masked at T-points.
+
+        Like every other operator here: an unmasked source would inject
+        vorticity over land, and nothing projects it back out of the saved
+        state.
+        """
+        field = self.params.wind_amplitude * self._masked(self.wind_forcing)
+        return ForcingTerm(ConstantForcing(field), place=add_to("q"))
+
+    @property
+    def viscosity(self) -> LateralViscosity:
+        """The lateral viscosity ``nu ∇²q``, with the metric of the sphere."""
+        return LateralViscosity(
+            self.params.lateral_viscosity, self._laplacian, fields=(("q", "T"),)
+        )
+
+    @property
+    def drag(self) -> BottomDrag:
+        """The linear bottom drag on the vorticity, ``-κ q``."""
+        return BottomDrag(self.params.bottom_drag, fields=("q",))
+
+    def _laplacian(self, q: Any, at: str) -> Any:
+        """The Laplacian of the viscosity, :meth:`_laplacian_of_vorticity`."""
+        return self._laplacian_of_vorticity(q)
+
     def vector_field(
         self, t: float, state: PyTree, args: PyTree | None = None
     ) -> SphericalQGState:
-        """Compute the vorticity tendency."""
-        q = values(state.q)
-        nu = self.params.lateral_viscosity
-        kappa = self.params.bottom_drag
-        tau0 = self.params.wind_amplitude
+        """Compute the vorticity tendency, the sum :attr:`terms`."""
 
-        psi = self.invert_pv(q)
-        u, v = self.velocities(psi)
-
-        # Advect absolute vorticity: this is where beta comes from.
-        advection = self._advection(q + self.f_field, u, v)
-
-        # Masked at T-points, like every other operator here: an
-        # unmasked source would inject vorticity over land, and
-        # nothing projects it back out of the saved state.
-        wind = tau0 * self._masked(self.wind_forcing)
-
-        def tendency(lap: Array, vorticity: Array) -> Array:
-            dq_dt = advection + wind + nu * lap - kappa * vorticity
+        def hold(dq_dt: Array) -> Array:
             # Same reason as the shallow-water model: the polar rows carry
             # a Dirichlet condition that the integrator does not reapply to
             # the returned state, so the tendency there has to be zero for
             # the condition to survive a step.
             return dq_dt.at[0, :].set(0.0).at[-1, :].set(0.0)
 
-        lap = self._laplacian_of_vorticity(state.q)
-        return SphericalQGState(q=each(tendency, lap, state.q))
+        return SphericalQGState(q=each(hold, self.terms(t, state, args).q))
 
     def apply_boundary_conditions(self, state: PyTree) -> SphericalQGState:
         """Periodic in longitude, zero vorticity on the polar edges."""

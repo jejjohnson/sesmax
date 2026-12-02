@@ -27,6 +27,7 @@ from sesmax_core import (
     Model,
     Scales,
     StratificationProfile,
+    Term,
 )
 from sesmax_core.fields import placed, values
 from sesmax_core.gfd import burger_to_g_prime, pv_inversion
@@ -218,6 +219,11 @@ class ReparameterizedQG(Model):
             u=placed(u_g, state.u, "U"),
             v=placed(v_g, state.v, "V"),
         )
+
+    @property
+    def terms(self) -> Term:
+        """The shallow water model's sum, ``dynamics + wind + viscosity + drag``."""
+        return self.swm.terms
 
     def vector_field(
         self, t: float, state: PyTree, args: PyTree | None = None

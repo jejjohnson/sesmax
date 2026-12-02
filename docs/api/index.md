@@ -62,6 +62,7 @@ The [capability index](capabilities.md) lists every public name on one page, wit
 | [QG models](ocean_qg.md) | `BarotropicQG`, `BaroclinicQG`, with their state, parameter, constant and diagnostic classes; `ReparameterizedQG` and its diagnostics |
 | [Shallow-water models](ocean_swm.md) | `NonlinearShallowWater2D`, `MultilayerShallowWater2D`, with their state, parameter, constant and diagnostic classes |
 | [Models on the sphere](ocean_spherical.md) | `SphericalSWM`, `SphericalQG`, with their state, parameter, constant and diagnostic classes |
+| [Models as sums of terms](ocean_terms.md) | `LateralViscosity`, `BottomDrag`, `VorticityDrag` |
 | [Scenarios](ocean_scenarios.md) | `SCENARIOS`, `MODELS`, `build_ocean_run`, `check_compatible` |
 | [Initial conditions](ocean_initial_conditions.md) | `at_rest`, `uniform_westerly`, `zonal_jet`, `gaussian_blob`, `step_function`, `random_vorticity`, `flat`, `gaussian_mountain`, `geostrophic_balance`, `add_random_noise` |
 | [Basin data](ocean_basins.md) | `BASINS`, `placeholder_bundle`, `write_bundle` |

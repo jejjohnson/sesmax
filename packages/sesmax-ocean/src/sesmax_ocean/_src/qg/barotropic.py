@@ -26,12 +26,16 @@ from sesmax_core import (
     PhysConsts,
     Scales,
     State,
+    Term,
+    TermFn,
     as_parameter,
 )
-from sesmax_core.fields import each, values
+from sesmax_core.fields import each, placed, values
+from sesmax_core.forcing import ConstantForcing, ForcingTerm, add_to
 from sesmax_core.gfd import streamfunction_from_vorticity
 from sesmax_core.validation import require_non_negative, require_positive
 from sesmax_ocean._src.resolution import check_munk_width, check_stommel_width
+from sesmax_ocean._src.terms import LateralViscosity, VorticityDrag
 
 
 # q is zero on the walls, which lie on the corners (free slip).
@@ -168,31 +172,59 @@ class BarotropicQG(Model):
             q, self.grid.spacing("x"), self.grid.spacing("y"), bc=self.poisson_bc
         )
 
+    @property
+    def terms(self) -> Term:
+        """The right-hand side as a sum: ``dynamics + wind + drag + viscosity``.
+
+        Each piece is a property that reads the model's leaves, so a subclass
+        replaces one law by overriding one property. The leaves are read as
+        stored: on a model with constrained parameters, take
+        ``paramax.unwrap(model).terms``.
+        """
+        return TermFn(self.dynamics) + self.wind + self.drag + self.viscosity
+
+    def dynamics(
+        self, t: float, state: PyTree, args: PyTree | None = None
+    ) -> BarotropicQGState:
+        """The advection of the total PV, ``-J(ψ, q + βy)``."""
+        q = values(state.q)
+        # 1. PV inversion: nabla^2 psi = q (anomaly)
+        psi = self._invert_pv(q)
+        # 2. Advection: -J(psi, q + beta*y)  (advect total PV)
+        jacobian = arakawa_jacobian(psi, q + self.beta_y, self.grid)
+        return BarotropicQGState(q=placed(-jacobian, state.q, "T"))
+
+    @property
+    def wind(self) -> ForcingTerm:
+        """The wind, ``τ₀ F`` with ``F`` the normalised curl of the stress."""
+        forcing = ConstantForcing(self.params.wind_amplitude * self.wind_forcing)
+        return ForcingTerm(forcing, place=add_to("q"))
+
+    @property
+    def drag(self) -> VorticityDrag:
+        """The bottom drag, ``-κ ∇²ψ``, on the relative vorticity."""
+        return VorticityDrag(self.params.bottom_drag, self._relative_vorticity)
+
+    @property
+    def viscosity(self) -> LateralViscosity:
+        """The lateral viscosity, ``nu ∇²q``."""
+        return LateralViscosity(
+            self.params.lateral_viscosity, self._laplacian, fields=(("q", "T"),)
+        )
+
+    def _relative_vorticity(self, q: Float[Array, "Ny Nx"]) -> Float[Array, "Ny Nx"]:
+        """``ζ = ∇²ψ`` of the streamfunction that ``q`` inverts to."""
+        return self.ops.laplacian(self._invert_pv(q), at="T")
+
+    def _laplacian(self, field: Any, at: str) -> Any:
+        """The Laplacian of the viscosity, gridax's at ``at``."""
+        return self.ops.laplacian(field, at=at)
+
     def vector_field(
         self, t: float, state: PyTree, args: PyTree | None = None
     ) -> BarotropicQGState:
-        """Compute PV anomaly tendency."""
-        q = values(state.q)
-        nu = self.params.lateral_viscosity
-        kappa = self.params.bottom_drag
-        tau0 = self.params.wind_amplitude
-
-        # 1. PV inversion: nabla^2 psi = q (anomaly)
-        psi = self._invert_pv(q)
-
-        # 2. Advection: -J(psi, q + beta*y)  (advect total PV)
-        jacobian = arakawa_jacobian(psi, q + self.beta_y, self.grid)
-
-        # 3. Bottom drag: -kappa * nabla^2 psi (acts on relative vorticity)
-        zeta = self.ops.laplacian(psi, at="T")
-
-        # 4. Sum, with the wind forcing and lateral diffusion nu * laplacian(q)
-        def tendency(laplacian_q: Array) -> Array:
-            return (
-                -jacobian + tau0 * self.wind_forcing - kappa * zeta + nu * laplacian_q
-            )
-
-        return BarotropicQGState(q=each(tendency, self.ops.laplacian(state.q, at="T")))
+        """Compute PV anomaly tendency, the sum :attr:`terms`."""
+        return self.terms(t, state, args)
 
     def apply_boundary_conditions(self, state: PyTree) -> BarotropicQGState:
         """q = 0 on the four walls (free slip), which lie on the corners 0 and N."""
