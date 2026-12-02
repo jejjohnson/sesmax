@@ -1,6 +1,29 @@
-# sesmax-ocean
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../docs/assets/packages/sesmax-ocean/logo-dark.svg">
+  <img alt="sesmax-ocean" src="../../docs/assets/packages/sesmax-ocean/logo-light.svg" width="412">
+</picture>
 
 **Simple ocean models in JAX: quasi-geostrophic, shallow-water and spherical models on [`sesmax-core`](../sesmax-core/README.md) and [`gridax`](https://github.com/jejjohnson/gridax).**
+
+[![Tests](https://github.com/jejjohnson/sesmax/actions/workflows/ci.yml/badge.svg)](https://github.com/jejjohnson/sesmax/actions/workflows/ci.yml)
+[![Lint](https://github.com/jejjohnson/sesmax/actions/workflows/lint.yml/badge.svg)](https://github.com/jejjohnson/sesmax/actions/workflows/lint.yml)
+[![Type Check](https://github.com/jejjohnson/sesmax/actions/workflows/typecheck.yml/badge.svg)](https://github.com/jejjohnson/sesmax/actions/workflows/typecheck.yml)
+[![Docs](https://github.com/jejjohnson/sesmax/actions/workflows/pages.yml/badge.svg)](https://jejjohnson.github.io/sesmax/)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
+[![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
+[![pre-commit](https://img.shields.io/badge/pre--commit-enabled-brightgreen?logo=pre-commit)](https://pre-commit.com/)
+
+📖 [Documentation](https://jejjohnson.github.io/sesmax/) ·
+📚 [API reference](https://jejjohnson.github.io/sesmax/reference/) ·
+🧭 [Design](https://jejjohnson.github.io/sesmax/sesmax-ocean/)
+
+</div>
+
+---
 
 The models and their run configs come from [somax](https://github.com/jejjohnson/somax) (commit `9cb19b3`), and each one reproduces somax's numbers to round-off, up to the fixes since, which the API pages list. The design and the gates of the move are in [the ocean design page](https://jejjohnson.github.io/sesmax/sesmax-ocean/).
 

@@ -1,6 +1,29 @@
-# sesmax-experiment
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../docs/assets/packages/sesmax-experiment/logo-dark.svg">
+  <img alt="sesmax-experiment" src="../../docs/assets/packages/sesmax-experiment/logo-light.svg" width="509">
+</picture>
 
 **What is done with a [sesmax](https://github.com/jejjohnson/sesmax) model: runs in chunks, with monitors and checkpoints.**
+
+[![Tests](https://github.com/jejjohnson/sesmax/actions/workflows/ci.yml/badge.svg)](https://github.com/jejjohnson/sesmax/actions/workflows/ci.yml)
+[![Lint](https://github.com/jejjohnson/sesmax/actions/workflows/lint.yml/badge.svg)](https://github.com/jejjohnson/sesmax/actions/workflows/lint.yml)
+[![Type Check](https://github.com/jejjohnson/sesmax/actions/workflows/typecheck.yml/badge.svg)](https://github.com/jejjohnson/sesmax/actions/workflows/typecheck.yml)
+[![Docs](https://github.com/jejjohnson/sesmax/actions/workflows/pages.yml/badge.svg)](https://jejjohnson.github.io/sesmax/)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
+[![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
+[![pre-commit](https://img.shields.io/badge/pre--commit-enabled-brightgreen?logo=pre-commit)](https://pre-commit.com/)
+
+📖 [Documentation](https://jejjohnson.github.io/sesmax/) ·
+📚 [API reference](https://jejjohnson.github.io/sesmax/reference/) ·
+🧭 [Design](https://jejjohnson.github.io/sesmax/sesmax-experiment/)
+
+</div>
+
+---
 
 The run loop moved here from [somax](https://github.com/jejjohnson/somax) (commit `9cb19b3`), as a pipeline on [pipekit](https://github.com/jejjohnson/pipekit). The design is in [the page on the run](https://jejjohnson.github.io/sesmax/sesmax-experiment-run/); the move was [sesmax#186](https://github.com/jejjohnson/sesmax/issues/186). The package names no component of the Earth system: a component registers its models through `sesmax_core.component.Component`.
 
