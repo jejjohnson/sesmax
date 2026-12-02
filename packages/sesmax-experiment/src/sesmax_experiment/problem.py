@@ -14,7 +14,10 @@ window at the prior means. Observations scattered in space and time are
 the estimate against the truth. :func:`priors` merges the defaults that
 ``sesmax_param`` and the components declare. ``Gaussian`` is re-exported from
 ``sesmax_param``, and so is :class:`MaskedGaussian`, an unknown on the active
-cells of a field that is zero elsewhere.
+cells of a field that is zero elsewhere. An unknown may also be any
+:class:`ControlMap`, a map ``z = g_dec(ω)`` with a penalty, such as a
+reduced basis, and :class:`Ensemble` runs filterax's ``LatentETKF`` through
+it.
 """
 
 from __future__ import annotations
@@ -37,6 +40,7 @@ from sesmax_experiment._src.problem.observations import (
     observation_operator,
 )
 from sesmax_experiment._src.problem.problem import (
+    ControlMap,
     Observations,
     Problem,
     Window,
@@ -47,6 +51,7 @@ from sesmax_param.priors import Gaussian, MaskedGaussian
 
 
 __all__ = [
+    "ControlMap",
     "Ensemble",
     "FitCheckpointing",
     "Gaussian",

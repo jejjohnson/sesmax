@@ -35,22 +35,55 @@ class Gaussian(eqx.Module):
     stands in for gaussx's Gaussian prior free of NumPyro
     (jejjohnson/gaussx#888) until that is released.
 
+    It is the whitening map of an experiment's control, and it satisfies
+    vardax's ``StateParameterization`` protocol as that map: ``decode`` is
+    ``z = mu + sigma w``, ``penalty`` is ``½‖w‖²`` and ``init_control`` is
+    ``w = 0``. A basis or a decoder is another such map.
+
     Attributes:
         mean: The mean ``mu``.
         std: The standard deviation ``sigma``, positive.
 
     Examples:
         >>> g = Gaussian(mean=7.0, std=2.0)
-        >>> float(g.unwhiten(1.5)), float(g.whiten(10.0))
+        >>> float(g.decode(1.5)), float(g.whiten(10.0))
         (10.0, 1.5)
+        >>> float(g.penalty(jnp.array([3.0, 4.0])))
+        12.5
     """
 
     mean: PyTree[Float[Array, "*shape"]] = eqx.field(converter=_as_arrays)
     std: PyTree[Float[Array, "*shape"]] = eqx.field(converter=_as_arrays)
 
-    def unwhiten(self, white: ArrayLike) -> Float[Array, "*shape"]:
-        """``z = mu + sigma w``: a value from its whitened coordinate."""
+    def decode(
+        self, white: ArrayLike, t: float | None = None
+    ) -> Float[Array, "*shape"]:
+        """``z = mu + sigma w``: a value from its whitened coordinate.
+
+        Args:
+            white: The whitened coordinate ``w``.
+            t: Unused; the map does not depend on time.
+
+        Returns:
+            The value ``z``.
+        """
+        del t
         return self.mean + self.std * jnp.asarray(white)
+
+    def penalty(self, white: ArrayLike) -> Float[Array, ""]:
+        """``R(w) = ½‖w‖²``, the prior term in whitened coordinates."""
+        return 0.5 * jnp.sum(jnp.asarray(white) ** 2)
+
+    def init_control(self, *, key: Any = None) -> Float[Array, "*shape"]:
+        """``w = 0``, the whitened coordinate of the mean, shaped like it.
+
+        Args:
+            key: Unused; the start is the mean.
+        """
+        del key
+        return jnp.zeros(
+            jnp.broadcast_shapes(jnp.shape(self.mean), jnp.shape(self.std))
+        )
 
     def whiten(self, value: ArrayLike) -> Float[Array, "*shape"]:
         """``w = (z - mu) / sigma``: the whitened coordinate of a value."""
@@ -67,7 +100,7 @@ class MaskedGaussian(eqx.Module):
     """N(mu, sigma^2) on the active cells of a field, which is zero elsewhere.
 
     The control holds one value per active cell, ``omega`` of shape
-    ``(D_active,)``, and ``unwhiten`` scatters ``mu + sigma omega`` onto the
+    ``(D_active,)``, and ``decode`` scatters ``mu + sigma omega`` onto the
     grid, so a gradient on an inactive cell is never computed. ``mean`` and
     ``std`` of ``prior`` broadcast against the whole field and are read at
     the active cells. It is an entry of an experiment's unknowns
@@ -86,7 +119,7 @@ class MaskedGaussian(eqx.Module):
         >>> masked = MaskedGaussian(active, Gaussian(1.0, 0.5))
         >>> masked.size
         2
-        >>> masked.unwhiten(jnp.array([2.0, -2.0])).tolist()
+        >>> masked.decode(jnp.array([2.0, -2.0])).tolist()
         [[2.0, 0.0], [0.0, 0.0]]
         >>> masked.whiten(jnp.array([[2.0, 9.0], [9.0, 0.0]])).tolist()
         [2.0, -2.0]
@@ -121,8 +154,19 @@ class MaskedGaussian(eqx.Module):
         """``sigma`` at the active cells."""
         return self._active(self.prior.std)
 
-    def unwhiten(self, white: ArrayLike) -> Float[Array, "*shape"]:
-        """The field: ``mu + sigma w`` at the active cells, zero elsewhere."""
+    def decode(
+        self, white: ArrayLike, t: float | None = None
+    ) -> Float[Array, "*shape"]:
+        """The field: ``mu + sigma w`` at the active cells, zero elsewhere.
+
+        Args:
+            white: The whitened coordinates ``w``, shape ``(D_active,)``.
+            t: Unused; the map does not depend on time.
+
+        Returns:
+            The field, shaped like ``mask``.
+        """
+        del t
         active = self.mean + self.std * jnp.asarray(white)
         flat = jnp.zeros(self.mask.size, active.dtype).at[self.indices].set(active)
         return flat.reshape(self.mask.shape)
@@ -130,6 +174,19 @@ class MaskedGaussian(eqx.Module):
     def whiten(self, value: ArrayLike) -> Float[Array, " active"]:
         """``w = (z - mu) / sigma`` at the active cells; the rest is ignored."""
         return (self._active(value) - self.mean) / self.std
+
+    def penalty(self, white: ArrayLike) -> Float[Array, ""]:
+        """``R(w) = ½‖w‖²`` over the active cells."""
+        return 0.5 * jnp.sum(jnp.asarray(white) ** 2)
+
+    def init_control(self, *, key: Any = None) -> Float[Array, " active"]:
+        """``w = 0`` at the active cells.
+
+        Args:
+            key: Unused; the start is the mean.
+        """
+        del key
+        return jnp.zeros(self.size)
 
     def log_prob(self, value: ArrayLike) -> Float[Array, ""]:
         """``log N(z; mu, sigma^2)``, summed over the active cells."""
