@@ -15,8 +15,8 @@ from typing import TYPE_CHECKING, Any
 import equinox as eqx
 import jax
 import jax.numpy as jnp
-import optimistix as optx
 from argminax.adjoint import hypergradient
+from jax.core import Tracer
 from jaxtyping import Array, Bool, Float
 
 from sesmax_experiment._src.problem.estimate import Minimise
@@ -48,6 +48,17 @@ class BilevelResult(eqx.Module):
     gradient: Float[Array, "step nu"]
 
 
+def _any_concrete(flags: Array) -> bool:
+    # evaluated now even inside a jit trace, where the array is a constant
+    with jax.ensure_compile_time_eval():
+        return bool(jnp.any(flags))
+
+
+def _all_concrete(flags: Array) -> bool:
+    with jax.ensure_compile_time_eval():
+        return bool(jnp.all(flags))
+
+
 def with_prior_std(problem: Problem, path: str, std: Float[Array, "*shape"]) -> Problem:
     """The problem with sigma of one Gaussian unknown replaced, and nothing else.
 
@@ -67,6 +78,7 @@ def with_prior_std(problem: Problem, path: str, std: Float[Array, "*shape"]) -> 
     Raises:
         KeyError: If ``path`` is not an unknown of the problem.
         TypeError: If the unknown at ``path`` is not a ``Gaussian``.
+        ValueError: If a concrete ``std`` is not positive.
 
     Examples:
         >>> import jax.numpy as jnp
@@ -85,6 +97,8 @@ def with_prior_std(problem: Problem, path: str, std: Float[Array, "*shape"]) -> 
         >>> wider.unknowns["state"].std
         Array(2., dtype=float32, weak_type=True)
     """
+    if not isinstance(std, Tracer) and not _all_concrete(jnp.asarray(std) > 0):
+        raise ValueError(f"'std' must be positive, got {std!r}.")
     unknowns = problem.resolved_unknowns()
     if path not in unknowns:
         raise KeyError(
@@ -106,6 +120,9 @@ def misfit(
 ) -> Float[Array, ""]:
     """The mean of (y_t - h(x_t(z_hat)))² over the observations that ``mask`` selects.
 
+    This is the mean squared misfit on held-out values in observation units,
+    not ``Problem.misfit``, the stacked whitened residual.
+
     The values are those of the problem's one ``Observations`` set, whatever
     its own mask: a held-out misfit reads the values the inner cost leaves
     out (the set's mask is ``~mask`` there). It is the square of
@@ -123,6 +140,8 @@ def misfit(
 
     Raises:
         TypeError: If the problem has not exactly one ``Observations`` set.
+        ValueError: If ``mask`` does not have the shape of the values, or
+            (when concrete) selects nothing.
 
     Examples:
         >>> import jax.numpy as jnp
@@ -145,12 +164,22 @@ def misfit(
             "misfit reads one Observations set; the problem has "
             f"{[type(obs).__name__ for obs in sets]}."
         )
-    obs = sets[0]
-    trajectory = problem.run(white)
+    model, state, observations = problem._placed(white)
+    obs = problem.observation_sets(observations)[0]
+    if mask.shape != obs.values.shape:
+        raise ValueError(
+            f"'mask' has shape {mask.shape}, but the values have shape "
+            f"{obs.values.shape}."
+        )
+    if not isinstance(mask, Tracer) and not _any_concrete(mask):
+        raise ValueError("'mask' selects no value: the mean misfit is undefined.")
+    trajectory = problem.window.run(model, state, adjoint=problem.adjoint)
     # h(x_t(z_hat)), shape (T, D_y)
     predicted = jax.vmap(obs.operator)(trajectory)
-    squared = jnp.where(mask, (obs.values - predicted) ** 2, 0.0)
-    return jnp.sum(squared) / jnp.sum(mask)
+    # a value outside the mask may be NaN: drop it before squaring, so that
+    # the cotangent of the dropped branch stays finite
+    diff = jnp.where(mask, obs.values - predicted, 0.0)
+    return jnp.sum(diff**2) / jnp.sum(mask)
 
 
 def bilevel(
@@ -181,7 +210,8 @@ def bilevel(
     Algorithm:
         1. At nu_k, solve w_hat = argmin_w J(w; nu_k) from w = 0 with
            ``method.solver``, and take L(w_hat) and dL/dnu from ``hypergradient``.
-        2. Refuse a gradient whose inner solve did not converge.
+        2. The inner solve raises a ``RuntimeError`` from optimistix when it
+           does not converge, so no gradient is taken through it.
         3. Step nu_{k+1} = nu_k + u_k with the update u_k of ``optimiser``.
 
     Each outer step is compiled once (``eqx.filter_jit``) and stepped from the
@@ -281,7 +311,7 @@ def bilevel(
         return outer(over(problem, hyper), white)
 
     @eqx.filter_jit
-    def step(hyper: Array, state: Any) -> tuple[Array, Any, Array, Array, Any]:
+    def step(hyper: Array, state: Any) -> tuple[Array, Any, Array, Array]:
         solution = hypergradient(
             outer_loss,
             inner_cost,
@@ -291,25 +321,12 @@ def bilevel(
             max_steps=method.max_steps,
         )
         updates, state = optimiser.update(solution.gradient, state, hyper)
-        return (
-            hyper + jnp.asarray(updates),
-            state,
-            solution.value,
-            solution.gradient,
-            solution.result,
-        )
+        return hyper + jnp.asarray(updates), state, solution.value, solution.gradient
 
     state = optimiser.init(nu)
     path, losses, gradients = [nu], [], []
-    for index in range(n_steps):
-        new_nu, state, loss, gradient, result = step(nu, state)
-        # a gradient through a solve that stopped early is not dL/dnu
-        if result != optx.RESULTS.successful:
-            raise RuntimeError(
-                f"The inner solve at outer step {index} did not converge "
-                f"({optx.RESULTS[result]}): raise method.max_steps or loosen "
-                "the solver's tolerances before trusting the gradient."
-            )
+    for _ in range(n_steps):
+        new_nu, state, loss, gradient = step(nu, state)
         losses.append(loss)
         gradients.append(gradient)
         nu = new_nu

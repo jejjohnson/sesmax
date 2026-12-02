@@ -135,6 +135,70 @@ def test_with_prior_std_refuses_a_missing_path_and_a_masked_prior():
         with_prior_std(masked, "state.x", jnp.asarray(1.0))
 
 
+def test_with_prior_std_refuses_a_non_positive_sigma():
+    problem = _problem()
+    for bad in (0.0, -1.0):
+        with pytest.raises(ValueError, match="positive"):
+            with_prior_std(problem, "state", jnp.asarray(bad))
+
+
+def test_misfit_reads_an_unknown_placed_in_the_observations():
+    """A shift on the operator is applied, and the misfit has a gradient in it."""
+    import equinox as eqx
+
+    class Shifted(eqx.Module):
+        shift: jax.Array
+
+        def __call__(self, x):
+            return jnp.concatenate([x, x]) + self.shift
+
+    held = jnp.array([[False, False, True, True]])
+    problem = Problem(
+        model=None,
+        state=jnp.zeros(2),
+        window=Window.at(),
+        observations=Observations(
+            values=jnp.array([[2.0, 1.0, 2.5, 1.5]]),
+            std=0.3,
+            operator=Shifted(jnp.zeros(())),
+            mask=~held,
+        ),
+        unknowns={
+            "state": Gaussian(jnp.zeros(2), 0.5),
+            "observations.operator.shift": Gaussian(jnp.zeros(()), 1.0),
+        },
+        adjoint=dfx.DirectAdjoint(),
+    )
+    white = jnp.array([0.4, -0.2, 0.7])
+    _, _, placed = problem._placed(white)
+    predicted = jax.vmap(placed.operator)(problem.run(white))
+    expected = jnp.sum(
+        jnp.where(held, (problem.observations.values - predicted) ** 2, 0.0)
+    )
+    assert jnp.allclose(misfit(problem, white, held), expected / 2, rtol=1e-12)
+    grad = jax.grad(lambda w: misfit(problem, w, held))(white)
+    assert float(jnp.abs(grad[2])) > 1e-3
+
+
+def test_misfit_ignores_a_nan_outside_the_mask_and_checks_the_mask():
+    problem = _problem()
+    white = 0.1 * jnp.ones(problem.size)
+    held = _held_out()
+    clean = jax.grad(lambda w: misfit(problem, w, held))(white)
+    dirty_values = jnp.where(held, problem.observations.values, jnp.nan)
+    dirty = dataclasses.replace(
+        problem,
+        observations=dataclasses.replace(problem.observations, values=dirty_values),
+    )
+    grad = jax.grad(lambda w: misfit(dirty, w, held))(white)
+    assert jnp.all(jnp.isfinite(grad))
+    assert jnp.allclose(grad, clean, rtol=1e-10)
+    with pytest.raises(ValueError, match="shape"):
+        misfit(problem, white, held[:, :3])
+    with pytest.raises(ValueError, match="no value"):
+        misfit(problem, white, jnp.zeros_like(held))
+
+
 def test_misfit_is_the_squared_rmse_over_the_mask():
     problem = _problem()
     white = 0.1 * jnp.ones(problem.size)
