@@ -261,47 +261,110 @@ class BasisForcing(ForcingProtocol):
     """Reduced-order forcing: a fixed space-time frame driven by a coefficient vector.
 
     The only learnable leaf is :attr:`coeffs` (the DA control); the dictionary,
-    the temporal gate, and the prior std are fixed. ``__call__`` returns a field
+    the temporal gate, and the prior are fixed. ``__call__`` returns a field
     shaped to the model grid; :class:`ForcingTerm` lifts it onto a state
     component as a tendency.
+
+    The coefficients pair with the atoms one to one, ``u(t) = Φ (w ⊙ b(t))``,
+    or, given as a ``(K, M)`` array, form a separable frame of ``K`` temporal
+    and ``M`` spatial modes, ``u(t) = Φ cᵀ b(t)`` (vardax's ``χ W Φᵀ``), for
+    any temporal gate. Their prior is the per-mode ``std`` of the spatial
+    basis, which :meth:`whiten` and :meth:`regularization` read, or a prior on
+    the leaf itself (sesmax#268): ``coeffs=with_prior(c, OperatorGaussian(L,
+    mean=...))`` with the mean shaped like ``c``. A Kronecker scale
+    ``L_t ⊗ L_s`` on a ``(K, M)`` array is then the separable prior
+    ``Σ_t ⊗ Σ_s`` on the coefficients flattened row-major, whose spatial
+    factor may be a dense covariance on the grid (``Φ = I``) rather than one
+    value per mode. :func:`~sesmax_param.priors.priors` finds it as
+    ``"coeffs"``, an experiment's ``Problem`` estimates it in the shape of the
+    mean, and a ``Model`` unwraps it before the forcing is called.
 
     ``SeasonalWindForcing`` is the special case of a one-column dictionary
     (``Phi = tau0_pattern[:, None]``) with a one-mode :class:`FourierInTime`.
 
     Attributes:
-        coeffs: Learnable control of shape ``(m,)`` (visible to ``jax.grad``).
+        coeffs: Learnable control of shape ``(m,)``, or ``(K, M)`` for a
+            separable frame (visible to ``jax.grad``).
         spatial: Fixed spatial dictionary and prior std.
-        temporal: Fixed temporal gate.
+        temporal: Fixed temporal gate, ``m`` weights or ``K`` for a separable
+            frame.
         grid_shape: Field shape ``domain.Nx`` used to reshape the flat synthesis.
+
+    Raises:
+        ValueError: If a separable frame's ``M`` is not the number of spatial
+            atoms.
+
+    Examples:
+        Two hats in time and three cells in space, with a Kronecker prior:
+
+        >>> import gaussx
+        >>> import jax.numpy as jnp
+        >>> import lineax as lx
+        >>> import paramax
+        >>> from sesmax_param.priors import OperatorGaussian, priors, with_prior
+        >>> scale = gaussx.Kronecker(
+        ...     lx.DiagonalLinearOperator(jnp.array([1.0, 2.0])),
+        ...     lx.DiagonalLinearOperator(jnp.array([1.0, 0.5, 0.5])),
+        ... )
+        >>> prior = OperatorGaussian(scale, mean=jnp.zeros((2, 3)))
+        >>> forcing = BasisForcing(
+        ...     coeffs=with_prior(prior.decode(jnp.ones(6)), prior),
+        ...     spatial=SpatialBasis.from_array(jnp.eye(3)),
+        ...     temporal=HatInTime(knots=jnp.array([0.0, 1.0])),
+        ...     grid_shape=(3,),
+        ... )
+        >>> list(priors(forcing))
+        ['coeffs']
+        >>> forcing.coeffs.stored.tolist()
+        [[1.0, 0.5, 0.5], [2.0, 1.0, 1.0]]
+        >>> paramax.unwrap(forcing)(0.5).tolist()
+        [1.5, 0.75, 0.75]
     """
 
-    coeffs: Float[Array, " m"]
+    coeffs: Float[Array, " m"] | Float[Array, "K M"]
     spatial: SpatialBasis
     temporal: TemporalBasis
     grid_shape: tuple[int, ...] = eqx.field(static=True)
 
+    def __check_init__(self) -> None:
+        # a leaf with a prior is checked by its stored value
+        coeffs = (
+            self.coeffs.stored if isinstance(self.coeffs, WithPrior) else self.coeffs
+        )
+        if jnp.ndim(coeffs) == 2 and jnp.shape(coeffs)[1] != self.spatial.Phi.shape[1]:
+            raise ValueError(
+                f"BasisForcing: coeffs of shape {jnp.shape(coeffs)} are "
+                f"(K, M), and the spatial basis has {self.spatial.Phi.shape[1]} "
+                "atoms: give M equal to the number of spatial atoms."
+            )
+
     def __call__(self, t: float, grid: eqx.Module | None = None) -> Array:
         """Evaluate the forcing field at time ``t`` (shaped to ``grid_shape``)."""
-        b = self.temporal.weights(t)  # (m,)
-        active = self.coeffs * b  # (m,)
+        b = self.temporal.weights(t)  # (m,) or (K,)
+        # cᵀ b(t), (M,), for a separable frame; w ⊙ b(t), (m,), otherwise
+        active = b @ self.coeffs if jnp.ndim(self.coeffs) == 2 else self.coeffs * b
         flat = self.spatial.synthesize(active)  # (Ngrid,)
         return flat.reshape(self.grid_shape)  # (Ny, Nx)
 
     def whiten(self, u: Float[Array, " m"]) -> BasisForcing:
-        """Return a copy with ``coeffs = Lambda^{1/2} u`` (diagonal prior).
+        """Return a copy with the coefficients of the whitened control ``u``.
 
-        The flow-prior note replaces this with a learned generative map. Used
-        to precondition the variational control so the prior term is
-        ``0.5 ||u||^2``.
+        ``coeffs = Lambda^{1/2} u`` for the per-mode ``std`` of the spatial
+        basis, with ``u`` flat and the coefficients in their own shape, so a
+        ``(K, M)`` array scales each column by its mode's ``std``. Used to
+        precondition the variational control so the prior term is
+        ``0.5 ||u||^2``. A prior on the leaf is whitened by its own
+        ``OperatorGaussian`` (``decode``), as an experiment's ``Problem`` does.
         """
+        u = jnp.reshape(u, jnp.shape(self.coeffs))
         w = self.spatial.prior_std() * u
         return eqx.tree_at(lambda f: f.coeffs, self, w)
 
     def regularization(self) -> Float[Array, " "]:
         """Prior penalty ``0.5 * sum (w / sigma)^2`` for the diagonal prior.
 
-        The flow-prior note replaces this with ``-prior.log_prob(w)``. Added to
-        the variational cost.
+        Added to the variational cost. A prior on the leaf has its own
+        ``penalty``, which an experiment's ``Problem`` adds.
         """
         std = self.spatial.prior_std()
         return 0.5 * jnp.sum((self.coeffs / std) ** 2)
