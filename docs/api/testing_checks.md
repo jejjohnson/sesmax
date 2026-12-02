@@ -13,7 +13,7 @@ Checks that take any sesmax model and say whether its code keeps its equations, 
 | `gradient` | how far the smallest slope of $\log r(\epsilon)$ falls short of 2, with $r$ the Taylor remainder of the reverse-mode gradient of $\frac{1}{2} \Vert m(x) \Vert^2$ over a window, along a direction that moves each field in proportion to its own size | 0.1 (a slope of 1.9) |
 | `convergence` | how far the last observed order $p = \log_2 e(\Delta) / e(\Delta / 2)$ falls short of the case's `order`, against an exact solution or a fine run | 0.2 |
 
-`horizon(case, sizes=...)` measures $t_\epsilon$, the longest window over which the gradient agrees with a central difference of size $\epsilon$; it has no tolerance and returns a dictionary. `check_all(case)` runs every check that applies to a case (`checks_for`), and `run_id` names a check or a case for `pytest.mark.parametrize`. `lorenz96_two_tier()` is a ready case: the two-tier Lorenz-96 model at $F = 20$ on its attractor, whose `growth_rate` records how fast a small difference grows in its coarse model.
+`horizon(case, sizes=...)` measures $t_\epsilon$, the longest window over which the gradient agrees with a central difference of size $\epsilon$; it has no tolerance and returns a dictionary, and the [window guide](../../choosing-a-window/) shows how to read it. `check_all(case)` runs every check that applies to a case (`checks_for`), and `run_id` names a check or a case for `pytest.mark.parametrize`. `lorenz96_two_tier()` is a ready case: the two-tier Lorenz-96 model at $F = 20$ on its attractor, whose `growth_rate` records how fast a small difference grows in its coarse model.
 
 Checking one model while writing it:
 

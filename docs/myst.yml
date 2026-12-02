@@ -50,6 +50,9 @@ project:
         - file: notebooks/lorenz63_simulation.ipynb
         - file: notebooks/lorenz96_simulation.ipynb
         - file: notebooks/lorenz96t_simulation.ipynb
+    - file: guide/choosing_a_window.md
+      children:
+        - file: notebooks/window_horizon_table.ipynb
     - file: guide/elliptic_inversions.md
       children:
         - file: notebooks/inversion_methods.ipynb
