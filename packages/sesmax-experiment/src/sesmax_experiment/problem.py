@@ -14,7 +14,9 @@ window at the prior means. Observations scattered in space and time are
 the estimate against the truth. :func:`priors` merges the defaults that
 ``sesmax_param`` and the components declare. ``Gaussian`` is re-exported from
 ``sesmax_param``, and so is :class:`MaskedGaussian`, an unknown on the active
-cells of a field that is zero elsewhere. An unknown may also be any
+cells of a field that is zero elsewhere, and :class:`OperatorGaussian`, a
+prior ``z = μ + L ω`` whose scale L is a gaussx operator (a Kronecker
+product, a low-rank update). An unknown may also be any
 :class:`ControlMap`, a map ``z = g_dec(ω)`` with a penalty, such as a
 reduced basis, and :class:`Ensemble` runs filterax's ``LatentETKF`` through
 it. :func:`bilevel` learns scales of a problem, such as a prior standard
@@ -56,7 +58,7 @@ from sesmax_experiment._src.problem.problem import (
     priors,
 )
 from sesmax_experiment._src.problem.twin import TwinResult, twin
-from sesmax_param.priors import Gaussian, MaskedGaussian
+from sesmax_param.priors import Gaussian, MaskedGaussian, OperatorGaussian
 
 
 __all__ = [
@@ -71,6 +73,7 @@ __all__ = [
     "Method",
     "Minimise",
     "Observations",
+    "OperatorGaussian",
     "PointObservations",
     "Problem",
     "Result",

@@ -26,7 +26,7 @@ from sesmax_experiment._src.problem.problem import (
     Problem,
     _Whitened,
 )
-from sesmax_param.priors import Gaussian, MaskedGaussian
+from sesmax_param.priors import Gaussian, MaskedGaussian, OperatorGaussian
 
 
 def _needs_observations(problem: Problem, method: str) -> None:
@@ -114,6 +114,12 @@ def _state_codec(problem: Problem) -> tuple[_Codec, int]:
     ((_, size, decoder),) = problem._layout()
     if isinstance(decoder, _Whitened):
         return _Codec(decoder.encode, decoder), size
+    if isinstance(prior, OperatorGaussian):
+
+        def whiten(state: Any, prior: OperatorGaussian = prior) -> Array:
+            return prior.whiten(ravel_pytree(state)[0])
+
+        return _Codec(whiten, decoder), size
     flat, _ = ravel_pytree(problem.state)
     mean = jnp.broadcast_to(ravel_pytree(prior.mean)[0], flat.shape)
     std = jnp.broadcast_to(ravel_pytree(prior.std)[0], flat.shape)

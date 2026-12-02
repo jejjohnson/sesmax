@@ -79,6 +79,7 @@ from sesmax_param.parameterizations import (
 from sesmax_param.priors import (
     Gaussian,
     MaskedGaussian,
+    OperatorGaussian,
     WithPrior,
     lognormal,
     path_name,
@@ -104,6 +105,7 @@ __all__ = [
     "MaskedGaussian",
     "ModelError",
     "NeuralTendency",
+    "OperatorGaussian",
     "Parameterization",
     "PiecewiseConstantInTime",
     "QuadraticDrag",

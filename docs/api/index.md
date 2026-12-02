@@ -43,7 +43,7 @@ The [capability index](capabilities.md) lists every public name on one page, wit
 | [Checkpointing](experiment_checkpoint.md) (`[checkpoint]`) | `SimulationCheckpointer` |
 | [Run specs](experiment_sim.md) (`[sim]`) | `RunSpec` and its blocks, `load_yaml`, `dump_yaml`; `simulate`, `spinup`, `restart`, `open_run`, `SimulationResult`, `IntegrationDivergedError`; `build_run`, `timeline_of`; `Checkpointing`, `CheckpointStore`; `MetricWriter`, `JsonLinesWriter`, `TrackerWriter`; `check_cfl`, `check_bounded_metric`; `model_op`; the command `sesmax-experiment` |
 | [Components](experiment_components.md) | `components`, `find_model` |
-| [Problems](experiment_problem.md) | `Window`, `Observations`, `Problem`, `Result`, `Method`, `Minimise`, `simulate`, `estimate`, `priors`, `Gaussian`; `bilevel`, `BilevelResult`, `with_prior_std`, `misfit` |
+| [Problems](experiment_problem.md) | `Window`, `Observations`, `Problem`, `Result`, `Method`, `Minimise`, `simulate`, `estimate`, `priors`, `Gaussian`, `OperatorGaussian`; `bilevel`, `BilevelResult`, `with_prior_std`, `misfit` |
 
 ### sesmax-param
 
@@ -55,7 +55,7 @@ The [capability index](capabilities.md) lists every public name on one page, wit
 | [Model error in vardax](param_da.md) | `to_vardax`, `coloured` (needs vardax) |
 | [Multiscale](param_multiscale.md) | `residual` |
 | [Parameterizations](param_parameterizations.md) | `Parameterization`, `LinearDrag`, `QuadraticDrag`, `RayleighRelaxation`, `HarmonicDiffusion`, `BiharmonicDiffusion`, `Hyperviscosity`, `NeuralTendency`, `Smagorinsky`, `LearnedViscosity` |
-| [Priors](param_priors.md) | `Gaussian`, `WithPrior`, `with_prior`, `lognormal`, `priors`, `path_name` |
+| [Priors](param_priors.md) | `Gaussian`, `OperatorGaussian`, `WithPrior`, `with_prior`, `lognormal`, `priors`, `path_name` |
 
 ### sesmax-ocean
 
