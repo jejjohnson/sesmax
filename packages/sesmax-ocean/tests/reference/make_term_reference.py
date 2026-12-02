@@ -13,9 +13,10 @@ commit 55cc7bb (before the rewrite), in float64:
 and copy ``terms.npz`` back beside this file.
 
 Every case is a model with its viscosity, drag and wind all on, and a random
-state with its boundary conditions applied: each model through ``create``, on
-arrays, between walls and around an island where it takes them, and each pair of
-a scenario and a model that runs without data, through ``build_ocean_run``.
+state with its boundary conditions applied and no vorticity on land: each model
+through ``create``, on arrays, between walls and around an island where it takes
+them, and each pair of a scenario and a model that runs without data, through
+``build_ocean_run``.
 The keys of ``terms.npz`` are ``case|kind|field`` with ``kind`` ``state`` or
 ``tendency``.
 """
@@ -36,7 +37,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "support"))
 
-from gridax import Mask2D
+from gridax import Mask2D, apply_mask
 from somax_reference import island
 
 from sesmax_ocean.qg import BaroclinicQG, BarotropicQG, ReparameterizedQG
@@ -157,6 +158,11 @@ def _random_state(model: Any, state: Any, key: jax.Array) -> Any:
         scale = float(jnp.abs(value).max()) or NOISE[field.name]
         noise = jax.random.normal(sub, value.shape, dtype=value.dtype)
         fields[field.name] = value + 0.05 * scale * noise
+    if "q" in fields and getattr(model, "mask", None) is not None:
+        # a vorticity is zero on land: noise there has no streamfunction, and
+        # `SphericalQG`'s inversion (before it masked its right-hand side)
+        # diverged on it to a tendency of 1e107 that no two machines agree on
+        fields["q"] = apply_mask(fields["q"], model.mask, at="T")
     return model.apply_boundary_conditions(type(state)(**fields))
 
 

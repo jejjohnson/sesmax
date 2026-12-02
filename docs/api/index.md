@@ -30,7 +30,7 @@ The [capability index](capabilities.md) lists every public name on one page, wit
 | [Flows](flows.md) (`[flows]`) | `StateAffineBijection`, `to_flowjax`, `learned_prior` |
 | [I/O](io.md) (`[xarray]`) | `state_to_dataset`, `dataset_to_state`, `snapshots_to_dataset`, `append_to_dataset`, `save_dataset`, `load_dataset`, `scales_attrs`, `transform_attrs`, `apply_scale_metadata` |
 | [Guards](guards.md) | `guard_finite`, `guard_positive`, `guard_ceiling` |
-| [Fields](fields.md) | `each`, `map_fields`, `placed`, `values`, `is_field` |
+| [Fields](fields.md) | `each`, `map_fields`, `placed`, `values`, `is_field`, `tendency_of` |
 | [Validation](validation.md) | `require_positive`, `require_non_negative`, `reject_derived_kwargs` |
 | [Components](component.md) | `Component`, `BuiltRun`, `Builder`, `Check` |
 

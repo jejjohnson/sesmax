@@ -8,15 +8,17 @@ that the operands sit on one point.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
+import equinox as eqx
+import jax.numpy as jnp
 import jax.tree_util as jtu
 from gridax import CField, combine
 from jaxtyping import Array, PyTree
 
 
-__all__ = ["each", "is_field", "map_fields", "placed", "values"]
+__all__ = ["each", "is_field", "map_fields", "placed", "tendency_of", "values"]
 
 
 def is_field(x: Any) -> bool:
@@ -83,3 +85,37 @@ def map_fields(fn: Callable[..., Any], state: PyTree, *rest: PyTree) -> PyTree:
         return x.with_data(out) if is_field(x) else out
 
     return jtu.tree_map(one, state, *rest, is_leaf=is_field)
+
+
+def tendency_of(state: PyTree, fields: Mapping[str, Any]) -> PyTree:
+    """A tendency with the structure of ``state``: ``fields`` by name, zero elsewhere.
+
+    What a term that acts on some fields of a state returns, so that the terms
+    of a model add up leaf by leaf.
+
+    Args:
+        state: The state the tendency is of.
+        fields: The tendency of each named field, an array or a `gridax.CField`.
+
+    Returns:
+        A pytree with the structure of ``state``.
+
+    Examples:
+        >>> import jax.numpy as jnp
+        >>> from jaxtyping import Array
+        >>> from sesmax_core import State
+        >>> class Velocity(State):
+        ...     u: Array
+        ...     v: Array
+        >>> state = Velocity(u=jnp.ones(2), v=jnp.ones(2))
+        >>> tendency = tendency_of(state, {"u": jnp.array([1.0, 2.0])})
+        >>> tendency.u.tolist(), tendency.v.tolist()
+        ([1.0, 2.0], [0.0, 0.0])
+    """
+    zeros = jtu.tree_map(jnp.zeros_like, state)
+    names = tuple(fields)
+    return eqx.tree_at(
+        lambda s: [getattr(s, name) for name in names],
+        zeros,
+        [fields[name] for name in names],
+    )

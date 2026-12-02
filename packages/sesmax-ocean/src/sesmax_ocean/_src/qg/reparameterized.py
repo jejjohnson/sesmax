@@ -24,7 +24,6 @@ from jaxtyping import Array, Float, PyTree
 from sesmax_core import (
     Diagnostics,
     ModalTransform,
-    Model,
     Scales,
     StratificationProfile,
     Term,
@@ -48,6 +47,7 @@ from sesmax_ocean._src.swm.multilayer import (
     MultilayerSW2DPhysConsts,
     MultilayerSW2DState,
 )
+from sesmax_ocean._src.terms import SumOfTerms
 
 
 class ReparamQGDiagnostics(Diagnostics):
@@ -96,7 +96,7 @@ class ReparamQGDiagnostics(Diagnostics):
         }
 
 
-class ReparameterizedQG(Model):
+class ReparameterizedQG(SumOfTerms):
     r"""Reparameterized QG model: multilayer SWM + geostrophic projection.
 
     Wraps a ``MultilayerShallowWater2D`` and adds a geostrophic

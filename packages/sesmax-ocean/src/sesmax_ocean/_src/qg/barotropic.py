@@ -21,7 +21,6 @@ from jaxtyping import Array, Float, PyTree
 
 from sesmax_core import (
     Diagnostics,
-    Model,
     Params,
     PhysConsts,
     Scales,
@@ -35,7 +34,7 @@ from sesmax_core.forcing import ConstantForcing, ForcingTerm, add_to
 from sesmax_core.gfd import streamfunction_from_vorticity
 from sesmax_core.validation import require_non_negative, require_positive
 from sesmax_ocean._src.resolution import check_munk_width, check_stommel_width
-from sesmax_ocean._src.terms import LateralViscosity, VorticityDrag
+from sesmax_ocean._src.terms import LateralViscosity, SumOfTerms, VorticityDrag
 
 
 # q is zero on the walls, which lie on the corners (free slip).
@@ -118,7 +117,7 @@ class BarotropicQGDiagnostics(Diagnostics):
         }
 
 
-class BarotropicQG(Model):
+class BarotropicQG(SumOfTerms):
     r"""Barotropic quasi-geostrophic model on an Arakawa C-grid.
 
     Solves the barotropic QG PV equation::

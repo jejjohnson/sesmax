@@ -27,7 +27,6 @@ from jaxtyping import Array, Float, PyTree
 
 from sesmax_core import (
     Diagnostics,
-    Model,
     Params,
     PhysConsts,
     Scales,
@@ -53,7 +52,7 @@ from sesmax_ocean._src.swm._shared import (
     velocity_laplacian,
     wrap,
 )
-from sesmax_ocean._src.terms import BottomDrag, LateralViscosity
+from sesmax_ocean._src.terms import BottomDrag, LateralViscosity, SumOfTerms
 
 
 # Periodic in longitude, solid walls with free slip in latitude.
@@ -156,7 +155,7 @@ class SphericalSWMDiagnostics(Diagnostics):
         }
 
 
-class SphericalSWM(Model):
+class SphericalSWM(SumOfTerms):
     r"""Shallow water on a sphere, vector-invariant form.
 
     Solves the rotating shallow-water equations on a spherical Arakawa

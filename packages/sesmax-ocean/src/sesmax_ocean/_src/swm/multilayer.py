@@ -24,7 +24,6 @@ from jaxtyping import Array, Float, PyTree
 from sesmax_core import (
     Diagnostics,
     ModalTransform,
-    Model,
     Params,
     PhysConsts,
     Scales,
@@ -54,7 +53,7 @@ from sesmax_ocean._src.swm._shared import (
     velocity_laplacian,
     wrap,
 )
-from sesmax_ocean._src.terms import BottomDrag, LateralViscosity
+from sesmax_ocean._src.terms import BottomDrag, LateralViscosity, SumOfTerms
 
 
 class MultilayerSW2DState(State):
@@ -145,7 +144,7 @@ class MultilayerSW2DDiagnostics(Diagnostics):
         }
 
 
-class MultilayerShallowWater2D(Model):
+class MultilayerShallowWater2D(SumOfTerms):
     r"""Multilayer 2D nonlinear shallow water model (vector-invariant form).
 
     Solves the rotating shallow water equations per layer k::

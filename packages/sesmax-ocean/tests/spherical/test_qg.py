@@ -429,6 +429,28 @@ class TestTheWindSourceRespectsTheMask:
         assert float(np.abs(dq).max()) > 0.0
 
 
+class TestTheInversionIgnoresVorticityOnLand:
+    """The masked Laplacian is zero on land, so vorticity there has no solution.
+
+    Conjugate gradients on such a right-hand side diverged (1e-6 of noise on
+    an island gave a streamfunction of 1e239), and the tendency with it.
+    """
+
+    def test_land_vorticity_does_not_change_the_streamfunction(self):
+        bare = build()
+        wet = np.ones((bare.grid.Ny, bare.grid.Nx), dtype=bool)
+        wet[8:12, 5:9] = False
+        model = build(mask=Mask2D.from_mask(jnp.asarray(wet)))
+        dry = ~np.asarray(model.mask.wet(at="T")).astype(bool)
+        q = 1e-6 * jax.random.normal(jax.random.key(0), dry.shape)
+        on_ocean = jnp.where(jnp.asarray(dry), 0.0, q)
+        psi = np.asarray(model.invert_pv(q))
+        assert np.isfinite(psi).all()
+        np.testing.assert_allclose(
+            psi, np.asarray(model.invert_pv(on_ocean)), rtol=0.0, atol=0.0
+        )
+
+
 class TestSphericalQgFactoryPreservesConstrainedParameters:
     """``jnp.asarray`` cannot convert a paramax wrapper."""
 

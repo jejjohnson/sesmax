@@ -25,7 +25,6 @@ from jaxtyping import Array, Float, PyTree
 from sesmax_core import (
     Diagnostics,
     ModalTransform,
-    Model,
     Params,
     PhysConsts,
     Scales,
@@ -48,7 +47,7 @@ from sesmax_ocean._src.resolution import (
     check_munk_width,
     check_stommel_width,
 )
-from sesmax_ocean._src.terms import LateralViscosity, VorticityDrag
+from sesmax_ocean._src.terms import LateralViscosity, SumOfTerms, VorticityDrag
 
 
 # q is zero on the walls, which lie on the corners (free slip).
@@ -140,7 +139,7 @@ class BaroclinicQGDiagnostics(Diagnostics):
         }
 
 
-class BaroclinicQG(Model):
+class BaroclinicQG(SumOfTerms):
     r"""Multilayer quasi-geostrophic model on an Arakawa C-grid.
 
     Solves the multilayer QG PV equation per layer k::

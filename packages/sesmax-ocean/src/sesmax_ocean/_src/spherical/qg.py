@@ -30,7 +30,6 @@ from jaxtyping import Array, Float, PyTree
 
 from sesmax_core import (
     Diagnostics,
-    Model,
     Params,
     PhysConsts,
     Scales,
@@ -48,7 +47,7 @@ from sesmax_ocean._src.spherical._geometry import (
     require_open_poles,
 )
 from sesmax_ocean._src.swm._shared import UPWIND
-from sesmax_ocean._src.terms import BottomDrag, LateralViscosity
+from sesmax_ocean._src.terms import BottomDrag, LateralViscosity, SumOfTerms
 
 
 # Periodic in longitude; zero on the wall of a streamfunction, which lies between
@@ -128,7 +127,7 @@ class SphericalQGDiagnostics(Diagnostics):
         }
 
 
-class SphericalQG(Model):
+class SphericalQG(SumOfTerms):
     r"""Barotropic quasi-geostrophic flow on a sphere.
 
     Advects absolute vorticity ``q + f`` by the non-divergent flow
@@ -235,6 +234,11 @@ class SphericalQG(Model):
         unit-norm system and rescaling afterwards is exact, since the
         operator is linear.
 
+        **The vorticity on land is dropped.** The masked Laplacian is zero
+        on land, so a right-hand side with vorticity there has no solution,
+        and CG on it diverges: noise of 1e-6 on an island gave a
+        streamfunction of 1e239.
+
         Args:
             q: Relative vorticity at T-points.
 
@@ -246,7 +250,7 @@ class SphericalQG(Model):
         def matvec(psi: Float[Array, "Ny_i Nx_i"]) -> Float[Array, "Ny_i Nx_i"]:
             return weights * interior(self.laplacian(self._expand(psi)), self.grid)
 
-        rhs = weights * interior(q, self.grid)
+        rhs = weights * interior(self._masked(q), self.grid)
         scale = jnp.linalg.norm(rhs)
         # A zero right-hand side has psi = 0; dividing by its norm would
         # be 0/0, and CG would be handed NaNs.

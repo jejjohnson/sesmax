@@ -12,8 +12,9 @@ from gridax import Mask2D, Mask3D
 from gridax.stencils import interior
 from jaxtyping import Array, PyTree
 
+from sesmax_core.fields import tendency_of
 from sesmax_param._src._cgrid import mask_where
-from sesmax_param._src.parameterizations._base import Parameterization, tendency_of
+from sesmax_param._src.parameterizations._base import Parameterization
 
 
 def _names(value: str | tuple[str, ...] | list[str]) -> tuple[str, ...]:

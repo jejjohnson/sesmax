@@ -162,3 +162,26 @@ def test_vector_field_inverts_once(case: str) -> None:
     calls.clear()
     counting.vector_field(0.0, state)
     assert len(calls) == 1
+
+
+def test_an_implicit_summand_is_refused() -> None:
+    """The models integrate their sum explicitly, so an implicit label is refused.
+
+    ``build_terms`` wraps the whole ``vector_field`` in one ``ODETerm``; without
+    the check, ``implicit(super().viscosity)`` would be integrated explicitly.
+    """
+    from sesmax_core.terms import Term, implicit
+    from sesmax_ocean.qg import BarotropicQG
+
+    class ImplicitViscosity(BarotropicQG):
+        @property
+        def viscosity(self) -> Term:
+            return implicit(super().viscosity)
+
+    model = BarotropicQG.create(nx=8, ny=8)
+    model.build_terms()
+    other = ImplicitViscosity(
+        **{f.name: getattr(model, f.name) for f in dataclasses.fields(model)}
+    )
+    with pytest.raises(NotImplementedError, match="implicit summand"):
+        other.build_terms()

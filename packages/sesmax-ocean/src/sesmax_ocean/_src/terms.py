@@ -14,31 +14,52 @@ models' numbers.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from typing import Any
 
+import diffrax as dfx
 import equinox as eqx
 import jax.numpy as jnp
-import jax.tree_util as jtu
+import paramax
 from jaxtyping import Array, Float, PyTree
 
-from sesmax_core import as_parameter
-from sesmax_core.fields import each, placed, values
+from sesmax_core import Model, as_parameter
+from sesmax_core.fields import each, placed, tendency_of, values
+from sesmax_core.terms import Term, partition
 from sesmax_param import Parameterization
 
 
-__all__ = ["BottomDrag", "LateralViscosity", "VorticityDrag"]
+__all__ = ["BottomDrag", "LateralViscosity", "SumOfTerms", "VorticityDrag"]
 
 
-def _tendency_of(state: PyTree, fields: Mapping[str, Any]) -> PyTree:
-    """A tendency with the state's structure: ``fields`` by name, zero elsewhere."""
-    zeros = jtu.tree_map(jnp.zeros_like, state)
-    names = tuple(fields)
-    return eqx.tree_at(
-        lambda s: [getattr(s, name) for name in names],
-        zeros,
-        [fields[name] for name in names],
-    )
+class SumOfTerms(Model):
+    """A model whose ``vector_field`` is its ``terms`` with its boundary holds.
+
+    The base of the seven ocean models. The sum is integrated as one explicit
+    ``ODETerm`` around ``vector_field``, which holds the boundaries and shares
+    one inversion between the terms, so an ``implicit`` label on a summand
+    would be ignored: :meth:`build_terms` refuses it instead.
+    """
+
+    @property
+    def terms(self) -> Term:
+        """The right-hand side as a sum of terms."""
+        raise NotImplementedError
+
+    def build_terms(self) -> dfx.AbstractTerm:
+        """One explicit ``ODETerm`` around ``vector_field``.
+
+        Raises:
+            NotImplementedError: If a summand of :attr:`terms` is implicit.
+        """
+        if partition(paramax.unwrap(self).terms)[1] is not None:
+            msg = (
+                f"{type(self).__name__} integrates its terms explicitly, as one "
+                "vector field; an implicit summand would be integrated "
+                "explicitly. Write an IMEX model as a TermModel."
+            )
+            raise NotImplementedError(msg)
+        return super().build_terms()
 
 
 def _on_layer(tendency: Array, like: Array, layer: int | None) -> Array:
@@ -80,7 +101,7 @@ class LateralViscosity(Parameterization):
     def __call__(self, t: float, state: PyTree, args: PyTree | None = None) -> PyTree:
         """``nu L(x)`` in each named field, zero in the others."""
         nu = self.coefficient
-        return _tendency_of(
+        return tendency_of(
             state,
             {
                 name: each(
@@ -130,7 +151,7 @@ class BottomDrag(Parameterization):
                 -r * (x if self.layer is None else x[self.layer]), x, self.layer
             )
 
-        return _tendency_of(
+        return tendency_of(
             state, {name: each(drag, getattr(state, name)) for name in self.fields}
         )
 
@@ -170,4 +191,4 @@ class VorticityDrag(Parameterization):
         zeta = self.vorticity(values(q))
         # dq/dt = -r zeta, on the bottom layer of a layered model
         tendency = _on_layer(-self.coefficient * zeta, values(q), self.layer)
-        return _tendency_of(state, {self.field: placed(tendency, q, "T")})
+        return tendency_of(state, {self.field: placed(tendency, q, "T")})
