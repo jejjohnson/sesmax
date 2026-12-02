@@ -58,7 +58,8 @@ class Window(eqx.Module):
 
     With ``n_steps=0`` (``Window.at(t0)``) the window is the one time ``t0``:
     the state is saved as it is, ``T = 1``, and no model is run, which is the
-    window of a retrieval from one image.
+    window of a retrieval from one image. ``Window(dt, n_steps=0)`` is the
+    same window, with a ``dt`` that is never used.
 
     Attributes:
         dt: The step of the solver.
@@ -594,7 +595,10 @@ class Problem(eqx.Module):
     w)) / sigma_eps||^2``. Its unknowns are given (there are no defaults
     without a model) and name the state or the observations; its
     observations are ``Observations``, since ``PointObservations`` read an
-    observable of the model.
+    observable of the model. A model with ``Window.at`` is allowed for
+    ``PointObservations``, which read it exactly, but then no unknown may be a
+    leaf of the model, which is never run: the unknowns name the state or the
+    observations.
 
     Attributes:
         model: The model, or ``None`` for a retrieval with ``Window.at``.
@@ -623,6 +627,8 @@ class Problem(eqx.Module):
 
     def __check_init__(self) -> None:
         if self.model is not None:
+            if self.window.single:
+                self._check_single_unknowns()
             return
         if not self.window.single:
             raise ValueError(
@@ -640,6 +646,19 @@ class Problem(eqx.Module):
                 "read an observable of the model: give Observations, whose "
                 "operator reads the state."
             )
+
+    def _check_single_unknowns(self) -> None:
+        # the misfit of a one-time window reads the state and the observations
+        # alone, so a leaf of the model would have a zero gradient
+        for path in self.resolved_unknowns():
+            if _parts(path)[0] not in (STATE, OBSERVATIONS):
+                raise ValueError(
+                    f"The unknown {path!r} is a leaf of the model, and a window "
+                    "of one time (Window.at, n_steps=0) never runs the model, so "
+                    "the data would not constrain it: give unknowns that name "
+                    "the state ('state...') or the observations "
+                    "('observations...'), or a window of steps."
+                )
 
     def resolved_unknowns(self) -> dict[str, Unknown]:
         """The unknowns: the given ones, or ``priors(model, state)``."""

@@ -170,6 +170,32 @@ class TestBuild:
             dataclasses.replace(_problem(), observations=point)
 
 
+class TestModelWithOneTime:
+    def _with_model(self, **kw) -> Problem:
+        return dataclasses.replace(_problem(), model=Lorenz96.create(F=8.0), **kw)
+
+    def test_a_leaf_of_the_model_is_refused(self):
+        with pytest.raises(ValueError, match="never runs the model"):
+            self._with_model(
+                unknowns={
+                    "params.F": Gaussian(7.0, 1.0),
+                    "state": _problem().unknowns["state"],
+                }
+            )
+
+    def test_default_unknowns_are_refused(self, monkeypatch):
+        # a model that declares a prior on a parameter brings it in by default
+        monkeypatch.setattr(
+            "sesmax_experiment._src.problem.problem.priors",
+            lambda model, state: {"params.F": Gaussian(7.0, 1.0)},
+        )
+        with pytest.raises(ValueError, match="never runs the model"):
+            self._with_model(unknowns=None)
+
+    def test_the_state_alone_is_allowed(self):
+        assert list(self._with_model().resolved_unknowns()) == ["state"]
+
+
 class TestMethods:
     @pytest.mark.parametrize(
         "method",
@@ -231,6 +257,19 @@ class TestTwin:
     def test_the_state_needs_start(self):
         with pytest.raises(ValueError, match="start="):
             twin(None, _problem(), method=Minimise(BFGS), key=jax.random.key(3))
+
+    def test_a_spinup_is_refused_with_a_model_and_one_time(self):
+        _, truth, *_ = _image()
+        problem = dataclasses.replace(_problem(), model=Lorenz96.create(F=8.0))
+        with pytest.raises(ValueError, match="no spinup"):
+            twin(
+                Lorenz96.create(F=8.5),
+                problem,
+                method=Minimise(BFGS),
+                key=jax.random.key(3),
+                start=truth,
+                spinup=5,
+            )
 
     def test_a_truth_model_or_a_spinup_is_refused(self):
         _, truth, *_ = _image()

@@ -110,6 +110,7 @@ def twin(
     Raises:
         ValueError: If ``truth`` is the problem's model, the problem has no
             observations, a retrieval is given a truth model or a spin-up,
+            the window is one time (``Window.at``) and a ``spinup`` is given,
             or the state is an unknown and neither ``start``
             nor a ``spinup`` is given.
     """
@@ -119,6 +120,11 @@ def twin(
                 "twin of a retrieval (a problem with no model) takes truth=None "
                 "and no spinup: the truth is the state given as start=."
             )
+    elif spinup and problem.window.single:
+        raise ValueError(
+            "twin takes no spinup with a window of one time (Window.at): the "
+            "truth is the state given as start=, and no model is run."
+        )
     # False for another structure, else a boolean array of the leaves
     elif bool(eqx.tree_equal(truth, problem.model)):
         raise ValueError(

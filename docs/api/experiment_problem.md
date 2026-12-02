@@ -138,11 +138,12 @@ problem = sxe.Problem(
     observations=sxe.Observations(values=cube.ravel()[None], std=std, operator=h),
     unknowns={"state": sxe.Gaussian(background, std_b)},
 )
-result = sxe.estimate(problem, method=sxe.Minimise(optx.BFGS(rtol=1e-10, atol=1e-10)))
+method = sxe.Minimise(optx.BFGS(rtol=1e-10, atol=1e-10))
+result = sxe.estimate(problem, method=method)
 report = sxe.twin(None, problem, method=method, key=jax.random.key(0), start=true_field)
 ```
 
-`Minimise`, `LeastSquares` and `Ensemble` solve it as they solve any problem. `Variational` refuses it, because vardax's 4D-Var runs a window of steps of a model. `twin` takes `truth=None` and the true field as `start`, and refuses a truth model or a spin-up.
+`Minimise`, `LeastSquares` and `Ensemble` solve it as they solve any problem. `Variational` refuses it, because vardax's 4D-Var runs a window of steps of a model. `twin` takes `truth=None` and the true field as `start`, and refuses a truth model or a spin-up. With a model and `Window.at`, `twin` refuses a `spinup` too, since no model is run in a window of one time; and the problem refuses an unknown that is a leaf of the model, since the data would not constrain it (a model is still useful there for `PointObservations`, which read it exactly).
 
 ## Read a field along a track
 
