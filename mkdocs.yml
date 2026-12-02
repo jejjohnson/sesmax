@@ -84,6 +84,7 @@ nav:
   - Forcing: forcing.md
   - "Param: bases": param_basis.md
   - "Param: forcing": param_forcing.md
+  - "Param: multiscale": param_multiscale.md
   - "Param: parameterizations": param_parameterizations.md
   - "Param: priors": param_priors.md
   - Scales: scales.md

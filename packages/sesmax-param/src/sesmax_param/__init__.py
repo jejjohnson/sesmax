@@ -9,6 +9,8 @@ out of ``sesmax_core`` (sesmax#261) and the parameterizations:
   ``spatial_from_*`` constructors over functax's bases.
 - :mod:`sesmax_param.forcing`: the wind-stress and wind-curl operators and
   :class:`SeasonalWindForcing`.
+- :mod:`sesmax_param.multiscale`: :func:`residual`, the subgrid tendency
+  of a coarse model against a fine one, the target of a closure (sesmax#267).
 - :mod:`sesmax_param.parameterizations`: the terms that read the state, as
   :class:`Parameterization` subclasses: linear and quadratic drag, Rayleigh
   relaxation, harmonic and biharmonic diffusion (sesmax#262), and
@@ -53,6 +55,7 @@ from sesmax_param.forcing import (
     WindStress3D,
     wind_stress_tendency,
 )
+from sesmax_param.multiscale import residual
 from sesmax_param.parameterizations import (
     BiharmonicDiffusion,
     HarmonicDiffusion,
@@ -108,6 +111,7 @@ __all__ = [
     "matern_spectral_density",
     "path_name",
     "priors",
+    "residual",
     "spatial_from_divfree",
     "spatial_from_eof",
     "spatial_from_fourier",
