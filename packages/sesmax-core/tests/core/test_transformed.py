@@ -378,6 +378,7 @@ class TestGhostCells:
         _, model, x = setup
         assert jnp.max(jnp.abs(model.truncation_residual(0.0, x))) < 1e-12
 
+    @pytest.mark.slow
     def test_forward_model_agrees_with_step(self, setup):
         inner, model, x = setup
         z = self.encode(x)
@@ -404,6 +405,7 @@ class Still(Model):
         return state
 
 
+@pytest.mark.slow
 def test_state_is_kept_when_encode_decode_is_not_a_round_trip():
     """``encode(decode(z)) = z / 2``: with no dynamics the state must not move.
 

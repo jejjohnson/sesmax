@@ -207,6 +207,7 @@ def test_an_altimeter_point_on_land_reads_nothing() -> None:
         assert bool(jnp.isfinite(values[0])) and bool(jnp.isnan(values[1]))
 
 
+@pytest.mark.slow
 def test_the_adjoint_of_the_qg_height_passes_the_dot_product_test() -> None:
     with jax.enable_x64(True):
         model = BarotropicQG.create(**_BOX)

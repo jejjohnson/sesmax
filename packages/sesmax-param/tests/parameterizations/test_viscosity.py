@@ -279,6 +279,7 @@ class TestWallsAndLand:
         m[6:10, 6:10] = False
         return grid, gridax.Mask2D.from_mask(m)
 
+    @pytest.mark.slow
     def test_nan_on_land_is_finite_and_dry_is_zero(self):
         grid, mask = self._island()
         wu, wv = mask.wet(at="U"), mask.wet(at="V")

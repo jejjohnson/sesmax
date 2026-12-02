@@ -155,6 +155,7 @@ class TestWhichRun:
 
 
 class TestInARun:
+    @pytest.mark.slow
     def test_before_it(self, tmp_path: Path) -> None:
         cfl = {"cfl": {"wave_speed_m_per_s": 31.4, "max_cfl": 0.5}}
         with pytest.raises(AssertionFailedError, match="cfl check FAILED"):

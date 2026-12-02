@@ -255,6 +255,7 @@ class TestShallowWaterDimensionalEquivalence:
         assert pytest.approx(self.F0 * self.L * self.ROSSBY) == scales.U
         assert pytest.approx(1.0 / self.F0) == scales.T
 
+    @pytest.mark.slow
     def test_tendencies_agree(self):
         """The sharpest check: one RHS evaluation, no accumulation."""
         dim = self.dimensional()
@@ -274,6 +275,7 @@ class TestShallowWaterDimensionalEquivalence:
             scaled = np.asarray(getattr(got, field)) * unit
             assert relative_error(scaled, getattr(expected, field)) < 1e-4, field
 
+    @pytest.mark.slow
     def test_trajectories_agree_under_the_scales_mapping(self):
         dim = self.dimensional()
         nd, _ = self.nondimensional()

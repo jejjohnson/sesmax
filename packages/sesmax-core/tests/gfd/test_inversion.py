@@ -652,6 +652,7 @@ class TestWallPlacement:
         # Same discrete problem as the spectral DST: rate 2.00.
         assert min(rates) >= 1.9, (errs, rates)
 
+    @pytest.mark.slow
     def test_x_dst_matches_masked_laplacian_cg(self):
         """Spectral DST equals CG on the rectangle's Mask2D (dry neighbours = 0)."""
         n = 16

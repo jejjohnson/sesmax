@@ -94,6 +94,7 @@ class TestUnwrapIsTransparent:
             rtol=1e-4,
         )
 
+    @pytest.mark.slow
     def test_trajectories_agree(self, state):
         plain = build_model(jnp.asarray(100.0), jnp.asarray(1e-7))
         wrapped = build_model(SOFTPLUS.parameter(100.0), SOFTPLUS.parameter(1e-7))
@@ -133,6 +134,7 @@ class TestGradients:
         assert np.isfinite(float(raw_grad))
         assert float(raw_grad) != 0.0
 
+    @pytest.mark.slow
     def test_chain_rule_factor_is_the_sigmoid(self, state):
         """d/dr = sigmoid(r) * d/dnu, which is what makes the bound hold."""
         nu = 100.0
@@ -153,6 +155,7 @@ class TestGradients:
         expected = g_plain * float(jax.nn.sigmoid(raw))
         assert g_raw == pytest.approx(expected, rel=1e-3)
 
+    @pytest.mark.slow
     def test_a_gradient_step_cannot_make_viscosity_negative(self, state):
         """The property the wrapper exists for."""
         wrapped = build_model(SOFTPLUS.parameter(1.0), SOFTPLUS.parameter(1e-7))
@@ -168,6 +171,7 @@ class TestGradients:
             nu = float(jax.nn.softplus(stepped))
             assert nu > 0.0
 
+    @pytest.mark.slow
     def test_frozen_parameter_gets_no_gradient(self, state):
         model = build_model(frozen(100.0), SOFTPLUS.parameter(1e-7))
 
@@ -183,6 +187,7 @@ class TestGradients:
         # The unfrozen parameter in the same model still gets a real gradient.
         assert float(grads.params.bottom_drag.args[0]) != 0.0
 
+    @pytest.mark.slow
     def test_plain_model_gradients_still_work(self, state):
         plain = build_model(jnp.asarray(100.0), jnp.asarray(1e-7))
 

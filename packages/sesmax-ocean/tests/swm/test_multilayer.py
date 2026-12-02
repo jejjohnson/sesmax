@@ -204,6 +204,7 @@ class TestMultilayerSW2DIntegration:
         sol = model.integrate(state0, t0=0.0, t1=1000.0, dt=10.0)
         assert jnp.all(jnp.isfinite(sol.ys.h))
 
+    @pytest.mark.slow
     def test_three_layer(self):
         model = MultilayerShallowWater2D.create(
             nx=16,

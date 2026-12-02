@@ -100,6 +100,7 @@ def _case(name: str, scheme: Any, *, somax: bool = False) -> sxt.Case:
     )
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("scheme", [Upwind(1), WENO(5)], ids=["upwind1", "weno5"])
 @pytest.mark.parametrize("name", list(MODELS))
 def test_a_shifted_state_has_the_shifted_tendency(name, scheme) -> None:

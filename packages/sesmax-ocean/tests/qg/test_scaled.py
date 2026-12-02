@@ -88,6 +88,7 @@ class TestEquivalenceQG:
     T_ND = 0.05
     N_STEPS = 10
 
+    @pytest.mark.slow
     def test_trajectories_agree(self, qg_inner, qg_scales, qg_state):
         model = ScaledModel.from_scales(qg_inner, qg_scales, BarotropicQGState)
         y0 = model.transform.forward(qg_state)

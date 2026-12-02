@@ -197,6 +197,7 @@ class TestModelWithOneTime:
 
 
 class TestMethods:
+    @pytest.mark.slow
     @pytest.mark.parametrize(
         "method",
         [Minimise(BFGS), LeastSquares(optx.LevenbergMarquardt(rtol=1e-10, atol=1e-10))],

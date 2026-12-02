@@ -89,6 +89,7 @@ def _assert_close(a, b, rtol=1e-6, atol=1e-7):
 # ----------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_rollout_matches_a_python_loop():
     model = _model()
     s0 = _bump(model)
@@ -105,6 +106,7 @@ def test_rollout_can_include_the_initial_state():
     np.testing.assert_array_equal(traj.h[0], s0.h)
 
 
+@pytest.mark.slow
 def test_rollout_carries_the_clock_for_time_dependent_terms():
     model = _model()
     forcing = TermFn(
@@ -131,6 +133,7 @@ def _restart_from(model, s0, n):
     return out
 
 
+@pytest.mark.slow
 def test_scan_traces_the_step_a_fixed_number_of_times():
     model = _model()
     s0 = _bump(model)
@@ -157,6 +160,7 @@ def test_scan_traces_the_step_a_fixed_number_of_times():
 # ----------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_rollout_loss_is_zero_on_its_own_trajectory_and_positive_otherwise():
     model = _model()
     s0 = _bump(model)
@@ -166,6 +170,7 @@ def test_rollout_loss_is_zero_on_its_own_trajectory_and_positive_otherwise():
     assert float(rollout_loss(other, s0, ref, dt=DT, stride=3)) > 0.0
 
 
+@pytest.mark.slow
 def test_rollout_loss_is_the_mean_snapshot_loss():
     model = _model()
     s0 = _bump(model)

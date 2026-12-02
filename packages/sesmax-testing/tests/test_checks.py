@@ -227,6 +227,7 @@ def test_the_toy_keeps_the_contract(located: bool) -> None:
     assert report.detail == {"structure": 0.0, "jax": 0.0, "located": 0.0}
 
 
+@pytest.mark.slow
 def test_a_tendency_of_another_structure_breaks_the_contract() -> None:
     case = _toy()
     broken = sxt.Case(

@@ -110,6 +110,7 @@ class TestImexStructureSurvivesWrapping:
             np.asarray(total.u), np.asarray(expected.u), rtol=1e-5
         )
 
+    @pytest.mark.slow
     def test_it_integrates_with_the_imex_solver(self):
         from sesmax_core.solvers import imex_solver
 

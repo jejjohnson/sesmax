@@ -194,6 +194,7 @@ def test_incremental_4dvar_improves_on_background_on_the_chaotic_model():
     assert _rmse(analysis, initial_truth) < _rmse(background, initial_truth)
 
 
+@pytest.mark.slow
 def test_default_adjoint_supports_reverse_mode_only():
     """Without ``adjoint`` a forward-mode solver fails, with diffrax's own error."""
     model = Lorenz96.create(F=8.0)

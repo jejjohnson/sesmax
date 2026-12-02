@@ -5,6 +5,7 @@ from __future__ import annotations
 import diffrax as dfx
 import equinox as eqx
 import jax.numpy as jnp
+import pytest
 
 from sesmax_core import Model
 from sesmax_testing import (
@@ -77,6 +78,7 @@ class TestNonlinearConvection2D:
         model = NonlinearConvection2D.create(nx=16, ny=16)
         assert isinstance(model, Model)
 
+    @pytest.mark.slow
     def test_integrate_finite(self):
         model = NonlinearConvection2D.create(nx=16, ny=16)
         X, Y = _make_coords(model.grid)
@@ -132,6 +134,7 @@ class TestBurgers2D:
         model = Burgers2D.create(nx=16, ny=16)
         assert isinstance(model, Model)
 
+    @pytest.mark.slow
     def test_integrate_finite(self):
         model = Burgers2D.create(nx=16, ny=16, nu=0.05)
         X, Y = _make_coords(model.grid)

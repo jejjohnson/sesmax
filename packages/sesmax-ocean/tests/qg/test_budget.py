@@ -59,6 +59,7 @@ def test_the_rings_sum_to_the_energy_in_physical_space() -> None:
     assert budget.wavenumber.shape == budget.energy.shape
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("params", [{}, _FORCED], ids=["unforced", "forced"])
 def test_the_residual_is_round_off(params) -> None:
     _, _, budget = _budget(**params)

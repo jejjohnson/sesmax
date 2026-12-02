@@ -42,6 +42,7 @@ class TestEquivalenceShallowWater:
             v=jnp.asarray(0.05 * scales.U * rng.randn(*shape)),
         )
 
+    @pytest.mark.slow
     def test_trajectories_agree(self, inner, scales, state):
         model = ScaledModel.from_scales(inner, scales, NonlinearSW2DState)
         y0 = model.transform.forward(state)

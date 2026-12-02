@@ -269,6 +269,7 @@ class TestDiagnostics:
 
 
 class TestIntegration:
+    @pytest.mark.slow
     def test_stays_finite(self):
         model = build(nx=32, ny=16, lateral_viscosity=1e4)
         state = model.apply_boundary_conditions(
@@ -291,6 +292,7 @@ class TestIntegration:
 
 
 class TestTransforms:
+    @pytest.mark.slow
     def test_jit(self):
         model = build(nx=32, ny=16)
         state = SphericalQGState(q=model.laplacian(smooth_streamfunction(model)))
