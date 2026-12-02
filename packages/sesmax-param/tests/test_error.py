@@ -10,11 +10,14 @@ import pytest
 
 from sesmax_core import ForcingTerm, TermFn, TermModel, add_to
 from sesmax_param import (
+    Gaussian,
     ModelError,
     PiecewiseConstantInTime,
     SpatialBasis,
     bias,
     control_filter,
+    priors,
+    with_prior,
 )
 from sesmax_testing import L96State
 
@@ -39,7 +42,9 @@ class TestModelError:
         error = _two_mode_error()
         # χ(1.5) = (1, 3)
         chi = np.array([1.0, 3.0])
-        expected = np.asarray(error.spatial.Phi) @ (np.asarray(error.coeffs).T @ chi)
+        expected = np.asarray(error.spatial.Phi) @ (
+            np.asarray(error.coeffs.stored).T @ chi
+        )
         np.testing.assert_allclose(error(1.5), expected, rtol=1e-6)
 
     def test_prior_std_is_the_kronecker_product(self):
@@ -63,17 +68,45 @@ class TestModelError:
             return jnp.sum(eqx.combine(control, fixed)(0.5) ** 2)
 
         grads = jax.grad(loss)(control)
-        assert grads.coeffs.shape == (2, 2)
-        assert bool(jnp.any(grads.coeffs != 0.0))
+        assert grads.coeffs.stored.shape == (2, 2)
+        assert bool(jnp.any(grads.coeffs.stored != 0.0))
         assert grads.spatial.Phi is None
+
+    def test_the_prior_is_on_the_coefficient_leaf(self):
+        error = _two_mode_error()
+        decay = TermFn(lambda t, state, args: L96State(x=-state.x))
+        model = TermModel(terms=decay + ForcingTerm(error, place=add_to("x")))
+        found = priors(model)
+        (path,) = found
+        assert path.endswith("forcing.coeffs")
+        np.testing.assert_allclose(found[path].std, [[2.0, 0.5], [0.2, 0.05]])
+        np.testing.assert_array_equal(found[path].mean, 0.0)
+        # the regularization reads the leaf's prior
+        np.testing.assert_allclose(
+            error.regularization(),
+            -found[path].log_prob(error.coeffs.stored)
+            + Gaussian(found[path].mean, found[path].std).log_prob(jnp.zeros((2, 2))),
+            rtol=1e-5,
+        )
+
+    def test_rejects_a_leaf_prior_that_is_not_the_kronecker_product(self):
+        error = _two_mode_error()
+        with pytest.raises(ValueError, match="outer product"):
+            ModelError(
+                coeffs=with_prior(jnp.zeros((2, 2)), Gaussian(0.0, 1.0)),
+                temporal=error.temporal,
+                spatial=error.spatial,
+                temporal_std=error.temporal_std,
+                grid_shape=(3,),
+            )
 
 
 class TestBias:
     def test_one_constant_mode_with_zero_coefficients(self):
         spatial = SpatialBasis.from_array(jnp.eye(6, 3), std=jnp.full(3, 1e-7))
         error = bias(spatial, grid_shape=(2, 3))
-        assert error.coeffs.shape == (1, 3)
-        np.testing.assert_array_equal(error.coeffs, 0.0)
+        assert error.coeffs.stored.shape == (1, 3)
+        np.testing.assert_array_equal(error.coeffs.stored, 0.0)
         np.testing.assert_array_equal(error.temporal.weights(123.0), [1.0])
         np.testing.assert_allclose(error.prior_std(), [[1e-7, 1e-7, 1e-7]])
 
@@ -81,7 +114,7 @@ class TestBias:
         # ẋ = -x + η with η = 1 everywhere: x(t) = 1 - e^{-t} from rest
         spatial = SpatialBasis.from_array(jnp.ones((4, 1)))
         error = eqx.tree_at(
-            lambda e: e.coeffs, bias(spatial, grid_shape=(4,)), jnp.ones((1, 1))
+            lambda e: e.coeffs.stored, bias(spatial, grid_shape=(4,)), jnp.ones((1, 1))
         )
         decay = TermFn(lambda t, state, args: L96State(x=-state.x))
         model = TermModel(terms=decay + ForcingTerm(error, place=add_to("x")))

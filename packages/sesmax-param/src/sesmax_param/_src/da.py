@@ -7,7 +7,10 @@ the two meet when the step is folded into the temporal modes,
     δ_k = ∫_{t_k}^{t_k + Δt} η(t) dt = Φ Aᵀ χ̄_k,   χ̄_kc = ∫_{t_k}^{t_k + Δt} χ_c(t) dt
 
 so the coefficients A, and their prior, keep their tendency units and do not
-change when Δt is refined.
+change when Δt is refined. A gate that is constant over cells of its own grid is
+integrated exactly from the overlap of each step with its cells, whatever the
+step; any other gate by a Gauss-Legendre rule, which needs its knots on the
+steps.
 """
 
 from __future__ import annotations
@@ -18,13 +21,71 @@ import numpy as np
 import vardax as vdx
 from jaxtyping import Array, Float
 
-from sesmax_param._src.basis import PiecewiseConstantInTime, SpatialBasis
+from sesmax_param._src.basis import (
+    HatInTime,
+    PiecewiseConstantInTime,
+    SpatialBasis,
+    TemporalBasis,
+)
 from sesmax_param._src.error import ModelError
 
 
 # Gauss-Legendre nodes per step: exact for χ of degree ≤ 7 within a step, so
-# for a constant, a hat on the step grid and a piecewise constant on it.
+# for a constant and for a hat or a step whose knots lie on the step grid.
 _NODES_PER_STEP = 4
+
+# How far a ratio of times may sit from a whole number and still count as one.
+_WHOLE_TOL = 1e-9
+
+
+def _is_whole(x: float) -> bool:
+    return abs(x - round(x)) <= _WHOLE_TOL * max(1.0, abs(x))
+
+
+def _overlap_integral(
+    gate: PiecewiseConstantInTime, edges: np.ndarray
+) -> Float[Array, "T C"]:
+    """χ̄_kc = ∑_j |[t_k, t_{k+1}] ∩ cell_j| V_jc, exactly.
+
+    Cell j of the gate is [s₀ + j Δs, s₀ + (j + 1) Δs), the first reaching back to
+    -∞ and the last on to +∞, since the gate holds its end rows there.
+    """
+    n_cells = gate.values.shape[0]
+    starts = gate.t0 + np.arange(n_cells) * gate.dt
+    ends = starts + gate.dt
+    starts[0], ends[-1] = -np.inf, np.inf
+    # O_kj = max(0, min(t_{k+1}, e_j) - max(t_k, s_j)), shape (T, J)
+    overlap = np.clip(
+        np.minimum(edges[1:, None], ends[None, :])
+        - np.maximum(edges[:-1, None], starts[None, :]),
+        0.0,
+        None,
+    )
+    return jnp.asarray(overlap, dtype=gate.values.dtype) @ gate.values
+
+
+def _check_on_steps(gate: TemporalBasis, *, dt: float, t0: float) -> None:
+    """Raise unless the knots of the gate lie on the steps t₀ + k Δt."""
+    gate_dt = getattr(gate, "dt", None)
+    gate_t0 = getattr(gate, "t0", None)
+    if gate_dt is not None:
+        ratio = float(gate_dt) / dt
+        offset = (t0 - float(gate_t0 if gate_t0 is not None else 0.0)) / dt
+        if not (_is_whole(ratio) and round(ratio) >= 1 and _is_whole(offset)):
+            raise ValueError(
+                f"to_vardax: the {type(gate).__name__} gate has steps of "
+                f"{gate_dt} from t0={gate_t0}, which do not lie on the steps of "
+                f"{dt} from t0={t0}; its dt must be a whole number of steps "
+                "and the two t0s a whole number of steps apart."
+            )
+    if isinstance(gate, HatInTime):
+        knots = (np.asarray(gate.knots) - t0) / dt
+        if not all(_is_whole(float(k)) for k in knots):
+            raise ValueError(
+                "to_vardax: the knots of the HatInTime gate, "
+                f"{np.asarray(gate.knots)}, do not lie on the steps of {dt} "
+                f"from t0={t0}."
+            )
 
 
 def to_vardax(
@@ -32,7 +93,7 @@ def to_vardax(
     *,
     dt: float,
     n_steps: int,
-    t0: float = 0.0,
+    t0: float | None = None,
 ) -> vdx.ModelErrorBasis:
     """Hand a model error to vardax, with the step folded into the temporal modes.
 
@@ -41,24 +102,31 @@ def to_vardax(
 
     Row k of χ̄ is the model error vardax adds after step k + 1, so
     ``WeakFourDVar`` returns coefficients W = A in the tendency units of
-    ``error`` and nothing is rescaled afterwards. The integral is a
+    ``error`` and nothing is rescaled afterwards.
+
+    A :class:`PiecewiseConstantInTime` gate, which :func:`coloured` builds, is
+    integrated exactly from the overlap of each step with its cells, so the
+    steps need not line up with the gate's. Any other gate is integrated by a
     Gauss-Legendre rule of four nodes per step, exact for the constant gate of
-    :func:`bias` and for a piecewise-constant or hat gate whose knots lie on the
-    steps.
+    :func:`bias` and for a hat gate whose knots lie on the steps; a gate with
+    its own ``dt`` and ``t0`` must have its steps on the rollout's.
 
     Args:
         error: The model error, in tendency units.
         dt: Step Δt of the rollout, in the time units of ``error.temporal``; a
             Python number, since the basis is built eagerly.
         n_steps: Model-error steps T of the window (its length - 1).
-        t0: Start t₀ of the window.
+        t0: Start t₀ of the window; if None, the gate's own ``t0`` when it has
+            one, else 0.
 
     Returns:
         A ``vardax.ModelErrorBasis`` with χ̄ of shape ``(T, C)``, Φ of shape
         ``(N, P)`` and the variances sigma_c² and sigma_d².
 
     Raises:
-        ValueError: If ``dt`` is not strictly positive or ``n_steps`` < 1.
+        ValueError: If ``dt`` is not strictly positive, ``n_steps`` < 1, or the
+            knots of a gate other than a piecewise constant do not lie on the
+            steps t₀ + k Δt.
 
     Examples:
         A bias: χ̄ is Δt on every step, and the coefficients are unchanged.
@@ -76,15 +144,25 @@ def to_vardax(
         raise ValueError(f"to_vardax: dt must be strictly positive; got {dt}.")
     if n_steps < 1:
         raise ValueError(f"to_vardax: n_steps must be at least 1; got {n_steps}.")
-    # nodes τ_j on [0, 1] and weights w_j with ∑ w_j = 1
-    nodes, weights = np.polynomial.legendre.leggauss(_NODES_PER_STEP)
-    nodes, weights = (nodes + 1.0) / 2.0, weights / 2.0
-    # t_kj = t₀ + (k + τ_j) Δt
-    times = t0 + (np.arange(n_steps)[:, None] + nodes[None, :]) * dt
-    # χ_c(t_kj), shape (T, J, C)
-    chi = jax.vmap(jax.vmap(error.temporal.weights))(jnp.asarray(times))
-    # χ̄_kc = Δt ∑_j w_j χ_c(t_kj)
-    integrated = dt * jnp.einsum("j,kjc->kc", jnp.asarray(weights), chi)
+    gate = error.temporal
+    if t0 is None:
+        gate_t0 = getattr(gate, "t0", None)
+        t0 = 0.0 if gate_t0 is None else float(gate_t0)
+    if isinstance(gate, PiecewiseConstantInTime):
+        # step edges t_k = t₀ + k Δt, k = 0, …, T
+        edges = t0 + np.arange(n_steps + 1) * dt
+        integrated = _overlap_integral(gate, edges)
+    else:
+        _check_on_steps(gate, dt=dt, t0=t0)
+        # nodes τ_j on [0, 1] and weights w_j with ∑ w_j = 1
+        nodes, weights = np.polynomial.legendre.leggauss(_NODES_PER_STEP)
+        nodes, weights = (nodes + 1.0) / 2.0, weights / 2.0
+        # t_kj = t₀ + (k + τ_j) Δt
+        times = t0 + (np.arange(n_steps)[:, None] + nodes[None, :]) * dt
+        # χ_c(t_kj), shape (T, J, C)
+        chi = jax.vmap(jax.vmap(gate.weights))(jnp.asarray(times))
+        # χ̄_kc = Δt ∑_j w_j χ_c(t_kj)
+        integrated = dt * jnp.einsum("j,kjc->kc", jnp.asarray(weights), chi)
     return vdx.ModelErrorBasis(
         temporal=integrated,
         spatial=error.spatial.Phi,
@@ -113,8 +191,8 @@ def coloured(
     eigenvectors of the correlation matrix and λ their eigenvalues. The
     variance of η at point n is (Φ Σ_space Φᵀ)_nn, so the units of the
     tendency are on the spatial sigma_d alone, as for :func:`bias`. The modes are
-    held constant over each step of this grid, so :func:`to_vardax` at this
-    Δt, or at any whole fraction of it, describes the same error.
+    held constant over each step of this grid, and :func:`to_vardax` integrates
+    them exactly at any step, starting from this t₀ unless told otherwise.
 
     Args:
         spatial: Spatial modes and their prior std sigma_d, in tendency units.
@@ -147,7 +225,7 @@ def coloured(
         ...     timescale=5.0,
         ...     n_modes=3,
         ... )
-        >>> error.coeffs.shape, error.temporal_std.shape
+        >>> error.coeffs.stored.shape, error.temporal_std.shape
         ((3, 1), (3,))
     """
     basis = vdx.ModelErrorBasis.ar1(

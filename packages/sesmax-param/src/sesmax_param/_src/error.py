@@ -6,7 +6,8 @@ space-time basis, as vardax's ``ModelErrorBasis`` writes it,
     η(s, t) = ∑_c ∑_d χ_c(t) A_cd φ_d(s),   A_cd ~ N(0, sigma_c² sigma_d²)
 
 but stated as a tendency: η is added to the right-hand side, inside the step,
-so its prior means the same at any time step (SP-1 of the param design).
+so its prior means the same at any time step (SP-1 of the param design). The
+prior sits on the coefficient leaf (SP-4, SP-8), so ``priors(model)`` lists it.
 ``sesmax_param.da.to_vardax`` folds the step into the temporal modes when vardax
 needs increments after each step.
 """
@@ -14,11 +15,16 @@ needs increments after each step.
 from __future__ import annotations
 
 import equinox as eqx
+import jax
+import jax.core
 import jax.numpy as jnp
+import numpy as np
+import paramax
 from jaxtyping import Array, Float
 
 from sesmax_core.forcing import ForcingProtocol
 from sesmax_param._src.basis import ConstantInTime, SpatialBasis, TemporalBasis
+from sesmax_param._src.priors import Gaussian, WithPrior, with_prior
 
 
 class ModelError(ForcingProtocol):
@@ -33,8 +39,14 @@ class ModelError(ForcingProtocol):
     deviation sigma_c sigma_d, so only that product has a scale: the constructors put
     the units of the tendency on the spatial sigma_d and keep sigma_c dimensionless.
 
+    The prior is on the leaf: plain coefficients are wrapped on construction
+    as ``with_prior(A, Gaussian(0, sigma_c sigma_d))``, so ``priors(model)`` lists
+    them and a ``Model`` unwraps them to A. ``whiten`` and ``regularization``
+    read that prior.
+
     Attributes:
-        coeffs: Coefficients A of shape ``(C, P)``, in tendency units.
+        coeffs: Coefficients A of shape ``(C, P)``, in tendency units, with
+            their prior N(0, (sigma_c sigma_d)²) on the leaf.
         temporal: Temporal modes χ, a gate with C atoms.
         spatial: Spatial modes Φ of shape ``(N, P)`` and their prior std sigma_d.
         temporal_std: Prior std sigma_c of the temporal modes, shape ``(C,)``.
@@ -55,33 +67,70 @@ class ModelError(ForcingProtocol):
         [0.5, 0.5]
         >>> print(f"{float(error.regularization()):.3f}")
         0.125
+
+        The prior is on the coefficients, where ``priors`` finds it:
+
+        >>> from sesmax_param import priors
+        >>> {path: prior.std.tolist() for path, prior in priors(error).items()}
+        {'coeffs': [[1.0]]}
     """
 
-    coeffs: Float[Array, "C P"]
+    coeffs: WithPrior | Float[Array, "C P"]
     temporal: TemporalBasis
     spatial: SpatialBasis
     temporal_std: Float[Array, " C"]
     grid_shape: tuple[int, ...] = eqx.field(static=True)
+
+    def __post_init__(self) -> None:
+        # sigma_c sigma_d, the Kronecker prior std of A
+        std = jnp.outer(self.temporal_std, self.spatial.prior_std())
+        if not isinstance(self.coeffs, WithPrior):
+            self.coeffs = with_prior(
+                self.coeffs, Gaussian(mean=jnp.zeros_like(std), std=std)
+            )
+            return
+        prior = self.coeffs.prior
+        # A prior built inside a trace has no values to check.
+        if isinstance(prior.std, jax.core.Tracer) or isinstance(std, jax.core.Tracer):
+            return
+        if not np.allclose(np.broadcast_to(prior.std, std.shape), std):
+            raise ValueError(
+                "ModelError: the prior std on coeffs must be the outer product "
+                "of temporal_std and spatial.prior_std(), which to_vardax hands "
+                f"to vardax; got {prior.std!r}, expected {std!r}."
+            )
+
+    def _prior(self) -> Gaussian:
+        if isinstance(self.coeffs, WithPrior):
+            return self.coeffs.prior
+        std = jnp.outer(self.temporal_std, self.spatial.prior_std())
+        return Gaussian(mean=jnp.zeros_like(std), std=std)
 
     def __call__(self, t: float, grid: eqx.Module | None = None) -> Array:
         """Evaluate η(·, t), shaped to ``grid_shape``."""
         # χ(t)
         chi = self.temporal.weights(t)
         # η = Φ Aᵀ χ(t)
-        flat = self.spatial.synthesize(self.coeffs.T @ chi)
+        coeffs = paramax.unwrap(self.coeffs)
+        flat = self.spatial.synthesize(coeffs.T @ chi)
         return flat.reshape(self.grid_shape)
 
     def prior_std(self) -> Float[Array, "C P"]:
-        """Return the prior std sigma_c sigma_d of each coefficient A_cd."""
-        return jnp.outer(self.temporal_std, self.spatial.prior_std())
+        """Return the prior std sigma_c sigma_d of each A_cd, read from the leaf."""
+        std = self._prior().std
+        return jnp.broadcast_to(std, jnp.shape(paramax.unwrap(self.coeffs)))
 
     def whiten(self, u: Float[Array, "C P"]) -> ModelError:
-        """Return a copy with ``coeffs = Σ_time^½ u Σ_space^½``."""
-        return eqx.tree_at(lambda e: e.coeffs, self, self.prior_std() * u)
+        """Return a copy with ``coeffs = mu + Σ_time^½ u Σ_space^½``, from the leaf."""
+        value = self._prior().decode(u)
+        if isinstance(self.coeffs, WithPrior):
+            return eqx.tree_at(lambda e: e.coeffs.stored, self, value)
+        return eqx.tree_at(lambda e: e.coeffs, self, value)
 
     def regularization(self) -> Float[Array, ""]:
-        """Prior penalty ½ ∑_cd (A_cd / (sigma_c sigma_d))²."""
-        return 0.5 * jnp.sum((self.coeffs / self.prior_std()) ** 2)
+        """Prior penalty ½ ∑_cd ((A_cd - mu_cd) / (sigma_c sigma_d))², from the leaf."""
+        prior = self._prior()
+        return prior.penalty(prior.whiten(paramax.unwrap(self.coeffs)))
 
 
 def bias(spatial: SpatialBasis, *, grid_shape: tuple[int, ...]) -> ModelError:
@@ -102,7 +151,7 @@ def bias(spatial: SpatialBasis, *, grid_shape: tuple[int, ...]) -> ModelError:
         ...     SpatialBasis.from_array(jnp.eye(4, 2), std=jnp.full(2, 1e-7)),
         ...     grid_shape=(2, 2),
         ... )
-        >>> error.coeffs.shape, error(0.0).shape
+        >>> error.coeffs.stored.shape, error(0.0).shape
         ((1, 2), (2, 2))
     """
     n_modes = spatial.Phi.shape[1]

@@ -40,6 +40,7 @@ import numpy as np
 from jaxtyping import Array, Float
 
 from sesmax_core.forcing import ForcingProtocol
+from sesmax_param._src.priors import WithPrior
 
 
 class SpatialBasis(eqx.Module):
@@ -336,10 +337,16 @@ def control_filter(forcing: BasisForcing) -> BasisForcing:
     Args:
         forcing: The forcing whose ``coeffs`` should be the trainable leaves.
 
+    When ``coeffs`` carries a prior (a :class:`~sesmax_param.priors.WithPrior`,
+    as on a :class:`~sesmax_param.error.ModelError`), only its stored value is
+    selected and the prior stays fixed.
+
     Returns:
         A like-structured pytree of booleans, ``True`` only at ``coeffs``.
     """
     filt = jtu.tree_map(lambda _: False, forcing)
+    if isinstance(forcing.coeffs, WithPrior):
+        return eqx.tree_at(lambda f: f.coeffs.stored, filt, replace=True)
     return eqx.tree_at(lambda f: f.coeffs, filt, replace=True)
 
 
