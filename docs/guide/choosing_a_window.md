@@ -88,9 +88,9 @@ A gradient over a window of 6 agrees with a change of 1e-5, and over a window of
 
 Three things follow from it.
 
-**The horizon depends on the size of the change.** At a window of 6 the gradient is right to 4e-7 for a change of 1e-7 and wrong by a factor of 1.4 for a change of 1e-3. The horizons of the notebook are 8, 6 and 4 for the three sizes, so there is no single horizon of a model, only one per size.
+**The horizon depends on the size of the change.** At a window of 6 the gradient is right to 4e-7 for a change of 1e-7 and wrong by 140 % for a change of 1e-3. The horizons of the notebook are 8, 6 and 4 for the three sizes, so there is no single horizon of a model, only one per size.
 
-**The gradient grows quickly and then says nothing.** Its norm grows by a factor of about 700 from a window of 4 to a window of 8. At a window of 12 the relative difference is 1 for a change of 1e-5 and of 1e-3: the gradient is still exact at the point, but the scalar no longer changes along it.
+**The gradient grows quickly and then says nothing.** Its norm grows by a factor of about 700 from a window of 4 to a window of 8. At a window of 12 the relative difference is 1 for a change of 1e-5 and of 1e-3: the gradient is still exact at the point, but the finite change of the scalar is a negligible fraction of what the gradient predicts.
 
 **Choose $\epsilon$ at the size of your analysis increment.** A minimiser takes steps that are as large as the increment, so the gradient has to be right for a change of that size, not for an infinitesimal one. Measure the size of a first increment from a short window, give it to `sizes`, and take a window no longer than the horizon it returns. If the increment is larger than the horizon allows for the length you want, shorten the window or cycle the window in time.
 

@@ -438,13 +438,16 @@ The ghost ring is the open sesmax#185, and the same size today. The last row is 
 
 | Window | Norm of the gradient | $\epsilon = 10^{-7}$ | $\epsilon = 10^{-5}$ | $\epsilon = 10^{-3}$ |
 | --- | --- | --- | --- | --- |
-| 1 | 7.7e-01 | 1.0e-08 | 3.4e-10 | 2.5e-06 |
-| 2 | 2.7e+01 | 1.2e-08 | 1.8e-09 | 1.9e-05 |
-| 4 | 1.7e+03 | 8.9e-08 | 7.8e-04 | 0.11 |
-| 8 | 2.1e+06 | 4.2e-03 | 1.2 | 1.0 |
-| 12 | 1.9e+09 | 0.97 | 1.0 | 1.0 |
+| 1 | 5.7e+01 | 2.0e-08 | 4.7e-11 | 6.1e-07 |
+| 2 | 1.7e+02 | 9.7e-09 | 4.3e-09 | 4.0e-05 |
+| 4 | 8.6e+03 | 1.5e-08 | 3.5e-07 | 3.5e-03 |
+| 6 | 4.1e+05 | 4.0e-07 | 2.1e-03 | 1.4e+00 |
+| 8 | 6.2e+06 | 8.3e-06 | 1.2e-02 | 1.0e+00 |
+| 12 | 1.1e+10 | 1.3e+00 | 1.0e+00 | 1.0e+00 |
 
-So a gradient over a window of 4 is exact to eight digits for an infinitesimal change and wrong by 11 % for a change of 1e-3, which is already far smaller than an analysis increment. The horizon depends on the size of the change, so the check reports one per size.
+The numbers are those of [the notebook](../notebooks/window_horizon_table.ipynb), measured on the state of `Case` in [the guide](../guide/choosing_a_window.md); an earlier version of this table came from a prototype whose state is not in the repository.
+
+So a gradient over a window of 4 is exact to about eight digits for a change of 1e-7 and wrong by 0.35 % for a change of 1e-3, which is already far smaller than an analysis increment, and over a window of 6 it is wrong by 140 % for that size. The horizon depends on the size of the change, so the check reports one per size.
 
 Not covered: float32, located fields, a masked domain in the adjoint check, manufactured solutions, and the spherical models.
 
