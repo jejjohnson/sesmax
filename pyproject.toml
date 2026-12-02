@@ -15,26 +15,34 @@ dependencies = []
 members = ["packages/*"]
 
 [tool.uv]
-# filterax pins gaussx to a commit while vardax asks for a bare ``gaussx`` and
-# gridax needs gaussx >= 0.8.1: force one tag across the graph. vardax v0.3.5
-# pins pipekit at its own tag, and gridax 0.4.3, geophysix 0.0.12 and
-# diagnostix 0.0.12 at pipekit-evaluate-v0.4.1, an ancestor of sesmax-core's
-# tag that lacks the order checks sesmax-testing imports: force sesmax-core's
-# one tag, pipekit-array-v0.3.3, everywhere (bump these with
-# packages/sesmax-core/pyproject.toml).
+# filterax pins gaussx to a commit, vardax asks for a bare ``gaussx``, gridax
+# needs gaussx >= 0.8.1 and argminax v0.1.0 pins v0.8.3: force one tag across
+# the graph. vardax v0.5.0 pins pipekit at pipekit-train-v0.3.3, and gridax
+# 0.4.4, geophysix 0.0.12 and diagnostix 0.0.12 at pipekit-evaluate-v0.4.1, an
+# ancestor of sesmax-core's tag that lacks the order checks sesmax-testing
+# imports: force sesmax-core's one tag, pipekit-array-v0.3.3, everywhere (bump
+# these with packages/sesmax-core/pyproject.toml).
 override-dependencies = [
-    "gaussx @ git+https://github.com/jejjohnson/gaussx@v0.8.1",
+    "gaussx @ git+https://github.com/jejjohnson/gaussx@v0.8.5",
+    # diagnostix 0.0.12 sources gridax at gridax-v0.4.3; hold sesmax's tag.
+    "gridax[jax,pipekit] @ git+https://github.com/jejjohnson/gridax@gridax-v0.4.4#subdirectory=packages/gridax",
+    # vardax v0.5.0 sources argminax at v0.0.4; sesmax-experiment's v0.1.0 is
+    # the same API less argminax.solve.Reparametrised, which vardax never uses.
+    "argminax @ git+https://github.com/jejjohnson/argminax@v0.1.0",
+    # vardax v0.5.0 sources diagnostix at v0.0.11; hold sesmax's v0.0.12.
+    "diagnostix @ git+https://github.com/jejjohnson/diagnostix@v0.0.12",
     # gridax needs spectraldiffx 0.1.2; hold one URL form across the graph.
     "spectraldiffx @ git+https://github.com/jejjohnson/spectraldiffx.git@0.1.2",
     # gridax sources integrix by `tag =`, which uv reads as a different URL
     # from sesmax-core's; hold one. gridax needs integrix >= 0.0.9.
     "integrix @ git+https://github.com/jejjohnson/integrix@v0.0.11",
-    # spectraldiffx 0.1.2 pins functax v0.0.6 and integrix 0.0.11 pins
-    # v0.0.13; diagnostix 0.0.12 needs v0.0.16, so resolve that one.
+    # spectraldiffx 0.1.2 pins functax v0.0.6, geonnax v0.1.0 v0.0.10 and
+    # integrix 0.0.11 v0.0.13; diagnostix 0.0.12 needs v0.0.16, so resolve that one.
     "functax[jax] @ git+https://github.com/jejjohnson/functax@v0.0.16",
     # vardax (the core's [da] extra) needs geonnax and sources it by tag;
-    # hold one URL form across the graph.
-    "geonnax @ git+https://github.com/jejjohnson/geonnax.git@v0.0.11",
+    # v0.5.0 needs v0.1.0, the first with ConvLSTMCell and ConvGRUCell. Hold
+    # one URL form across the graph.
+    "geonnax @ git+https://github.com/jejjohnson/geonnax.git@v0.1.0",
     "pipekit-ops @ git+https://github.com/jejjohnson/pipekit.git@pipekit-array-v0.3.3#subdirectory=packages/pipekit-ops",
     # An override replaces the requirement, extras included: the backend that
     # gridax and geophysix import needs both.

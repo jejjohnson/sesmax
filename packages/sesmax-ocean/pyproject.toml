@@ -28,13 +28,13 @@ dependencies = [
     "jaxtyping>=0.3.9",
     "equinox>=0.13.8",
     "paramax>=0.0.5",
-    "gridax[jax,pipekit] @ git+https://github.com/jejjohnson/gridax@gridax-v0.4.3#subdirectory=packages/gridax",
+    "gridax[jax,pipekit] @ git+https://github.com/jejjohnson/gridax@gridax-v0.4.4#subdirectory=packages/gridax",
     # The elliptic inversion on the sphere.
-    "gaussx @ git+https://github.com/jejjohnson/gaussx@v0.8.1",
+    "gaussx @ git+https://github.com/jejjohnson/gaussx@v0.8.5",
     # The Coriolis parameter of the beta-plane, the radius of the Earth.
     "geophysix @ git+https://github.com/jejjohnson/geophysix@v0.0.12",
     # The scores of physical balance (diagnostix.skill); the tag sesmax-experiment
-    # holds, the first that takes gridax's C-grids, on gridax 0.4.3.
+    # holds, the first that takes gridax's C-grids, built on gridax 0.4.3.
     "diagnostix @ git+https://github.com/jejjohnson/diagnostix@v0.0.12",
 ]
 
@@ -68,4 +68,4 @@ packages = ["src/sesmax_ocean"]
 
 [tool.uv.sources]
 geophysix = { git = "https://github.com/jejjohnson/geophysix", tag = "v0.0.12" }
-gridax = { git = "https://github.com/jejjohnson/gridax", tag = "gridax-v0.4.3", subdirectory = "packages/gridax" }
+gridax = { git = "https://github.com/jejjohnson/gridax", tag = "gridax-v0.4.4", subdirectory = "packages/gridax" }

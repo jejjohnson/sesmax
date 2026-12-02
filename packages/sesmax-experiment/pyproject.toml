@@ -30,14 +30,18 @@ dependencies = [
     # The chunk pipeline; sesmax-core's tag.
     "pipekit-ops @ git+https://github.com/jejjohnson/pipekit.git@pipekit-array-v0.3.3#subdirectory=packages/pipekit-ops",
     "pipekit-cycle @ git+https://github.com/jejjohnson/pipekit.git@pipekit-array-v0.3.3#subdirectory=packages/pipekit-cycle",
+    # The MetricWriter protocol a run's metrics are written through
+    # (sesmax_experiment.sim); its own release tag, the first with MetricWriter.
+    "pipekit-experiment @ git+https://github.com/jejjohnson/pipekit.git@pipekit-experiment-v0.2.2#subdirectory=packages/pipekit-experiment",
     # The priors of the terms and the Gaussian of sesmax_experiment.problem.
     "sesmax-param",
     # The minimisers of Minimise.
     "optimistix>=0.1",
     # The Gauss-Newton posterior and the degrees of freedom of a Result; the
-    # tag vardax (sesmax-core[da]) resolves, so the graph holds one.
-    "argminax @ git+https://github.com/jejjohnson/argminax@v0.0.4",
-    # The scores of a twin (diagnostix.skill); the tag on gridax 0.4.3.
+    # root pyproject.toml holds this tag over the one vardax sources.
+    "argminax @ git+https://github.com/jejjohnson/argminax@v0.1.0",
+    # The scores of a twin (diagnostix.skill); the latest tag, built on gridax
+    # 0.4.3 (the root pyproject.toml holds gridax at 0.4.4).
     "diagnostix @ git+https://github.com/jejjohnson/diagnostix@v0.0.12",
     # The axes of the observation operator (sesmax_experiment.problem.observations)
     # and the time stepping of Problem; sesmax-core's tags.
@@ -51,7 +55,7 @@ dependencies = [
 da = [
     "sesmax-core[da]",
     # Imported by the Variational method itself, not only through the core.
-    "vardax @ git+https://github.com/jejjohnson/vardax@v0.3.5",
+    "vardax @ git+https://github.com/jejjohnson/vardax@v0.5.0",
 ]
 # The orbax checkpointer in ``sesmax_experiment.checkpoint``.
 checkpoint = [
@@ -81,7 +85,3 @@ allow-direct-references = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/sesmax_experiment"]
-
-[tool.uv.sources]
-# The URL form vardax sources it by.
-argminax = { git = "https://github.com/jejjohnson/argminax", tag = "v0.0.4" }
