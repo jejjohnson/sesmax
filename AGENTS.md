@@ -114,7 +114,7 @@ Everything composes because it keeps these contracts; the tests in "What enforce
 ### Forcing
 
 - A forcing subclasses `ForcingProtocol` and implements `__call__(t, grid)`, which returns a field. `ForcingTerm(forcing, place=add_to("q"), grid=grid)` lifts it into the term algebra; a forcing never edits a tendency itself.
-- `BasisForcing` (`sesmax_param.basis`) is `SpatialBasis.Phi @ (coeffs * TemporalBasis.weights(t))`. `coeffs` is the only control: `control_filter` selects it for an optimiser, and the dictionary, the temporal gate and the prior `std` stay fixed.
+- `BasisForcing` (`sesmax_param.basis`) is `SpatialBasis.Phi @ (coeffs * TemporalBasis.weights(t))`. `coeffs` is the only control: `control_filter` selects it for an optimiser, and the dictionary, the temporal gate and the prior (the per-mode `std`, or an `OperatorGaussian` in `prior`) stay fixed. Coefficients of shape `(K, M)` form a separable frame, `Phi @ (coeffs.T @ TemporalBasis.weights(t))`.
 - Each `SpatialBasis` carries its per-mode prior standard deviation, from a spectral density for a spectral basis and prescribed for a frame. `whiten` and `regularization` read it.
 
 ### Data-assimilation adapters

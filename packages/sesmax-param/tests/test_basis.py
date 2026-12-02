@@ -624,3 +624,118 @@ class TestForcingTermGrid:
         term = ForcingTerm(RecordGrid(), place=add_to("q"))
         term(0.0, QState(q=jnp.zeros((3, 3))))
         assert seen["grid"] is None
+
+
+class TestSeparableKroneckerPrior:
+    """Coefficients (K, M) with a Kronecker prior L_t ⊗ L_s (sesmax#325)."""
+
+    @pytest.fixture(autouse=True)
+    def _float64(self):
+        with jax.enable_x64(True):
+            yield
+
+    def _forcing(self, spatial, scale, K, M, grid_shape):
+        from sesmax_param import OperatorGaussian
+
+        return BasisForcing(
+            coeffs=jnp.zeros((K, M)),
+            spatial=spatial,
+            temporal=HatInTime(knots=jnp.arange(float(K))),
+            grid_shape=grid_shape,
+            prior=OperatorGaussian(scale, mean=jnp.zeros((K, M))),
+        )
+
+    def test_diagonal_factors_whiten_as_vardax_model_error_basis(self):
+        import lineax as lx
+
+        gaussx = pytest.importorskip("gaussx")
+        vardax = pytest.importorskip("vardax")
+        K, M, N = 3, 4, 6
+        Phi = jax.random.normal(jax.random.key(0), (N, M))
+        var_t = jnp.array([1.0, 0.5, 2.0])
+        var_s = jnp.array([0.25, 1.0, 4.0, 0.1])
+        forcing = self._forcing(
+            SpatialBasis.from_array(Phi),
+            gaussx.Kronecker(
+                lx.DiagonalLinearOperator(jnp.sqrt(var_t)),
+                lx.DiagonalLinearOperator(jnp.sqrt(var_s)),
+            ),
+            K,
+            M,
+            (N,),
+        )
+        # χ holds the hats at the window's times, which are the knots
+        times = jnp.arange(float(K))
+        reference = vardax.ModelErrorBasis(
+            temporal=jax.vmap(forcing.temporal.weights)(times),
+            spatial=Phi,
+            temporal_variance=var_t,
+            spatial_variance=var_s,
+        )
+        omega = jax.random.normal(jax.random.key(1), (K, M))
+        moved = forcing.whiten(omega.reshape(-1))
+        np.testing.assert_allclose(
+            moved.coeffs, reference.coefficients(omega), rtol=1e-12
+        )
+        np.testing.assert_allclose(
+            jax.vmap(moved)(times), reference.errors(omega), rtol=1e-12, atol=1e-12
+        )
+        np.testing.assert_allclose(
+            moved.regularization(), 0.5 * jnp.sum(omega**2), rtol=1e-12
+        )
+
+    def test_a_dense_spatial_covariance_gives_the_dense_kronecker_penalty(self):
+        import lineax as lx
+
+        gaussx = pytest.importorskip("gaussx")
+        K, N = 3, 5
+        x = jnp.linspace(0.0, 1.0, N)
+        sigma_s = jnp.exp(-jnp.abs(x[:, None] - x[None, :]) / 0.3)
+        a = jax.random.normal(jax.random.key(2), (K, K))
+        L_t = jnp.tril(0.3 * a, -1) + jnp.diag(1.0 + jnp.abs(jnp.diag(a)))
+        L_s = jnp.linalg.cholesky(sigma_s)
+        forcing = self._forcing(
+            SpatialBasis.from_array(jnp.eye(N)),
+            gaussx.Kronecker(
+                lx.MatrixLinearOperator(L_t, lx.lower_triangular_tag),
+                lx.MatrixLinearOperator(L_s, lx.lower_triangular_tag),
+            ),
+            K,
+            N,
+            (N,),
+        )
+        coeffs = jax.random.normal(jax.random.key(3), (K, N))
+        sigma = jnp.kron(L_t @ L_t.T, sigma_s)
+        expected = (
+            0.5 * coeffs.reshape(-1) @ jnp.linalg.solve(sigma, coeffs.reshape(-1))
+        )
+        placed = eqx.tree_at(lambda f: f.coeffs, forcing, coeffs)
+        np.testing.assert_allclose(placed.regularization(), expected, rtol=1e-10)
+        # the field at time t is Φ cᵀ b(t), here the row of c at a knot
+        np.testing.assert_allclose(placed(1.0), coeffs[1], rtol=1e-12)
+        grads = eqx.filter_grad(lambda f: jnp.sum(f(0.5) ** 2))(placed)
+        assert grads.coeffs.shape == (K, N)
+        assert bool(jnp.all(grads.coeffs[2] == 0.0))
+
+    def test_the_prior_must_hold_one_value_per_coefficient(self):
+        import lineax as lx
+
+        from sesmax_param import OperatorGaussian
+
+        with pytest.raises(ValueError, match="one value per coefficient"):
+            BasisForcing(
+                coeffs=jnp.zeros((2, 3)),
+                spatial=SpatialBasis.from_array(jnp.eye(3)),
+                temporal=ConstantInTime(m=2),
+                grid_shape=(3,),
+                prior=OperatorGaussian(lx.DiagonalLinearOperator(jnp.ones(5))),
+            )
+
+    def test_separable_coefficients_need_one_column_per_spatial_atom(self):
+        with pytest.raises(ValueError, match="number of spatial atoms"):
+            BasisForcing(
+                coeffs=jnp.zeros((2, 4)),
+                spatial=SpatialBasis.from_array(jnp.eye(3)),
+                temporal=ConstantInTime(m=2),
+                grid_shape=(3,),
+            )

@@ -1,7 +1,7 @@
 # Param: bases
 
 The reduced-order bases that let a data-assimilation run estimate a forcing, in the package `sesmax-param` (import `sesmax_param`): a few coefficients, each with a prior standard deviation, times fixed spatial and temporal modes.
-`BasisForcing` is a scalar field and `VectorBasisForcing` a field with several components; the `spatial_from_*` constructors build the spatial modes from functax's bases on a `Domain`, and `control_filter` selects the coefficients for an optimiser.
+`BasisForcing` is a scalar field and `VectorBasisForcing` a field with several components. The coefficients of a `BasisForcing` pair with its atoms one to one, or, as a $K \times M$ array, form a separable frame of $K$ temporal and $M$ spatial modes, $u(t) = \Phi c^\top b(t)$, for any temporal gate; their prior is the per-mode standard deviation of the spatial basis, or an `OperatorGaussian` on the coefficients flattened row-major, such as the Kronecker prior $L_t \otimes L_s$ whose spatial factor may be a dense covariance on the grid; the `spatial_from_*` constructors build the spatial modes from functax's bases on a `Domain`, and `control_filter` selects the coefficients for an optimiser.
 They were in `sesmax_core` until sesmax#261; only the import changed. The core's `ForcingTerm` lifts any of them into a model's tendency.
 
 ::: sesmax_param.basis
