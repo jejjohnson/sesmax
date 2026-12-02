@@ -30,6 +30,7 @@ from sesmax_experiment.problem import (
     Ensemble,
     Gaussian,
     LeastSquares,
+    OperatorGaussian,
     Problem,
     estimate,
     twin as twin_experiment,
@@ -269,6 +270,19 @@ class TestLatentFilter:
         )
         b = estimate(
             _problem(background, observations, Gaussian(background, 1.0)), method=method
+        )
+        np.testing.assert_allclose(a.trajectory.x, b.trajectory.x, atol=1e-9)
+
+    def test_diagonal_operator_state_is_the_gaussian_filter(self, setup):
+        """A diagonal OperatorGaussian state runs the filter of its Gaussian."""
+        _, background, observations = setup
+        method = Ensemble(fx.LatentETKF, n_members=20, seed=1)
+        diagonal = OperatorGaussian(
+            lx.DiagonalLinearOperator(2.0 * jnp.ones(40)), mean=background.x
+        )
+        a = estimate(_problem(background, observations, diagonal), method=method)
+        b = estimate(
+            _problem(background, observations, Gaussian(background, 2.0)), method=method
         )
         np.testing.assert_allclose(a.trajectory.x, b.trajectory.x, atol=1e-9)
 
