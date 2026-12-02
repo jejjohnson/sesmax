@@ -28,12 +28,15 @@ def _pointwise_drag(r: Array, x: Array) -> Array:
     """``-r x``, and an exact zero wherever ``r`` is zero, even over NaN.
 
     A profile of rates that drags one layer is zero in the others, and a
-    NaN there (land) would otherwise give a NaN tendency. The inner
-    ``where`` keeps the gradient finite at those points too.
+    NaN there (land) would otherwise give a NaN tendency. Only a field that
+    is not finite where ``r`` is zero is replaced, by zero, so the gradient
+    in ``r`` is ``-x`` at ``r = 0`` (a learned rate that starts at zero
+    moves), and a blow-up where the drag acts still shows as NaN.
     """
-    off = r == 0
-    # dx/dt = -r x, and 0 where r = 0
-    return jnp.where(off, 0.0, -r * jnp.where(off, 0.0, x))
+    # x = 0 where r = 0 and x is NaN or ±inf, else x
+    x = jnp.where((r == 0) & ~jnp.isfinite(x), 0.0, x)
+    # dx/dt = -r x
+    return -r * x
 
 
 def _check_pair(name: str, fields: tuple[str, ...], grid: object) -> None:
