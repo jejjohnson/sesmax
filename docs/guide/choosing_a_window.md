@@ -8,7 +8,7 @@ description: How to choose the length of a 4D-Var window from the horizon over w
 
 A 4D-Var window is as long as the gradient over it is worth following. In a chaotic model a difference between two runs grows like $e^{\lambda t}$, with $\lambda$ the leading Lyapunov exponent {cite}`lorenz1963deterministic`, and the gradient of a scalar of the window grows at the same rate. Over a long window the gradient is still the exact derivative at the point, but it stops saying how the scalar changes for a change of the finite size that an analysis increment has {cite}`lea2000sensitivity,kohl2002adjoint`.
 
-[`horizon`](xref:api#sesmax_testing.horizon) measures where that happens. It is a measurement of the model and the state, so it has no tolerance and does not pass or fail: it returns the longest window for each size of the change.
+[`horizon`](xref:api#sesmax_testing.checks) measures where that happens. It is a measurement of the model and the state, so it has no tolerance and does not pass or fail: it returns the longest window for each size of the change.
 
 ## The horizon
 
@@ -101,4 +101,4 @@ The horizon is for one state and one random direction (`seed`). It is a measurem
 ## See also
 
 - [Chaos and predictability](chaos_and_predictability.md): the growth of a difference that sets the horizon.
-- [`gradient`](xref:api#sesmax_testing.gradient): the Taylor test of the same gradient, which sweeps $\epsilon$ and has a tolerance.
+- [`gradient`](xref:api#sesmax_testing.checks): the Taylor test of the same gradient, which sweeps $\epsilon$ and has a tolerance.
