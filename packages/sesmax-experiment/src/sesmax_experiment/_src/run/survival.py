@@ -19,7 +19,7 @@ from sesmax_experiment._src.run.timeline import Timeline
 
 
 # Chunks of a run whose ``chunk`` is not given: the failure times are then known
-# to a tenth of the run.
+# to about a tenth of the run, in whole steps.
 _DEFAULT_CHUNKS = 10
 
 
@@ -101,6 +101,22 @@ class _Healthy(BaseMonitor):
         return MonitorVerdict(terminate=True, reason="the state is not healthy")
 
 
+def _chunk_length(t0: float, t1: float, dt: float, chunk: float | None) -> float:
+    """A chunk of whole steps of ``dt``, so that each step is the one asked for."""
+    run = t1 - t0
+    if dt <= 0 or dt > run * (1 + 1e-9):
+        raise ValueError(f"dt must be positive and at most the run {run:g}; got {dt:g}")
+    if chunk is None:
+        return dt * max(1, round(run / dt / _DEFAULT_CHUNKS))
+    chunk = float(chunk)
+    ratio = chunk / dt
+    if abs(ratio - round(ratio)) > 1e-9 * max(1.0, ratio):
+        raise ValueError(
+            f"chunk must be a whole number of steps of dt={dt:g}; got {chunk:g}"
+        )
+    return chunk
+
+
 def survival_fraction(
     model: Model,
     ensemble: PyTree,
@@ -142,7 +158,8 @@ def survival_fraction(
         dt: The time step.
         t0: The start of the run.
         chunk: The time between two checks, which is the resolution of the
-            failure times; by default a tenth of the run.
+            failure times; a whole number of steps of ``dt``. By default about a
+            tenth of the run, rounded to whole steps and at least one step.
         is_healthy: Whether one member's state, on the host, is healthy; by
             default whether it is finite.
         **integrate_kwargs: Passed to ``Model.integrate`` (``solver``,
@@ -152,7 +169,8 @@ def survival_fraction(
         The survivors, the denominator and the failure times.
 
     Raises:
-        ValueError: If the fields of ``ensemble`` do not share a leading axis.
+        ValueError: If ``dt`` is not positive or exceeds the run, or ``chunk`` is
+            not a whole number of steps of ``dt``.
 
     Examples:
         >>> import jax.numpy as jnp
@@ -174,7 +192,7 @@ def survival_fraction(
     """
     leaves = jax.tree.leaves(ensemble)
     members = int(np.shape(leaves[0])[0]) if leaves and np.ndim(leaves[0]) else 0
-    chunk = (t1 - t0) / _DEFAULT_CHUNKS if chunk is None else float(chunk)
+    chunk = _chunk_length(t0, t1, dt, chunk)
     timeline = Timeline.build(t0, t1, chunk=chunk)
     # A member that starts unhealthy fails at t0, which no chunk end checks.
     unhealthy = np.array(
