@@ -15,6 +15,7 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import pytest
+from gauss_flows_maps.reparam import Reparametrised
 from jaxtyping import Array, PyTree
 
 from sesmax_core import Model, ScaledModel, StateAffine, TermModel, TransformedModel
@@ -384,3 +385,65 @@ class TestGhostCells:
         forward = model.as_forward_model(dt=0.01, dt0=0.01).step(z, 0.01)
         assert jnp.allclose(stepped, self.encode(inner.step(x, 0.01)), atol=1e-12)
         assert jnp.allclose(forward, stepped, atol=1e-12)
+
+
+# ---------------------------------------------------------------------------
+# A pair that is not a round trip, and a pair with a constrained parameter
+# ---------------------------------------------------------------------------
+
+
+class Still(Model):
+    """No dynamics and boundary conditions that change nothing."""
+
+    def vector_field(
+        self, t: float, state: PyTree, args: PyTree | None = None
+    ) -> PyTree:
+        return L96State(x=jnp.zeros_like(state.x))
+
+    def apply_boundary_conditions(self, state: PyTree) -> PyTree:
+        return state
+
+
+def test_state_is_kept_when_encode_decode_is_not_a_round_trip():
+    """``encode(decode(z)) = z / 2``: with no dynamics the state must not move.
+
+    Before the fix the boundaries were applied as ``encode(bc(decode(z)))``,
+    so one step took ``z = 1`` to 0.25 and every saved state decayed.
+    """
+    model = TransformedModel(
+        inner=Still(), encode=lambda s: s.x, decode=lambda z: L96State(x=z / 2)
+    )
+    z = jnp.ones(4)
+    assert jnp.array_equal(model.apply_boundary_conditions(z), z)
+    assert jnp.array_equal(model.step(z, 0.1), z)
+    saveat = dfx.SaveAt(ts=jnp.array([0.1, 0.2, 0.3]))
+    zs = model.integrate(z, 0.0, 0.3, 0.1, saveat=saveat).ys
+    assert jnp.array_equal(zs, jnp.ones((3, 4)))
+
+
+class ConstrainedScale(eqx.Module):
+    """``z = s x`` with ``s`` a constrained parameter, positive by softplus."""
+
+    s: PyTree
+
+    def encode(self, state: L96State) -> Array:
+        return self.s * state.x
+
+    def decode(self, z: Array) -> L96State:
+        return L96State(x=z / self.s)
+
+
+def test_constrained_parameter_in_the_pair_steps_and_integrates(x40):
+    """The pair's wrapped parameter is unwrapped on every path, not only one.
+
+    Before the fix ``build_terms`` passed the still-wrapped maps to the terms,
+    so ``step`` and ``integrate`` raised ``TypeError``.
+    """
+    inner = Lorenz96.create(F=8.0)
+    codec = ConstrainedScale(s=Reparametrised("softplus").parameter(2.0))
+    model = TransformedModel(inner=inner, encode=codec.encode, decode=codec.decode)
+    z = 2.0 * x40.x
+    expected = 2.0 * inner.step(x40, 0.05).x
+    assert jnp.allclose(model.step(z, 0.05), expected, atol=1e-10)
+    zs = model.integrate(z, 0.0, 0.05, 0.05).ys
+    assert jnp.allclose(zs[-1], expected, atol=1e-10)
