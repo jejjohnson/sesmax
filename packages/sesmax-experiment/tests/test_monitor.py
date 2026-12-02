@@ -448,7 +448,7 @@ class TestSpectralTailMonitor:
         u = jnp.asarray(np.sin(2 * np.pi * mode * x / 32)[None, :] * np.ones((16, 1)))
         # Mode 7 of 32 points is 7/16 of the Nyquist wavenumber: below 2/3,
         # above 0.4.
-        verdict = SpectralTailMonitor(cutoff_fraction=0.4).on_chunk_end(
+        verdict = SpectralTailMonitor(cutoff_fraction=0.4, periodic=True).on_chunk_end(
             None, _FakeState(u=u), _info()
         )
         assert verdict.metrics["tail_share_u"] == pytest.approx(share, abs=1e-12)
@@ -457,7 +457,7 @@ class TestSpectralTailMonitor:
     def test_two_equal_modes_split_the_variance(self) -> None:
         x = np.arange(64)
         u = np.cos(2 * np.pi * 3 * x / 64) + np.cos(2 * np.pi * 30 * x / 64)
-        verdict = SpectralTailMonitor().on_chunk_end(
+        verdict = SpectralTailMonitor(periodic=True).on_chunk_end(
             None, _FakeState(u=jnp.asarray(u)), _info()
         )
         assert verdict.metrics["tail_share_u"] == pytest.approx(0.5)
@@ -475,17 +475,45 @@ class TestSpectralTailMonitor:
         assert box.metrics["tail_share_u"] > 10 * wall.metrics["tail_share_u"]
 
     def test_a_constant_field_has_no_tail(self) -> None:
-        verdict = SpectralTailMonitor().on_chunk_end(
+        verdict = SpectralTailMonitor(periodic=True).on_chunk_end(
             None, _FakeState(u=jnp.ones((4, 4))), _info()
         )
         assert verdict.metrics["tail_share_u"] == 0.0
+
+    def test_a_non_finite_field_has_a_nan_tail(self) -> None:
+        # A blown-up run must not read as "no tail".
+        u = jnp.ones((4, 4)).at[1, 2].set(jnp.inf)
+        verdict = SpectralTailMonitor(periodic=True).on_chunk_end(
+            None, _FakeState(u=u), _info()
+        )
+        assert np.isnan(verdict.metrics["tail_share_u"])
+
+    def test_each_axis_takes_its_own_transform(self) -> None:
+        # Smooth between walls in y, a single low Fourier mode in x.
+        y = np.linspace(0.0, 1.0, 32)[:, None]
+        x = np.arange(32)[None, :]
+        u = jnp.asarray(y + np.cos(2 * np.pi * 2 * x / 32))
+        mixed = SpectralTailMonitor(periodic=(False, True)).on_chunk_end(
+            None, _FakeState(u=u), _info()
+        )
+        box = SpectralTailMonitor(periodic=True).on_chunk_end(
+            None, _FakeState(u=u), _info()
+        )
+        assert mixed.metrics["tail_share_u"] < 1e-3
+        assert box.metrics["tail_share_u"] > 10 * mixed.metrics["tail_share_u"]
+
+    def test_a_model_that_states_no_boundary_raises(self) -> None:
+        with pytest.raises(ValueError, match=r"periodic="):
+            SpectralTailMonitor().on_chunk_end(
+                None, _FakeState(u=jnp.ones((4, 4))), _info()
+            )
 
     def test_cutoff_outside_the_unit_interval_raises(self) -> None:
         with pytest.raises(ValueError, match="cutoff_fraction"):
             SpectralTailMonitor(cutoff_fraction=0.0)
 
     def test_raises_on_a_traced_state(self) -> None:
-        mon = SpectralTailMonitor()
+        mon = SpectralTailMonitor(periodic=True)
 
         def f(u):
             mon.on_chunk_end(None, _FakeState(u=u), _info())
@@ -513,3 +541,33 @@ def test_tendency_and_tail_run_host_side_on_a_built_model(bc) -> None:
     assert tendency["max_tendency_h"] == 0.0
     assert tendency["max_tendency_u"] > 0.0
     assert 0.0 <= tail["tail_share_h"] < 0.05
+
+
+def test_tail_reads_the_walls_of_a_qg_basin() -> None:
+    from sesmax_ocean.qg import BarotropicQG, BarotropicQGState
+
+    model = BarotropicQG.create(nx=32, ny=32)
+    centres = (np.arange(32) + 0.5) / 32
+    q = np.zeros((34, 34))
+    # Smooth in the basin, but not zero on its east and west walls.
+    q[1:-1, 1:-1] = np.cos(np.pi * centres)[None, :] * np.sin(np.pi * centres)[:, None]
+    state = BarotropicQGState(q=jnp.asarray(q))
+    tail = SpectralTailMonitor().on_chunk_end(model, state, _info()).metrics
+    assert tail["tail_share_q"] < 1e-4
+
+
+def test_tail_wraps_only_longitude_on_the_sphere() -> None:
+    from sesmax_ocean.spherical import SphericalSWM, SphericalSWMState
+
+    model = SphericalSWM.create(nx=32, ny=16)
+    assert SpectralTailMonitor()._periodic(model) == (False, True)
+    shape = (model.grid.Ny, model.grid.Nx)
+    lat = np.linspace(0.0, 1.0, shape[0] - 2)[:, None]
+    lon = np.arange(shape[1] - 2)[None, :]
+    h = np.zeros(shape)
+    # A ramp in latitude, one low zonal mode in longitude.
+    h[1:-1, 1:-1] = lat + np.cos(2 * np.pi * lon / (shape[1] - 2))
+    zeros = jnp.zeros(shape)
+    state = SphericalSWMState(h=jnp.asarray(h), u=zeros, v=zeros)
+    tail = SpectralTailMonitor().on_chunk_end(model, state, _info()).metrics
+    assert tail["tail_share_h"] < 1e-3

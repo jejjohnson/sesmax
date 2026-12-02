@@ -50,6 +50,7 @@ import jax.core
 import jax.numpy as jnp
 import numpy as np
 import paramax
+from gridax import SphericalCGrid2D
 
 from sesmax_core.fields import is_field, values
 from sesmax_experiment._src.monitor.base import BaseMonitor
@@ -678,7 +679,7 @@ def _tail_share(
     field: np.ndarray,
     cutoff_fraction: float,
     *,
-    periodic: bool = True,
+    periodic: bool | tuple[bool, ...] = True,
     spatial_dims: int | None = None,
 ) -> float:
     r"""The share of a field's variance above a fraction of its largest wavenumber.
@@ -690,19 +691,22 @@ def _tail_share(
         r = Σ_{κ > c} |x̂(κ)|² / Σ_{κ > 0} |x̂(κ)|²
 
     The mean (κ = 0) is left out, so ``r`` is a share of the variance. Leading
-    axes (layers) add to both sums. A periodic field takes an FFT; a field between
+    axes (layers) add to both sums. A periodic axis takes an FFT; an axis between
     walls takes an orthonormal DCT-II, because an FFT would read the jump between
     its opposite edges as high-wavenumber variance.
 
     Args:
         field: The values, interior cells only.
         cutoff_fraction: c, in ``(0, 1]``.
-        periodic: Whether the domain is periodic.
+        periodic: Whether each spatial axis is periodic, in axis order (``(y, x)``
+            for a 2-D field); one bool for all of them. A tuple longer than the
+            spatial axes gives its last entries to them.
         spatial_dims: The trailing axes that are space; ``min(field.ndim, 2)``
             by default.
 
     Returns:
-        ``r`` in ``[0, 1]``; 0 for a field with no variance.
+        ``r`` in ``[0, 1]``; 0 for a field with no variance, and nan for a field
+        whose variance is not finite.
 
     Examples:
         >>> import numpy as np
@@ -717,16 +721,30 @@ def _tail_share(
     arr = np.asarray(field, dtype=float)
     dims = min(arr.ndim, 2) if spatial_dims is None else spatial_dims
     axes = tuple(range(arr.ndim - dims, arr.ndim))
-    if periodic:
-        power = np.abs(np.fft.fftn(arr, axes=axes)) ** 2
-        scaled = [np.abs(np.fft.fftfreq(arr.shape[a])) * 2.0 for a in axes]
-    else:
-        power = np.asarray(jax.scipy.fft.dctn(arr, axes=axes, norm="ortho")) ** 2
-        scaled = [np.arange(arr.shape[a]) / arr.shape[a] for a in axes]
+    flags = (periodic,) * dims if isinstance(periodic, bool) else periodic[-dims:]
+    if len(flags) != dims:
+        msg = f"periodic names {len(flags)} axes, and the field has {dims}."
+        raise ValueError(msg)
+    walled = tuple(a for a, wraps in zip(axes, flags, strict=True) if not wraps)
+    wrapped = tuple(a for a, wraps in zip(axes, flags, strict=True) if wraps)
+    coeffs: Any = arr
+    if walled:
+        coeffs = np.asarray(jax.scipy.fft.dctn(coeffs, axes=walled, norm="ortho"))
+    if wrapped:
+        coeffs = np.fft.fftn(coeffs, axes=wrapped)
+    power = np.abs(coeffs) ** 2
+    scaled = [
+        np.abs(np.fft.fftfreq(arr.shape[a])) * 2.0
+        if wraps
+        else np.arange(arr.shape[a]) / arr.shape[a]
+        for a, wraps in zip(axes, flags, strict=True)
+    ]
     kappa = np.sqrt(sum(k**2 for k in np.meshgrid(*scaled, indexing="ij")))
     kappa = np.broadcast_to(kappa, power.shape)
     total = float(power[kappa > 0].sum())
-    if total <= 0.0 or not np.isfinite(total):
+    if not np.isfinite(total):
+        return math.nan
+    if total <= 0.0:
         return 0.0
     return float(power[kappa > cutoff_fraction].sum()) / total
 
@@ -792,6 +810,13 @@ class TendencyMonitor(BaseMonitor):
         return MonitorVerdict(metrics=metrics)
 
 
+#: Each axis periodic or not for a model's ``bc_type``.
+_BC_TYPES = {"periodic": True, "wall": False}
+
+#: Each axis periodic or not for the spectral inversion a QG model names.
+_POISSON_BCS = {"fft": True, "dst": False, "dct": False}
+
+
 class SpectralTailMonitor(BaseMonitor):
     r"""MONITOR: record the share of each field's variance in its highest wavenumbers.
 
@@ -807,10 +832,14 @@ class SpectralTailMonitor(BaseMonitor):
         cutoff_fraction: c, the fraction of the largest resolved wavenumber above
             which variance counts as the tail. Defaults to 2/3, the cutoff of the
             two-thirds dealiasing rule.
-        periodic: Whether the domain is periodic (an FFT) or between walls (a
-            DCT-II). ``None`` reads ``model.bc_type`` (``"periodic"`` or not) or
-            ``model.periodic``, and takes a periodic domain if the model has
-            neither.
+        periodic: Whether each spatial axis is periodic (an FFT) or between
+            walls (a DCT-II): one bool for every axis, or one per axis in array
+            order, ``(y, x)``. ``None`` reads it from the model: its ``bc_type``
+            (``"periodic"`` or ``"wall"``), its ``periodic`` flag, its
+            ``poisson_bc`` (``"fft"`` is periodic, ``"dst"`` and ``"dct"`` are
+            walls, as in the QG models), or a spherical grid (periodic in
+            longitude, walled in latitude). A model that states none of these
+            raises a ``ValueError`` asking for ``periodic=``.
         ghost: The width of the ghost ring to drop from each field, or ``None``
             to read ``model.grid.ghost`` (0 for a model without a grid).
 
@@ -823,7 +852,8 @@ class SpectralTailMonitor(BaseMonitor):
         >>> x = jnp.arange(16)
         >>> h = jnp.cos(2 * jnp.pi * 7 * x / 16)[None, :] * jnp.ones((8, 1))
         >>> info = ChunkInfo(0, 1, 0.0, 1.0, 0.0, False)
-        >>> verdict = SpectralTailMonitor().on_chunk_end(None, State(h=h), info)
+        >>> monitor = SpectralTailMonitor(periodic=True)
+        >>> verdict = monitor.on_chunk_end(None, State(h=h), info)
         >>> round(verdict.metrics["tail_share_h"], 6)
         1.0
     """
@@ -833,7 +863,7 @@ class SpectralTailMonitor(BaseMonitor):
     def __init__(
         self,
         cutoff_fraction: float = 2.0 / 3.0,
-        periodic: bool | None = None,
+        periodic: bool | tuple[bool, ...] | None = None,
         ghost: int | None = None,
     ) -> None:
         if not 0.0 < cutoff_fraction <= 1.0:
@@ -843,14 +873,30 @@ class SpectralTailMonitor(BaseMonitor):
         self.periodic = periodic
         self.ghost = ghost
 
-    def _periodic(self, model: Any) -> bool:
+    def _periodic(self, model: Any) -> bool | tuple[bool, ...]:
+        """Whether each spatial axis is periodic, ``(y, x)``, as the model says."""
         if self.periodic is not None:
             return self.periodic
+        model = paramax.unwrap(model)
         bc_type = getattr(model, "bc_type", None)
-        if isinstance(bc_type, str):
-            return bc_type == "periodic"
+        if isinstance(bc_type, str) and bc_type in _BC_TYPES:
+            return _BC_TYPES[bc_type]
         flag = getattr(model, "periodic", None)
-        return flag if isinstance(flag, bool) else True
+        if isinstance(flag, bool):
+            return flag
+        poisson_bc = getattr(model, "poisson_bc", None)
+        if isinstance(poisson_bc, str) and poisson_bc in _POISSON_BCS:
+            return _POISSON_BCS[poisson_bc]
+        if isinstance(getattr(model, "grid", None), SphericalCGrid2D):
+            # Longitude wraps; latitude ends at its bounds.
+            return (False, True)
+        msg = (
+            f"monitor {self.name!r} cannot tell whether the domain of "
+            f"{type(model).__name__} is periodic: it states no bc_type, periodic "
+            f"flag, poisson_bc or spherical grid. Pass periodic= (one bool, or "
+            f"one per axis as (y, x))."
+        )
+        raise ValueError(msg)
 
     def on_chunk_end(self, model: Any, state: Any, info: ChunkInfo) -> MonitorVerdict:
         _refuse_traced(self, model, state)
