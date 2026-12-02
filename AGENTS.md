@@ -72,6 +72,7 @@ find out whether it exists:
 | Summing physics contributions by hand in a `vector_field` | `Term`, its `+` and `*` algebra, `TermModel` |
 | Lifting a forcing field onto a tendency component | `ForcingTerm`, `add_to`, `add_vector_to` |
 | A drag, a relaxation toward a reference, or a harmonic or biharmonic diffusion in a tendency | `LinearDrag`, `QuadraticDrag`, `RayleighRelaxation`, `HarmonicDiffusion`, `BiharmonicDiffusion` (`sesmax_param.parameterizations`), added to a `TermModel`'s terms |
+| A network in a tendency (a learned law of some fields from others) | `NeuralTendency` (`sesmax_param.parameterizations`); a learned drag rate per cell is `LinearDrag` with a field of coefficients |
 | A known field from outside the model (a wind product, a bathymetry, a mask) read by a term or an observation operator | `Covariates`, with `InterpolatedForcing` for a record in time |
 | A softplus or sigmoid on a parameter, or `stop_gradient` to freeze one | `Reparametrised("softplus").parameter`, `Reparametrised("sigmoid", lower=a, upper=b).parameter` (`gauss_flows_maps.reparam`); `frozen`, `trainable_mask` |
 | A prior on a parameter, or a list of a model's unknowns and their priors | `with_prior`, `lognormal`, `priors` (`sesmax_param.priors`) |

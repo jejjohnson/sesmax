@@ -144,6 +144,17 @@ class TestPointwise:
 
         assert bool(jnp.isfinite(jax.grad(loss)(r)).all())
 
+    def test_the_gradient_at_a_zero_rate_is_minus_the_field(self):
+        # d(-r x)/dr = -x at r = 0 too, so a learned drag that starts at zero
+        # can move; over NaN land with r = 0 it stays an exact zero.
+        u = jnp.array([[3.0, 2.0], [jnp.nan, 2.0]])
+        r = jnp.array([[0.0, 0.5], [0.0, 0.5]])
+
+        def loss(r):
+            return jnp.sum(LinearDrag(r, fields=("u",))(0.0, Flow(u=u, v=u)).u)
+
+        np.testing.assert_allclose(jax.grad(loss)(r), [[-3.0, -2.0], [0.0, -2.0]])
+
     @pytest.mark.slow
     def test_grad_of_quadratic_drag_at_rest_is_finite(self):
         drag = QuadraticDrag(coefficient=1e-3, thickness=10.0)
