@@ -10,7 +10,7 @@ import pytest
 from pipekit_experiment import Run
 from run_specs import shallow_water
 
-from sesmax_experiment._src.sim.record import HealthRecord
+from sesmax_experiment._src.sim.record import Fanout, HealthRecord
 from sesmax_experiment.monitor import ChunkInfo
 from sesmax_experiment.run import ChunkFrame
 from sesmax_experiment.sim import JsonLinesWriter, MetricWriter, TrackerWriter, simulate
@@ -129,9 +129,9 @@ def test_a_failed_block_ends_the_run_as_failed() -> None:
 def test_an_end_with_a_status_wins_over_close() -> None:
     tracker = _Tracker()
     writer = TrackerWriter(tracker, run_name="r")
-    writer.end("stopped")
+    writer.end("failed")
     writer.close()
-    assert tracker.ended == ["stopped"]
+    assert tracker.ended == ["failed"]
 
 
 def test_a_tracker_without_end_run_is_refused() -> None:
@@ -154,3 +154,7 @@ def test_the_tracker_gets_the_lines_of_metrics_jsonl(tmp_path: Path) -> None:
     assert [step for step, _ in tracker.lines] == [line.pop("step") for line in lines]
     assert [metrics for _, metrics in tracker.lines] == lines
     assert tracker.ended == ["completed"]
+
+
+def test_the_fanout_does_not_close_the_writers_it_is_given() -> None:
+    assert not hasattr(Fanout, "close")

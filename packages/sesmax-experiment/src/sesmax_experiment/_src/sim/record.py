@@ -61,7 +61,12 @@ class TrackerWriter:
     made ``null``), and :meth:`close` ends the run as ``"completed"``. To end it
     with another status, call :meth:`end`, or use the writer as a context manager,
     which ends the run as ``"failed"`` when the block raises. Only the first end
-    reaches the tracker. It is a ``pipekit_experiment.MetricWriter``, so
+    reaches the tracker. A run that stops so that it can be resumed
+    (``result.status == "stopped"``) is not a failure, so the caller maps the
+    result to the tracker: call ``writer.end(...)`` with the status wanted, and a
+    ``with`` block otherwise ends as ``"completed"``, or as ``"failed"`` on an
+    exception. The run loop does not close the writers it is given; the caller
+    owns them. It is a ``pipekit_experiment.MetricWriter``, so
     :func:`simulate`, :func:`spinup` and :func:`restart` take it in ``writers``.
 
     Args:
@@ -144,11 +149,6 @@ class Fanout:
         """Hand the step to each writer."""
         for writer in self._writers:
             writer.write(step, metrics)
-
-    def close(self) -> None:
-        """Close each writer."""
-        for writer in self._writers:
-            writer.close()
 
 
 class HealthRecord:
