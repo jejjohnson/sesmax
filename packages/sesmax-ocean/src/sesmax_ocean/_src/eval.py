@@ -18,9 +18,13 @@ Design
   :func:`kinetic_energy`) take raw velocity fields plus the
   ``gridax.GridOps`` / grid the model already holds, so they apply to any
   Arakawa C-grid fluid model (SWM, QG, Navier-Stokes).
-- :func:`geostrophic_imbalance` is model-aware: it reuses the model's *own*
-  pressure-gradient and Coriolis operators, so it measures departure from
-  exactly the balance the model is built around.
+- :func:`geostrophic_imbalance` is model-aware: it reads the model's grid,
+  mask, Coriolis field and gravity, so it measures departure from exactly the
+  balance the model is built around.
+- The three balance scores, :func:`rms_divergence`,
+  :func:`geostrophic_imbalance` and :func:`qg_balance_residual`, are
+  ``diagnostix.skill``'s, called on the model's C-grid; they average over the
+  wet points only, weighted by area.
 - :func:`compute_eval_metrics` is a defensive dispatcher: it returns the
   applicable metrics for fluid models and an empty dict for everything else
   (Lorenz, diffusion, …), so the runner can call it unconditionally.
@@ -44,7 +48,7 @@ from gridax import CartesianCGrid2D, CField, GridOps, Mask2D, SphericalCGrid2D
 from jaxtyping import Array, Float
 
 from sesmax_core import State
-from sesmax_core.fields import each, placed, values
+from sesmax_core.fields import values
 
 
 # One-cell ghost halo dropped from every reduction (matches ``diagnose``).
@@ -61,8 +65,6 @@ def rms_divergence(
     u: Float[Array, "Ny Nx"] | CField,
     v: Float[Array, "Ny Nx"] | CField,
     ops: GridOps,
-    *,
-    interior: bool = True,
 ) -> Float[Array, ""]:
     r"""Root-mean-square horizontal divergence ``sqrt(<(∇·u)²>)``.
 
@@ -70,19 +72,21 @@ def rms_divergence(
     geostrophic flow it should stay near zero; a growing value flags
     spurious compressibility or numerical noise.
 
+    It is :func:`diagnostix.skill.rms_divergence` on ``ops``'s grid and mask:
+    ``∇·u`` at the T points inside the ghost ring, averaged over the wet ones,
+    weighted by cell area.
+
     Args:
         u: x-velocity field on its C-grid points, shape ``(Ny, Nx)``.
         v: y-velocity field on its C-grid points, shape ``(Ny, Nx)``.
-        ops: The model's ``gridax.GridOps``; its :meth:`divergence` lowers
-            ``(u, v)`` to ``∇·u`` at tracer points.
-        interior: Drop the one-cell ghost halo before reducing (default).
+        ops: The model's ``gridax.GridOps``, whose grid (a
+            ``CartesianCGrid2D`` or ``SphericalCGrid2D``) and mask are used.
 
     Returns:
         Scalar RMS divergence (same units as ``∇·u``, i.e. 1/s for m/s
         velocities on a metre grid).
     """
-    div = _interior(ops.divergence(u, v), interior=interior)
-    return jnp.sqrt(jnp.mean(div**2))
+    return skill.rms_divergence(values(u), values(v), ops.grid, mask=ops.mask)
 
 
 def total_enstrophy(
@@ -141,13 +145,7 @@ def kinetic_energy(
     return 0.5 * jnp.sum(ui**2 + vi**2) * cell_area
 
 
-def geostrophic_imbalance(
-    model: Any,
-    state: State,
-    *,
-    interior: bool = True,
-    eps: float = 1e-30,
-) -> Float[Array, ""]:
+def geostrophic_imbalance(model: Any, state: State) -> Float[Array, ""]:
     r"""Dimensionless ageostrophic fraction of a shallow-water-type state.
 
     Geostrophic balance is ``f x u = -g ∇η`` — equivalently, the
@@ -159,40 +157,39 @@ def geostrophic_imbalance(
 
     and returns ``rms(r) / rms(coriolis)`` — 0 for a perfectly geostrophic
     flow, O(1) when ageostrophic accelerations rival the Coriolis term.
-    Reusing ``model.ops`` keeps the residual exactly
-    consistent with the balance the model integrates around (staggering,
-    masks and the β-plane ``f`` field all included).
+
+    It is :func:`diagnostix.skill.geostrophic_imbalance` on the model's
+    ``CartesianCGrid2D``, with the model's mask, ``f_field`` (at T) and
+    gravity: each residual stays on its own face, ``gridax.coriolis`` and
+    ``gridax.gradient`` are the operators the model's ``ops`` call, and the
+    means are over the wet U and V points inside the ghost ring, weighted by
+    area. So the residual is consistent with the balance the model integrates
+    around (staggering, masks and the β-plane ``f`` field all included).
 
     Args:
-        model: A shallow-water-type model exposing ``ops``, ``f_field`` and
+        model: A shallow-water-type model on a ``CartesianCGrid2D``, exposing
+            ``grid``, ``ops`` (for its mask), ``f_field`` and
             ``consts.gravity``.
         state: A state with ``h`` (height perturbation η), ``u`` and ``v``.
-        interior: Drop the one-cell ghost halo before reducing (default).
-        eps: Floor added to the denominator to keep a motionless state
-            (zero Coriolis term) finite.
 
     Returns:
-        Scalar ageostrophic fraction in ``[0, ∞)``.
+        Scalar ageostrophic fraction in ``[0, ∞)``. A state of rest (no flow
+        and a flat height) gives 0.0; a state with no flow but a slope in
+        height has no Coriolis term to compare with and gives NaN.
     """
-    g = model.consts.gravity
-    h, u, v = state.h, state.u, state.v
-
-    # Leading-order momentum balance terms, on their native C-grid points.
-    dh_dx = model.ops.difference(h, axis="x", src="T", dst="U")
-    dh_dy = model.ops.difference(h, axis="y", src="T", dst="V")
-    cor_u, cor_v = model.ops.coriolis(u, v, f=placed(model.f_field, u, "T"))
-
-    def residual_of(gradient: Array, coriolis: Array) -> Array:
-        return -g * gradient + coriolis
-
-    res_u = _interior(each(residual_of, dh_dx, cor_u), interior=interior)
-    res_v = _interior(each(residual_of, dh_dy, cor_v), interior=interior)
-    cor_u_i = _interior(cor_u, interior=interior)
-    cor_v_i = _interior(cor_v, interior=interior)
-
-    residual = jnp.sqrt(jnp.mean(res_u**2) + jnp.mean(res_v**2))
-    scale = jnp.sqrt(jnp.mean(cor_u_i**2) + jnp.mean(cor_v_i**2))
-    return residual / (scale + eps)
+    h, u, v = values(state.h), values(state.u), values(state.v)
+    imbalance = skill.geostrophic_imbalance(
+        u,
+        v,
+        h,
+        model.grid,
+        f=values(model.f_field),
+        gravity=model.consts.gravity,
+        mask=model.ops.mask,
+    )
+    # a state of rest is in balance; the score is 0 / 0 there
+    at_rest = jnp.all(u == 0) & jnp.all(v == 0) & jnp.all(h == h.ravel()[0])
+    return jnp.where(at_rest, 0.0, imbalance)
 
 
 def qg_balance_residual(model: Any, state: State) -> Float[Array, ""]:
