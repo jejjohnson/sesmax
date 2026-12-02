@@ -35,7 +35,7 @@ import jax
 import paramax
 from jaxtyping import PyTree
 
-from sesmax_core._src.model import Model
+from sesmax_core._src.model import Model, _ModelVectorField
 
 
 class TransformedModel(Model):
@@ -98,9 +98,10 @@ class TransformedModel(Model):
     ) -> PyTree:
         """Tendency in the encoded coordinates, ``J_enc(x) f(x, t)``.
 
-        The inner tendency is taken at the decoded state ``x = decode(z)`` and
-        pushed through the encoder's Jacobian at that state by one
-        forward-mode product, so no Jacobian is formed.
+        The inner tendency is taken at the decoded state ``x = decode(z)``,
+        with the inner model's boundary conditions applied to it as
+        :meth:`build_terms` does, and pushed through the encoder's Jacobian at
+        that state by one forward-mode product, so no Jacobian is formed.
 
         Args:
             t: Time, in the inner model's units.
@@ -110,7 +111,7 @@ class TransformedModel(Model):
         Returns:
             The tendency ``dz/dt``, with the structure of ``z``.
         """
-        return _push_forward(self.inner.vector_field, self.encode, self.decode)(
+        return _push_forward(_ModelVectorField(self.inner), self.encode, self.decode)(
             t, state, args
         )
 
@@ -174,6 +175,10 @@ class TransformedModel(Model):
 
             s(x) = J_enc(x) f(x, t) - J_enc(x̂) f(x̂, t),    x̂ = decode(encode(x)).
 
+        Both tendencies are taken with the inner model's boundary conditions
+        applied, so a decoder that leaves the ghost cells empty is not a
+        truncation.
+
         For a basis ``x = μ + Φ z`` with orthonormal columns this is
         ``Φᵀ f(x) - Φᵀ f(μ + ΦΦᵀ(x - μ))``, the exchange between the kept modes
         and the dropped ones that a closure would have to supply. It is zero
@@ -211,7 +216,7 @@ class TransformedModel(Model):
         _, encoded_tendency = jax.jvp(
             model.encode,
             (inner_state,),
-            (model.inner.vector_field(t, inner_state, args),),
+            (_ModelVectorField(model.inner)(t, inner_state, args),),
         )
         reduced_tendency = model.vector_field(t, model.encode(inner_state), args)
         return jax.tree_util.tree_map(

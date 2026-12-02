@@ -18,8 +18,9 @@ import pytest
 from jaxtyping import Array, PyTree
 
 from sesmax_core import Model, ScaledModel, StateAffine, TermModel, TransformedModel
+from sesmax_core._src.fields import values
 from sesmax_core.terms import Term, implicit
-from sesmax_testing import L96State, Lorenz96
+from sesmax_testing import Diffusion1D, Diffusion1DState, L96State, Lorenz96
 
 
 N = 36
@@ -336,3 +337,50 @@ def test_imex_split_survives(x40):
     terms = model.build_terms()
     assert isinstance(terms, dfx.MultiTerm)
     assert len(terms.terms) == 2
+
+
+class TestGhostCells:
+    """A decoder that leaves the ghost ring empty, on a model that fills it.
+
+    The encoder keeps every interior value, so the pair is invertible on what
+    the model evolves. Every path of the wrapped model must fill the ghosts of
+    the decoded state as the inner model does, or the boundary cells see zero.
+    Before the fix the residual was 0.23 and ``as_forward_model`` differed
+    from ``step`` by 2.3e-3.
+    """
+
+    NX = 16
+
+    @staticmethod
+    def encode(state: Diffusion1DState) -> Array:
+        return values(state.u)[1:-1]
+
+    @classmethod
+    def decode(cls, z: Array) -> Diffusion1DState:
+        return Diffusion1DState(u=jnp.zeros(cls.NX + 2).at[1:-1].set(z))
+
+    @pytest.fixture
+    def setup(self) -> tuple[Diffusion1D, TransformedModel, Diffusion1DState]:
+        inner = Diffusion1D.create(nx=self.NX)
+        u = jnp.sin(jnp.linspace(0.0, 2.0 * jnp.pi, self.NX + 2))
+        x = inner.apply_boundary_conditions(Diffusion1DState(u=u))
+        model = TransformedModel(inner=inner, encode=self.encode, decode=self.decode)
+        return inner, model, x
+
+    def test_tendency_is_the_inner_tendency_on_the_interior(self, setup):
+        inner, model, x = setup
+        expected = self.encode(inner.vector_field(0.0, x))
+        got = model.vector_field(0.0, self.encode(x))
+        assert jnp.allclose(got, expected, atol=1e-12)
+
+    def test_truncation_residual_is_zero(self, setup):
+        _, model, x = setup
+        assert jnp.max(jnp.abs(model.truncation_residual(0.0, x))) < 1e-12
+
+    def test_forward_model_agrees_with_step(self, setup):
+        inner, model, x = setup
+        z = self.encode(x)
+        stepped = model.step(z, 0.01)
+        forward = model.as_forward_model(dt=0.01, dt0=0.01).step(z, 0.01)
+        assert jnp.allclose(stepped, self.encode(inner.step(x, 0.01)), atol=1e-12)
+        assert jnp.allclose(forward, stepped, atol=1e-12)
