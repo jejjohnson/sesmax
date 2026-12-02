@@ -3,7 +3,8 @@
 ``sesmax_core`` holds the model-agnostic machinery moved from somax (at
 commit ``9cb19b3``): the state and parameter types and their constraints,
 the model base classes, the term algebra, non-dimensionalisation and
-standardisation (``Scales``, ``StateAffine``, ``ScaledModel``), means carried by
+standardisation (``Scales``, ``StateAffine``, ``ScaledModel``), a model in the
+coordinates of an encoder and a decoder (``TransformedModel``), means carried by
 the solve (``Accumulated``), the
 layered-fluid pieces (``ModalTransform``), and the slot a forcing
 enters a model through (``ForcingProtocol``, ``ForcingTerm``); the
@@ -66,6 +67,7 @@ from sesmax_core._src.terms import (
     implicit,
     partition,
 )
+from sesmax_core._src.transformed import TransformedModel
 from sesmax_core._src.types import (
     Diagnostics,
     Params,
@@ -110,6 +112,7 @@ __all__ = [
     "Term",
     "TermFn",
     "TermModel",
+    "TransformedModel",
     "__version__",
     "add_to",
     "add_vector_to",

@@ -19,7 +19,7 @@ The [capability index](capabilities.md) lists every public name on one page, wit
 | [Types and models](core.md) | `State`, `Params`, `PhysConsts`, `Diagnostics`; `frozen`, `as_parameter`, `trainable_mask`; `Model`, `TermModel`; `Accumulated`, `AccumulatedState` |
 | [Terms](terms.md) | `Term`, `TermFn`, `Sum`, `Scaled`, `Compose`, `explicit`, `implicit`, `partition`, `build_diffrax_terms`, `OperatorTerm` |
 | [Forcing](forcing.md) | `ForcingProtocol` and the constant and interpolated forcings; `ForcingTerm`, `add_to`, `add_vector_to`; `Covariates` |
-| [Scales](scales.md) | `Scales`, `StateAffine`, `ScaledModel` |
+| [Scales](scales.md) | `Scales`, `StateAffine`, `ScaledModel`, `TransformedModel` |
 | [Layered fluids](gfd.md) | `StratificationProfile`, `ModalTransform`, `streamfunction_from_vorticity`, `pressure_from_divergence`, `pv_inversion`; `resolve_burger`, `burger_to_g_prime`, `resolve_burger_spherical` |
 | [Vertical modes](vertical.md) | `build_coupling_matrix`, `decompose_vertical_modes`, `layer_to_mode`, `mode_to_layer`, `multilayer`, `barotropic_filter` |
 | [Domains](domain.md) | `Domain`, `TimeDomain` |
