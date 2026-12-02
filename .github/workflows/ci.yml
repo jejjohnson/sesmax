@@ -8,36 +8,207 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the run of its previous commit; runs on
+# main are never cancelled, so every merged commit is tested.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  # Decide which packages' tests run, and on which Python versions.
+  #
+  # On main every package runs on 3.12 and 3.13. On a pull request only the
+  # packages its changes can reach run, on 3.13. A package's tests run when its
+  # own sources, tests or pyproject change, or those of a package they import:
+  #   - shared config (pyproject.toml, uv.lock, .python-version, this workflow),
+  #     sesmax-core or sesmax-testing runs every package (every package's tests
+  #     import the core, and the core's tests import sesmax_testing's toys);
+  #   - sesmax-param runs param, experiment and ocean;
+  #   - sesmax-ocean runs ocean and experiment (experiment's tests run ocean
+  #     models);
+  #   - sesmax-experiment runs experiment.
+  # The workspace checks (tests/: tiers, the capability index, the docs build
+  # script, the ocean run configs) run on any change to a package, tests/,
+  # scripts/ or the docs configuration. A README, a CHANGELOG or a docs page
+  # alone runs no tests.
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+      any: ${{ steps.select.outputs.any }}
+      root: ${{ steps.select.outputs.root }}
+    steps:
+      - name: Classify changed paths
+        id: filter
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@v4
+        with:
+          filters: |
+            shared:
+              - pyproject.toml
+              - uv.lock
+              - .python-version
+              - .github/workflows/ci.yml
+            core:
+              - packages/sesmax-core/src/**
+              - packages/sesmax-core/tests/**
+              - packages/sesmax-core/pyproject.toml
+            testing:
+              - packages/sesmax-testing/src/**
+              - packages/sesmax-testing/tests/**
+              - packages/sesmax-testing/pyproject.toml
+            param:
+              - packages/sesmax-param/src/**
+              - packages/sesmax-param/tests/**
+              - packages/sesmax-param/pyproject.toml
+            ocean:
+              - packages/sesmax-ocean/src/**
+              - packages/sesmax-ocean/tests/**
+              - packages/sesmax-ocean/configs/**
+              - packages/sesmax-ocean/pyproject.toml
+            experiment:
+              - packages/sesmax-experiment/src/**
+              - packages/sesmax-experiment/tests/**
+              - packages/sesmax-experiment/pyproject.toml
+            root:
+              - packages/*/src/**
+              - packages/*/pyproject.toml
+              - packages/sesmax-ocean/configs/**
+              - tests/**
+              - scripts/**
+              - docs/api/capabilities.md
+              - docs/myst.yml
+              - mkdocs.yml
+      - name: Select packages and Python versions
+        id: select
+        env:
+          EVENT: ${{ github.event_name }}
+          SHARED: ${{ steps.filter.outputs.shared }}
+          CORE: ${{ steps.filter.outputs.core }}
+          TESTING: ${{ steps.filter.outputs.testing }}
+          PARAM: ${{ steps.filter.outputs.param }}
+          OCEAN: ${{ steps.filter.outputs.ocean }}
+          EXPERIMENT: ${{ steps.filter.outputs.experiment }}
+          ROOT: ${{ steps.filter.outputs.root }}
+        run: |
+          all="sesmax-core sesmax-testing sesmax-param sesmax-ocean sesmax-experiment"
+          root="false"
+          if [[ "$EVENT" != "pull_request" ]]; then
+            packages="$all"
+            pythons="3.12 3.13"
+            root="true"
+          elif [[ "$SHARED" == "true" || "$CORE" == "true" || "$TESTING" == "true" ]]; then
+            packages="$all"
+            pythons="3.13"
+            root="true"
+          else
+            packages=""
+            [[ "$PARAM" == "true" ]] && packages+=" sesmax-param sesmax-ocean sesmax-experiment"
+            [[ "$OCEAN" == "true" ]] && packages+=" sesmax-ocean sesmax-experiment"
+            [[ "$EXPERIMENT" == "true" ]] && packages+=" sesmax-experiment"
+            [[ "$ROOT" == "true" ]] && root="true"
+            pythons="3.13"
+          fi
+          matrix=$(jq -cn --arg pkgs "$packages" --arg pys "$pythons" '
+            ($pkgs | split(" ") | map(select(length > 0)) | unique) as $p
+            | ($pys | split(" ")) as $v
+            | {include: [$p[] as $pkg | $v[] as $py | {package: $pkg, python: $py}]}')
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          if [[ $(jq '.include | length' <<< "$matrix") -gt 0 ]]; then
+            echo "any=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "any=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "root=$root" >> "$GITHUB_OUTPUT"
+          echo "Selected: $matrix; workspace checks: $root"
+
+  # One job per package and Python version, in parallel: the package's tests
+  # and the doctests of its sources, fast tier only (the slow tier runs in
+  # full-tests.yml). Each job measures and gates the coverage of its own
+  # package, at the workspace's fail_under.
   test:
+    name: test (${{ matrix.package }}, ${{ matrix.python }})
+    needs: changes
+    if: needs.changes.outputs.any == 'true'
     runs-on: ubuntu-latest
     strategy:
-      matrix:
-        python-version: ["3.12", "3.13"]
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.changes.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: ${{ matrix.python }}
+          enable-cache: true
       - name: Install dependencies
         # The dev group installs every workspace package (as editable members).
         run: uv sync --group dev
       - name: Run tests with coverage
-        # The slow tier (gradients through long integrations) runs in
-        # full-tests.yml; packages/sesmax-core/tests/conftest.py tags it.
-        run: uv run pytest -v -m "not slow"
+        env:
+          PACKAGE: ${{ matrix.package }}
+        run: |
+          module="${PACKAGE//-/_}"
+          uv run pytest -v -m "not slow" \
+            -o addopts="--import-mode=importlib --doctest-modules" \
+            --cov="$module" \
+            --cov-report=term-missing \
+            --cov-report=xml:coverage.xml \
+            "packages/$PACKAGE/tests" "packages/$PACKAGE/src/$module"
       - name: Upload coverage report
-        if: matrix.python-version == '3.12'
+        if: matrix.python == '3.13'
         uses: actions/upload-artifact@v7
         with:
-          name: coverage-report
+          name: coverage-${{ matrix.package }}
           path: coverage.xml
       - name: Upload coverage to Codecov
-        if: matrix.python-version == '3.12'
+        if: matrix.python == '3.13'
         uses: codecov/codecov-action@v7
         with:
           files: ./coverage.xml
+          flags: ${{ matrix.package }}
           fail_ci_if_error: false
+
+  # The workspace checks in tests/: the tiers, the capability index, the docs
+  # build script and the ocean run configs.
+  workspace:
+    name: test (workspace)
+    needs: changes
+    if: needs.changes.outputs.root == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.13"
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --group dev
+      - name: Run the workspace checks
+        run: |
+          uv run pytest -v -m "not slow" \
+            -o addopts="--import-mode=importlib --doctest-modules" tests
+
+  # One stable check that summarises the matrix: it passes when every selected
+  # test job passed, or when the change needed no tests.
+  tests-passed:
+    name: Tests passed
+    if: always()
+    needs: [changes, test, workspace]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the test jobs
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          TEST: ${{ needs.test.result }}
+          WORKSPACE: ${{ needs.workspace.result }}
+        run: |
+          echo "changes: $CHANGES, test: $TEST, workspace: $WORKSPACE"
+          [[ "$CHANGES" == "success" ]] || exit 1
+          [[ "$TEST" == "success" || "$TEST" == "skipped" ]] || exit 1
+          [[ "$WORKSPACE" == "success" || "$WORKSPACE" == "skipped" ]] || exit 1
 
   # Each package installed alone into a clean venv, with no workspace around
   # it: proves its base install is complete, that it imports no package above
