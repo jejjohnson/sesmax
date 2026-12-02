@@ -28,7 +28,7 @@ from gridax.stencils import interior
 from jaxtyping import Array, Float, PyTree
 
 from sesmax_core import as_parameter
-from sesmax_core.fields import tendency_of
+from sesmax_core.fields import tendency_of, values
 from sesmax_param._src.parameterizations._base import Parameterization
 
 
@@ -68,7 +68,7 @@ def _velocity(
     and on the dry faces is zero, with ``jnp.where`` so that a NaN on land never
     reaches a strain or a gradient.
     """
-    u, v = (jnp.asarray(getattr(state, name)) for name in fields)
+    u, v = (jnp.asarray(values(getattr(state, name))) for name in fields)
     if wall == "periodic":
         u = gridax.fill_ghosts(u, grid, _PERIODIC, stagger="U")
         v = gridax.fill_ghosts(v, grid, _PERIODIC, stagger="V")
