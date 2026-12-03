@@ -673,7 +673,7 @@ Every public name in `sesmax_core`, `sesmax_experiment`, `sesmax_ocean`, `sesmax
 
 ## `sesmax_ocean.spherical`
 
-### Barotropic quasi-geostrophic flow on a sphere. (`sesmax_ocean._src.spherical.qg`)
+### Barotropic quasi-geostrophic flow on a sphere: the model, its state and diagnostics. (`sesmax_ocean._src.spherical.qg`)
 
 | Name | Kind | What it does |
 |---|---|---|
@@ -683,11 +683,11 @@ Every public name in `sesmax_core`, `sesmax_experiment`, `sesmax_ocean`, `sesmax
 | `SphericalQGPhysConsts` | class | Physical constants for the spherical QG model. |
 | `SphericalQGState` | class | State for the spherical barotropic QG model. |
 
-### Single-layer shallow water on a sphere (vector-invariant form). (`sesmax_ocean._src.spherical.swm`)
+### Single-layer shallow water on a sphere (vector-invariant form), and its state. (`sesmax_ocean._src.spherical.swm`)
 
 | Name | Kind | What it does |
 |---|---|---|
-| `SphericalSWM` | class | Shallow water on a sphere, vector-invariant form. |
+| `SphericalSWM` | class | Shallow water on a sphere, in vector-invariant form, on a C-grid. |
 | `SphericalSWMDiagnostics` | class | Diagnostics for the spherical shallow water model. |
 | `SphericalSWMParams` | class | Differentiable parameters for the spherical shallow water model. |
 | `SphericalSWMPhysConsts` | class | Physical constants for the spherical shallow water model. |

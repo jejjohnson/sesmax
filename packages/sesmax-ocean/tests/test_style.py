@@ -41,9 +41,6 @@ AWAITING_RESTYLE: frozenset[str] = frozenset(
         "scenarios/scenarios.py",
         "scenarios/sphere.py",
         "scenarios/types.py",
-        "spherical/_geometry.py",
-        "spherical/qg.py",
-        "spherical/swm.py",
     }
 )
 

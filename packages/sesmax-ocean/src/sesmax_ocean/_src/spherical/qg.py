@@ -1,4 +1,8 @@
-"""Barotropic quasi-geostrophic flow on a sphere."""
+"""Barotropic quasi-geostrophic flow on a sphere: the model, its state and diagnostics.
+
+∂ₜq = −∇·((q + f) u) + ν ∇²q − κ q + τ₀ F, with f = 2Ω sin φ, the flow
+u = (−(1/R) ∂_φψ, (1/(R cos φ)) ∂_λψ) and ψ from ∇²ψ = q on the sphere.
+"""
 
 from __future__ import annotations
 
@@ -61,27 +65,42 @@ _FLAT = BC(x=Periodic(), y=Neumann())
 class SphericalQGState(State):
     """State for the spherical barotropic QG model.
 
-    Args:
-        q: Relative vorticity at T-points, shape ``(Ny, Nx)``. The
-            streamfunction is recovered on the fly by inverting the
-            spherical Laplacian, so ``psi`` is not carried.
+    Attributes:
+        q: The relative vorticity q at T-points, with the ghost ring. The
+            streamfunction ψ is recovered on the fly by inverting the
+            spherical Laplacian, so it is not carried.
+
+    Examples:
+        >>> import jax.numpy as jnp
+        >>> from sesmax_ocean.spherical import SphericalQGState
+        >>> SphericalQGState(q=jnp.zeros((6, 10))).q.shape
+        (6, 10)
     """
 
-    q: Float[Array, "Ny Nx"] | CField
+    q: Float[Array, "y x"] | CField
 
 
 class SphericalQGParams(Params):
     """Differentiable parameters for the spherical QG model.
 
-    Args:
-        lateral_viscosity: Harmonic viscosity coefficient nu (m^2/s).
-        bottom_drag: Linear bottom drag coefficient kappa (1/s).
-        wind_amplitude: Wind stress curl amplitude (1/s^2).
+    Attributes:
+        lateral_viscosity: The harmonic viscosity ν (m²/s).
+        bottom_drag: The linear bottom drag κ (1/s).
+        wind_amplitude: The amplitude τ₀ of the curl of the wind stress (1/s²).
+
+    Examples:
+        ``create`` builds them as leaves that ``jax.grad`` reaches:
+
+        >>> import jax.numpy as jnp
+        >>> from sesmax_ocean.spherical import SphericalQG
+        >>> model = SphericalQG.create(nx=8, ny=4, bottom_drag=1e-7)
+        >>> bool(jnp.isclose(model.params.bottom_drag, 1e-7))
+        True
     """
 
-    lateral_viscosity: Array
-    bottom_drag: Array
-    wind_amplitude: Array
+    lateral_viscosity: Float[Array, ""]
+    bottom_drag: Float[Array, ""]
+    wind_amplitude: Float[Array, ""]
 
 
 class SphericalQGPhysConsts(PhysConsts):
@@ -92,33 +111,52 @@ class SphericalQGPhysConsts(PhysConsts):
     from here, so as a leaf its gradient would be silently zero and a new value
     would change nothing. Rebuild the model to change the radius.
 
-    Args:
-        omega: Planet angular velocity (rad/s).
-        radius: Planet radius (m), static; the grid holds it.
+    Attributes:
+        omega: The angular velocity Ω of the planet (rad/s).
+        radius: The radius R of the planet (m), static; the grid holds it.
+
+    Examples:
+        >>> from sesmax_ocean.spherical import SphericalQGPhysConsts
+        >>> consts = SphericalQGPhysConsts(omega=1.0, radius=1.0)
+        >>> float(consts.omega), consts.radius
+        (1.0, 1.0)
     """
 
-    omega: Array = eqx.field(converter=jnp.asarray, default=SPHERE.rotation_rate)
+    omega: Float[Array, ""] = eqx.field(
+        converter=jnp.asarray, default=SPHERE.rotation_rate
+    )
     radius: float = eqx.field(static=True, default=SPHERE.semi_major)
 
 
 class SphericalQGDiagnostics(Diagnostics):
     """Diagnostics for the spherical QG model.
 
-    Args:
-        kinetic_energy: Area-integrated kinetic energy.
-        enstrophy: Area-integrated enstrophy, the ``q^2`` moment.
-        circulation: Area-integrated relative vorticity.
-        streamfunction: Recovered streamfunction at T-points.
-        relative_vorticity: The state's vorticity field.
+    Attributes:
+        kinetic_energy: ∫ ½ (u² + v²) dA.
+        enstrophy: ∫ ½ q² dA.
+        circulation: ∫ q dA.
+        streamfunction: The streamfunction ψ recovered at T-points.
+        relative_vorticity: The vorticity q of the state.
+
+    Examples:
+        A sphere at rest has no energy:
+
+        >>> import jax.numpy as jnp
+        >>> from sesmax_ocean.spherical import SphericalQG, SphericalQGState
+        >>> model = SphericalQG.create(nx=8, ny=4)
+        >>> rest = SphericalQGState(q=jnp.zeros(model.grid.shape))
+        >>> diagnostics = model.diagnose(rest)
+        >>> float(diagnostics.kinetic_energy), sorted(diagnostics.invariants())
+        (0.0, ['circulation', 'enstrophy', 'kinetic_energy'])
     """
 
-    kinetic_energy: Array
-    enstrophy: Array
-    circulation: Array
-    streamfunction: Float[Array, "Ny Nx"]
-    relative_vorticity: Float[Array, "Ny Nx"]
+    kinetic_energy: Float[Array, ""]
+    enstrophy: Float[Array, ""]
+    circulation: Float[Array, ""]
+    streamfunction: Float[Array, "y x"]
+    relative_vorticity: Float[Array, "y x"]
 
-    def invariants(self) -> dict[str, Array]:
+    def invariants(self) -> dict[str, Float[Array, ""]]:
         """Kinetic energy, enstrophy and circulation."""
         return {
             "kinetic_energy": self.kinetic_energy,
@@ -128,37 +166,32 @@ class SphericalQGDiagnostics(Diagnostics):
 
 
 class SphericalQG(SumOfTerms):
-    r"""Barotropic quasi-geostrophic flow on a sphere.
+    """Barotropic quasi-geostrophic flow on a sphere.
 
-    Advects absolute vorticity ``q + f`` by the non-divergent flow
-    recovered from the streamfunction::
+    It advects the absolute vorticity q + f by the non-divergent flow recovered
+    from the streamfunction:
+    ∂ₜq = −∇·((q + f) u) + ν ∇²q − κ q + τ₀ F,
+    with u = −(1/R) ∂_φψ, v = (1/(R cos φ)) ∂_λψ and ψ from ∇²ψ = q.
 
-        dq/dt = -adv_sphere(q + f, u, v) + nu lap(q) - kappa q + tau curl
+    The planetary vorticity gradient is not a constant here. Advecting the
+    *absolute* vorticity q + f(φ) with f = 2Ω sin φ reproduces
+    β = 2Ω cos φ / R implicitly, so it varies from its maximum at the equator
+    to zero at the poles rather than being frozen at a reference latitude.
 
-    with ``(u, v) = (-1/R dpsi/dlat, 1/(R cos(phi)) dpsi/dlon)`` and
-    ``psi`` from ``lap_sphere(psi) = q``.
+    The inversion is iterative. The spherical Laplacian is not diagonal in any
+    transform a lat-lon grid affords (the cos φ metric couples latitudes), so
+    the DST route the Cartesian model uses does not apply, and the elliptic
+    problem is solved by conjugate gradients against the masked spherical
+    Laplacian.
 
-    The planetary vorticity gradient is not a constant here. Advecting
-    the *absolute* vorticity ``q + f(phi)`` with ``f = 2 Omega sin(phi)``
-    reproduces ``beta = 2 Omega cos(phi)/R`` implicitly, so it varies
-    from its maximum at the equator to zero at the poles rather than
-    being frozen at a reference latitude.
-
-    Inversion is iterative. The spherical Laplacian is not diagonal in
-    any transform a lat-lon grid affords — the ``cos(phi)`` metric
-    couples latitudes — so the DST route the Cartesian model uses does
-    not apply, and the elliptic problem is solved by conjugate
-    gradients against the masked spherical Laplacian.
-
-    Args:
+    Attributes:
         params: Differentiable parameters.
         consts: Physical constants; ``omega`` is a leaf that ``jax.grad``
             reaches and ``radius`` is static, since the grid holds it.
         grid: Spherical Arakawa C-grid.
         ops: gridax's operations on the grid and the mask.
         mask: Optional land/ocean mask (``None`` = all-ocean).
-        sin_lat: ``sin(lat)`` at T-points; ``2 Omega`` times it is the Coriolis
-            field.
+        sin_lat: sin φ at T-points; 2Ω times it is the Coriolis parameter.
         wind_forcing: Normalised wind-stress-curl pattern.
         scheme: Scheme of the advective face values.
         cg_tol: Convergence tolerance for the PV inversion, used for
@@ -166,6 +199,24 @@ class SphericalQG(SumOfTerms):
             is chosen for float32: a tighter absolute tolerance never
             trips, and CG runs to its step cap.
         cg_max_steps: Iteration cap for the PV inversion.
+
+    Examples:
+        A sphere at rest stays at rest:
+
+        >>> import jax.numpy as jnp
+        >>> from sesmax_ocean.spherical import SphericalQG, SphericalQGState
+        >>> model = SphericalQG.create(nx=16, ny=8)
+        >>> rest = SphericalQGState(q=jnp.zeros(model.grid.shape))
+        >>> tendency = model.vector_field(0.0, rest).q
+        >>> tendency.shape, float(jnp.abs(tendency).max())
+        ((10, 18), 0.0)
+
+        The wind spins it up away from the polar walls:
+
+        >>> windy = SphericalQG.create(nx=16, ny=8, wind_amplitude=1e-12)
+        >>> spun = windy.vector_field(0.0, rest).q
+        >>> bool(jnp.abs(spun).max() > 0.0), float(jnp.abs(spun[0]).max())
+        (True, 0.0)
     """
 
     params: SphericalQGParams
@@ -173,48 +224,59 @@ class SphericalQG(SumOfTerms):
     grid: SphericalCGrid2D
     ops: GridOps
     mask: Mask2D | None
-    sin_lat: Float[Array, "Ny Nx"]
-    wind_forcing: Float[Array, "Ny Nx"]
+    sin_lat: Float[Array, "y x"]
+    wind_forcing: Float[Array, "y x"]
     scheme: Scheme = eqx.field(static=True, default=UPWIND)
     cg_tol: float = eqx.field(static=True, default=1e-6)
     cg_max_steps: int = eqx.field(static=True, default=500)
 
     @property
-    def f_field(self) -> Float[Array, "Ny Nx"]:
-        """The Coriolis field ``2 Omega sin(lat)`` at T-points, from ``consts``."""
+    def f_field(self) -> Float[Array, "y x"]:
+        """The Coriolis parameter f = 2Ω sin φ at T-points, from ``consts``."""
         return 2.0 * self.consts.omega * self.sin_lat
 
-    def _masked(self, field: Float[Array, "Ny Nx"]) -> Float[Array, "Ny Nx"]:
+    def _masked(self, field: Float[Array, "y x"]) -> Float[Array, "y x"]:
         """``field`` zeroed on land at T-points."""
         return field if self.mask is None else apply_mask(field, self.mask, at="T")
 
-    def laplacian(self, psi: Float[Array, "Ny Nx"]) -> Float[Array, "Ny Nx"]:
-        """The spherical Laplacian of a field at T-points."""
+    def laplacian(self, psi: Float[Array, "y x"]) -> Float[Array, "y x"]:
+        """∇²ψ, the spherical Laplacian of a field at T-points.
+
+        Examples:
+            A uniform field has no Laplacian:
+
+            >>> import jax.numpy as jnp
+            >>> from sesmax_ocean.spherical import SphericalQG
+            >>> model = SphericalQG.create(nx=8, ny=4)
+            >>> flat = model.laplacian(jnp.ones(model.grid.shape))
+            >>> bool(jnp.allclose(flat[1:-1, 1:-1], 0.0))
+            True
+        """
         return self.ops.laplacian(psi, at="T")
 
-    def _expand(self, unknowns: Float[Array, "Ny_i Nx_i"]) -> Float[Array, "Ny Nx"]:
+    def _expand(self, unknowns: Float[Array, "inner_y inner_x"]) -> Float[Array, "y x"]:
         """Place interior unknowns into a full field with its ghost ring.
 
         Longitude wraps. The polar ghost rows are filled
-        *antisymmetrically*, ``psi_ghost = -psi_adjacent``: this grid
-        is cell-centred, so the wall lies on the face between the
-        ghost centre and the first interior centre, and it is their
-        average that the boundary condition constrains. Zeroing the
-        ghost centre instead would put ``psi = 0`` half a cell outside
-        the wall, shifting the stencil and leaving the recovered flow
-        free to cross it. It removes the constant null space just the
-        same, so CG is still happy.
+        *antisymmetrically*, ψ_ghost = −ψ_adjacent: this grid is
+        cell-centred, so the wall lies on the face between the ghost
+        centre and the first interior centre, and it is their average
+        that the boundary condition constrains. Zeroing the ghost centre
+        instead would put ψ = 0 half a cell outside the wall, shifting
+        the stencil and leaving the recovered flow free to cross it. It
+        removes the constant null space just the same, so CG is still
+        happy.
         """
         full = embed(unknowns, self.grid)
         return fill_ghosts(full, self.grid, _STREAMFUNCTION, stagger="T")
 
-    def invert_pv(self, q: Float[Array, "Ny Nx"]) -> Float[Array, "Ny Nx"]:
-        """Recover the streamfunction from vorticity: ``lap(psi) = q``.
+    def invert_pv(self, q: Float[Array, "y x"]) -> Float[Array, "y x"]:
+        """Recover the streamfunction from the vorticity: ∇²ψ = q.
 
         Three things have to be arranged before conjugate gradients
         will touch this problem, and each was found by it refusing to:
 
-        **The unknowns are the interior only,** with ``psi = 0`` on the
+        **The unknowns are the interior only,** with ψ = 0 on the
         polar ghost rows and longitude wrapping. A Laplacian over the
         whole array has zero rows on the ghost ring and a constant null
         space; the Dirichlet condition removes both, and it is the
@@ -224,12 +286,12 @@ class SphericalQG(SumOfTerms):
         **The operator is area-weighted.** The spherical Laplacian is
         self-adjoint in the area-weighted inner product, not the
         Euclidean one CG assumes: measured directly, the bare operator
-        is 15% asymmetric, while ``area * lap`` is symmetric to machine
+        is 15% asymmetric, while A ∇² is symmetric to machine
         precision and negative definite. CG on the bare operator does
         not converge to anything.
 
         **The right-hand side is normalised.** With an Earth-radius
-        grid the weighted residual sits around ``1e-13``, and CG's
+        grid the weighted residual sits around 1e-13, and CG's
         internal inner products then underflow float32. Solving the
         unit-norm system and rescaling afterwards is exact, since the
         operator is linear.
@@ -244,15 +306,32 @@ class SphericalQG(SumOfTerms):
 
         Returns:
             Streamfunction at T-points, zero on the polar boundary.
+
+        Examples:
+            No vorticity, no streamfunction:
+
+            >>> import jax.numpy as jnp
+            >>> from sesmax_ocean.spherical import SphericalQG
+            >>> model = SphericalQG.create(nx=8, ny=4)
+            >>> psi = model.invert_pv(jnp.zeros(model.grid.shape))
+            >>> psi.shape, float(jnp.abs(psi).max())
+            ((6, 10), 0.0)
         """
+        # A, the cell areas of the unknowns
         weights = interior(area_weights(self.grid), self.grid)
 
-        def matvec(psi: Float[Array, "Ny_i Nx_i"]) -> Float[Array, "Ny_i Nx_i"]:
-            return weights * interior(self.laplacian(self._expand(psi)), self.grid)
+        def matvec(
+            psi: Float[Array, "inner_y inner_x"],
+        ) -> Float[Array, "inner_y inner_x"]:
+            # A ∇²ψ, on the unknowns
+            laplacian = self.laplacian(self._expand(psi))
+            return weights * interior(laplacian, self.grid)
 
+        # b = A q, with no vorticity on land
         rhs = weights * interior(self._masked(q), self.grid)
+        # ‖b‖
         scale = jnp.linalg.norm(rhs)
-        # A zero right-hand side has psi = 0; dividing by its norm would
+        # A zero right-hand side has ψ = 0; dividing by its norm would
         # be 0/0, and CG would be handed NaNs.
         safe_scale = jnp.where(scale == 0.0, 1.0, scale)
         operator = gaussx.as_linear_operator(
@@ -260,23 +339,23 @@ class SphericalQG(SumOfTerms):
             in_structure=jax.ShapeDtypeStruct(rhs.shape, rhs.dtype),
             negative_definite=True,
         )
-        solution, _ = gaussx.linear_solve_with_info(
-            operator,
-            rhs / safe_scale,
-            solver=gaussx.CGSolver(
-                rtol=self.cg_tol, atol=self.cg_tol, max_steps=self.cg_max_steps
-            ),
+        solver = gaussx.CGSolver(
+            rtol=self.cg_tol, atol=self.cg_tol, max_steps=self.cg_max_steps
         )
+        # A ∇²ψ̂ = b / ‖b‖
+        solution, _ = gaussx.linear_solve_with_info(
+            operator, rhs / safe_scale, solver=solver
+        )
+        # ψ = ‖b‖ ψ̂
         return self._expand(solution * scale)
 
     def velocities(
-        self, psi: Float[Array, "Ny Nx"]
-    ) -> tuple[Float[Array, "Ny Nx"], Float[Array, "Ny Nx"]]:
-        """Non-divergent velocity from the streamfunction.
+        self, psi: Float[Array, "y x"]
+    ) -> tuple[Float[Array, "y x"], Float[Array, "y x"]]:
+        """The non-divergent velocity of the streamfunction.
 
-        ``u = -(1/R) dpsi/dlat`` at U-points and
-        ``v = (1/(R cos(phi))) dpsi/dlon`` at V-points, from ``psi``
-        averaged to the corners. It is zero on the walls, so no flow
+        u = −(1/R) ∂_φψ at U-points and v = (1/(R cos φ)) ∂_λψ at V-points,
+        from ψ averaged to the corners. It is zero on the walls, so no flow
         crosses them, and the discrete divergence vanishes.
 
         Args:
@@ -284,30 +363,42 @@ class SphericalQG(SumOfTerms):
 
         Returns:
             ``(u, v)`` on their staggered points.
+
+        Examples:
+            A uniform streamfunction carries no flow:
+
+            >>> import jax.numpy as jnp
+            >>> from sesmax_ocean.spherical import SphericalQG
+            >>> model = SphericalQG.create(nx=8, ny=4)
+            >>> u, v = model.velocities(jnp.ones(model.grid.shape))
+            >>> float(jnp.abs(u[1:-1, 1:-1]).max()), u.shape
+            (0.0, (6, 10))
         """
-        u, v = self.ops.grad_perp(psi, at="T")
+        # (u, v) = (−(1/R) ∂_φψ, (1/(R cos φ)) ∂_λψ)
+        zonal, meridional = self.ops.grad_perp(psi, at="T")
         return (
-            fill_ghosts(u, self.grid, _WRAP, stagger="U"),
-            fill_ghosts(v, self.grid, _WRAP, stagger="V"),
+            fill_ghosts(zonal, self.grid, _WRAP, stagger="U"),
+            fill_ghosts(meridional, self.grid, _WRAP, stagger="V"),
         )
 
     def _advection(
         self,
-        q: Float[Array, "Ny Nx"],
-        u: Float[Array, "Ny Nx"],
-        v: Float[Array, "Ny Nx"],
-    ) -> Float[Array, "Ny Nx"]:
-        """``-div(q u)``, with no flux through the walls."""
+        q: Float[Array, "y x"],
+        u: Float[Array, "y x"],
+        v: Float[Array, "y x"],
+    ) -> Float[Array, "y x"]:
+        """−∇·(q u), with no flux through the walls."""
         return self.ops.advect(q, u, v, scheme=self.scheme, bc=_FLAT)
 
     def _laplacian_of_vorticity(self, q: Any) -> Any:
         """The Laplacian of the vorticity, with no flux through the walls."""
-        q = fill_ghosts(q, self.grid, _FLAT, stagger="T")
-        return self.ops.laplacian(q, at="T")
+        filled = fill_ghosts(q, self.grid, _FLAT, stagger="T")
+        # ∇²q
+        return self.ops.laplacian(filled, at="T")
 
     @property
     def terms(self) -> Term:
-        """The right-hand side as a sum: ``dynamics + wind + viscosity + drag``.
+        """The right-hand side as a sum: dynamics + wind + viscosity + drag.
 
         Each piece is a property that reads the model's leaves, so a subclass
         replaces one law by overriding one property; ``vector_field`` holds the
@@ -324,34 +415,39 @@ class SphericalQG(SumOfTerms):
     def dynamics(
         self, t: float, state: PyTree, args: PyTree | None = None
     ) -> SphericalQGState:
-        """The advection of the absolute vorticity, where beta comes from."""
-        q = values(state.q)
-        psi = self.invert_pv(q)
-        u, v = self.velocities(psi)
-        advection = self._advection(q + self.f_field, u, v)
+        """The advection of the absolute vorticity, where β comes from."""
+        vorticity = values(state.q)
+        # ψ from ∇²ψ = q
+        streamfunction = self.invert_pv(vorticity)
+        zonal, meridional = self.velocities(streamfunction)
+        # q + f
+        absolute = vorticity + self.f_field
+        # −∇·((q + f) u)
+        advection = self._advection(absolute, zonal, meridional)
         return SphericalQGState(q=placed(advection, state.q, "T"))
 
     @property
     def wind(self) -> ForcingTerm:
-        """The wind, ``τ₀ F``, masked at T-points.
+        """The wind, τ₀ F, masked at T-points.
 
         Like every other operator here: an unmasked source would inject
         vorticity over land, and nothing projects it back out of the saved
         state.
         """
-        field = self.params.wind_amplitude * self._masked(self.wind_forcing)
-        return ForcingTerm(ConstantForcing(field), place=add_to("q"))
+        # τ₀ F, zero on land
+        curl = self.params.wind_amplitude * self._masked(self.wind_forcing)
+        return ForcingTerm(ConstantForcing(curl), place=add_to("q"))
 
     @property
     def viscosity(self) -> LateralViscosity:
-        """The lateral viscosity ``nu ∇²q``, with the metric of the sphere."""
+        """The lateral viscosity ν ∇²q, with the metric of the sphere."""
         return LateralViscosity(
             self.params.lateral_viscosity, self._laplacian, fields=(("q", "T"),)
         )
 
     @property
     def drag(self) -> BottomDrag:
-        """The linear bottom drag on the vorticity, ``-κ q``."""
+        """The linear bottom drag on the vorticity, −κ q."""
         return BottomDrag(self.params.bottom_drag, fields=("q",))
 
     def _laplacian(self, q: Any, at: str) -> Any:
@@ -361,9 +457,9 @@ class SphericalQG(SumOfTerms):
     def vector_field(
         self, t: float, state: PyTree, args: PyTree | None = None
     ) -> SphericalQGState:
-        """Compute the vorticity tendency, the sum :attr:`terms`."""
+        """The tendency of the vorticity, the sum :attr:`terms`."""
 
-        def hold(dq_dt: Array) -> Array:
+        def hold(dq_dt: Float[Array, "y x"]) -> Float[Array, "y x"]:
             # Same reason as the shallow-water model: the polar rows carry
             # a Dirichlet condition that the integrator does not reapply to
             # the returned state, so the tendency there has to be zero for
@@ -374,27 +470,32 @@ class SphericalQG(SumOfTerms):
 
     def apply_boundary_conditions(self, state: PyTree) -> SphericalQGState:
         """Periodic in longitude, zero vorticity on the polar edges."""
-        q = embed(interior(state.q, self.grid), self.grid)
-        return SphericalQGState(q=fill_ghosts(q, self.grid, _WRAP, stagger="T"))
+        inside = interior(state.q, self.grid)
+        vorticity = embed(inside, self.grid)
+        filled = fill_ghosts(vorticity, self.grid, _WRAP, stagger="T")
+        return SphericalQGState(q=filled)
 
     def diagnose(self, state: PyTree) -> SphericalQGDiagnostics:
-        """Area-weighted energy, enstrophy and circulation."""
-        q = values(state.q)
-        psi = self.invert_pv(q)
-        u, v = self.velocities(psi)
+        """The area-weighted energy, enstrophy and circulation."""
+        vorticity = values(state.q)
+        streamfunction = self.invert_pv(vorticity)
+        zonal, meridional = self.velocities(streamfunction)
 
-        u_on_T = self.ops.interpolate(u, src="U", dst="T")
-        v_on_T = self.ops.interpolate(v, src="V", dst="T")
-        ke = 0.5 * area_sum(u_on_T**2 + v_on_T**2, self.grid)
-        enstrophy = 0.5 * area_sum(q**2, self.grid)
-        circulation = area_sum(q, self.grid)
+        zonal_at_t = self.ops.interpolate(zonal, src="U", dst="T")
+        meridional_at_t = self.ops.interpolate(meridional, src="V", dst="T")
+        # ∫ ½ (u² + v²) dA
+        kinetic = 0.5 * area_sum(zonal_at_t**2 + meridional_at_t**2, self.grid)
+        # ∫ ½ q² dA
+        enstrophy = 0.5 * area_sum(vorticity**2, self.grid)
+        # ∫ q dA
+        circulation = area_sum(vorticity, self.grid)
 
         return SphericalQGDiagnostics(
-            kinetic_energy=ke,
+            kinetic_energy=kinetic,
             enstrophy=enstrophy,
             circulation=circulation,
-            streamfunction=psi,
-            relative_vorticity=q,
+            streamfunction=streamfunction,
+            relative_vorticity=vorticity,
         )
 
     @staticmethod
@@ -410,23 +511,17 @@ class SphericalQG(SumOfTerms):
         lon_range: tuple[float, float] = (0.0, 360.0),
         **create_kw: Any,
     ) -> tuple[SphericalQG, Scales]:
-        r"""Build the model from dimensionless numbers instead of SI coefficients.
+        """Build the model from dimensionless numbers instead of SI coefficients.
 
-        Non-dimensional form
-        --------------------
-        Scale set: **planetary** (:meth:`sesmax_core.Scales.planetary`), with
-        ``a = Omega = 1``, so ``T = 1/Omega = 1``, ``f0 = 2 Omega = 2``
-        and ``U = 2 Omega a Ro = 2 Ro``. The vorticity the state
-        carries is then ``O(U/a) = O(2 Ro)``.
+        The scale set is planetary (:meth:`sesmax_core.Scales.planetary`), with
+        a = Ω = 1, so T = 1/Ω = 1, f₀ = 2Ω = 2 and U = 2Ω a Ro = 2 Ro. The
+        vorticity the state carries is then O(U/a) = O(2 Ro). The dimensionless
+        numbers and what each sets in ``create``:
 
-        ==================  ==================================  ====================
-        Input               Definition                          ``create()`` kwarg
-        ==================  ==================================  ====================
-        ``rossby``          :math:`Ro = U/(2\Omega a)`           sets ``U``
-        ``ekman``           :math:`\kappa/(2\Omega)`             ``bottom_drag``
-        ``ekman_lateral``   :math:`\nu/(2\Omega a^2)`            ``lateral_viscosity``
-        ``wind_hat``        :math:`a\tau_0/(2\Omega U)`          ``wind_amplitude``
-        ==================  ==================================  ====================
+        - ``rossby``: Ro = U/(2Ω a), which sets U.
+        - ``ekman``: κ/(2Ω), which sets ``bottom_drag``.
+        - ``ekman_lateral``: ν/(2Ω a²), which sets ``lateral_viscosity``.
+        - ``wind_hat``: τ̂ = a τ₀/(2Ω U), which sets ``wind_amplitude``.
 
         There is no Burger number here and no ``g``: the barotropic QG
         model is rigid-lid, so it has no gravity wave and no
@@ -434,15 +529,14 @@ class SphericalQG(SumOfTerms):
         to :class:`SphericalSWM`.
 
         Neither is there a ``beta_hat``. On a sphere the planetary
-        vorticity gradient is fixed by the geometry —
-        ``beta = 2 Omega cos(phi)/a``, which is ``cos(phi)`` in these
-        units — so it is not a free dimensionless number the way it is
-        on a beta plane.
+        vorticity gradient is fixed by the geometry, β = 2Ω cos φ / a,
+        which is 2 cos φ in these units, so it is not a free
+        dimensionless number the way it is on a β-plane.
 
         Args:
             nx: Interior cells in longitude.
             ny: Interior cells in latitude.
-            rossby: Rossby number; sets the velocity scale.
+            rossby: The Rossby number Ro, which sets the velocity scale.
             ekman: Linear bottom-drag Ekman number.
             ekman_lateral: Lateral-viscosity Ekman number.
             wind_hat: Dimensionless wind-stress-curl amplitude.
@@ -457,7 +551,8 @@ class SphericalQG(SumOfTerms):
         Raises:
             ValueError: If a dimensionless input is out of range.
 
-        Example:
+        Examples:
+            >>> from sesmax_ocean.spherical import SphericalQG
             >>> model, scales = SphericalQG.from_nondimensional(
             ...     nx=64,
             ...     ny=32,
@@ -476,11 +571,16 @@ class SphericalQG(SumOfTerms):
             wind_hat=wind_hat,
         )
 
-        # Unit scales: a = Omega = 1, so f0 = 2 and U = 2 Ro. The wind
-        # enters as a vorticity tendency, so it carries f0 * U/a rather
-        # than the f0 * U of a momentum forcing.
+        # Unit scales: a = Ω = 1, so f₀ = 2 and U = 2 Ro. The wind
+        # enters as a vorticity tendency, so it carries f₀ U/a rather
+        # than the f₀ U of a momentum forcing.
         f0 = 2.0
-        vorticity_scale = f0 * rossby  # = U / a
+        # U / a = f₀ Ro
+        vorticity_scale = f0 * rossby
+        # ν = f₀ Ek_lateral, κ = f₀ Ek, τ₀ = τ̂ f₀ U/a
+        viscosity = f0 * ekman_lateral
+        drag = f0 * ekman
+        wind_amplitude = wind_hat * f0 * vorticity_scale
         model = SphericalQG.create(
             nx=nx,
             ny=ny,
@@ -488,9 +588,9 @@ class SphericalQG(SumOfTerms):
             lat_range=lat_range,
             radius=1.0,
             omega=1.0,
-            lateral_viscosity=f0 * ekman_lateral,
-            bottom_drag=f0 * ekman,
-            wind_amplitude=wind_hat * f0 * vorticity_scale,
+            lateral_viscosity=viscosity,
+            bottom_drag=drag,
+            wind_amplitude=wind_amplitude,
             **create_kw,
         )
         scales = Scales.planetary(a=1.0, Omega=1.0, H=1.0, rossby=rossby)
@@ -512,7 +612,7 @@ class SphericalQG(SumOfTerms):
         mask: Mask2D | None = None,
         cg_tol: float = 1e-6,
         cg_max_steps: int = 500,
-        wind_forcing: Float[Array, "Ny Nx"] | None = None,
+        wind_forcing: Float[Array, "y x"] | None = None,
     ) -> SphericalQG:
         """Convenience factory.
 
@@ -521,12 +621,13 @@ class SphericalQG(SumOfTerms):
             ny: Interior cells in latitude.
             lon_range: ``(lon_min, lon_max)`` in degrees.
             lat_range: ``(lat_min, lat_max)`` in degrees.
-            radius: Planet radius (m).
-            omega: Planet angular velocity (rad/s).
-            lateral_viscosity: Harmonic viscosity (m^2/s).
-            bottom_drag: Linear bottom drag (1/s).
-            wind_amplitude: Wind-stress-curl amplitude (1/s^2).
-            wind_profile: ``"zonal"`` gives a ``-sin(2 lat)`` curl;
+            radius: The radius R of the planet (m).
+            omega: The angular velocity Ω of the planet (rad/s).
+            lateral_viscosity: The harmonic viscosity ν (m²/s).
+            bottom_drag: The linear bottom drag κ (1/s).
+            wind_amplitude: The amplitude τ₀ of the curl of the wind
+                stress (1/s²).
+            wind_profile: ``"zonal"`` gives the curl F = −sin 2φ;
                 ``"none"`` gives no pattern.
             scheme: Scheme of the advective face values.
             mask: Optional land/ocean mask.
@@ -541,6 +642,24 @@ class SphericalQG(SumOfTerms):
 
         Returns:
             A ``SphericalQG`` instance.
+
+        Raises:
+            GeometryError: If ``lon_range`` is not the whole globe, or
+                ``lat_range`` reaches a pole.
+
+        Examples:
+            >>> from sesmax_ocean.spherical import SphericalQG
+            >>> SphericalQG.create(nx=16, ny=8).grid.shape
+            (10, 18)
+
+            A band must stop short of the poles:
+
+            >>> SphericalQG.create(
+            ...     lat_range=(-90.0, 90.0)
+            ... )  # doctest: +IGNORE_EXCEPTION_DETAIL
+            Traceback (most recent call last):
+            ...
+            GeometryError: SphericalQG.create: lat_range=(-90.0, 90.0) reaches a pole
         """
         context = "SphericalQG.create"
         require_global_longitude(context, lon_range)
@@ -554,14 +673,15 @@ class SphericalQG(SumOfTerms):
         )
         consts = SphericalQGPhysConsts(omega=omega, radius=radius)
 
-        lat_T = latitudes(grid)
-        sin_lat = jnp.sin(lat_T)
+        latitude = latitudes(grid)
+        sin_lat = jnp.sin(latitude)
         if wind_forcing is not None:
             wind_forcing = jnp.asarray(wind_forcing)
         elif wind_profile == "none":
-            wind_forcing = jnp.zeros_like(lat_T)
+            wind_forcing = jnp.zeros_like(latitude)
         else:
-            wind_forcing = -jnp.sin(2.0 * lat_T)
+            # F = −sin 2φ
+            wind_forcing = -jnp.sin(2.0 * latitude)
 
         return SphericalQG(
             params=params,
