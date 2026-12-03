@@ -36,7 +36,13 @@ Name = Annotated[BasinName, Parameter(help="The basin.")]
 
 
 def bundle_path(name: str) -> Path:
-    """Where the bundle of a basin is, from the directory of ``dvc.yaml``."""
+    """Where the bundle of a basin is, from the directory of ``dvc.yaml``.
+
+    Examples:
+        >>> from sesmax_ocean._src.basins.commands import bundle_path
+        >>> bundle_path("med_sea").as_posix()
+        'data/basin/med_sea.zarr'
+    """
     return Path("data") / "basin" / f"{name}.zarr"
 
 
@@ -54,7 +60,13 @@ def init(
         bool, Parameter(help="Replace the remote if there is one.")
     ] = False,
 ) -> None:
-    """Set the DVC remote the bundles are in, for this checkout alone."""
+    """Set the DVC remote the bundles are in, for this checkout alone.
+
+    Examples:
+        From a shell, in the directory of ``dvc.yaml``::
+
+            $ sesmax-ocean data init s3://my-bucket/sesmax
+    """
     scheme, separator, _ = url.partition("://")
     if separator and scheme not in _EXTRAS:
         raise SystemExit(f"unknown scheme {scheme!r}; known: {sorted(_EXTRAS)}")
@@ -69,7 +81,13 @@ def init(
 
 @data.command
 def fetch(basin: Name) -> None:
-    """Get the bundle of a basin from the remote."""
+    """Get the bundle of a basin from the remote.
+
+    Examples:
+        From a shell::
+
+            $ sesmax-ocean data fetch med_sea
+    """
     _need_remote()
     _dvc("pull", str(bundle_path(basin)))
     logger.info("fetched {}", bundle_path(basin))
@@ -82,7 +100,13 @@ def build(
     force: Annotated[bool, Parameter(help="Even if DVC finds nothing new.")] = False,
     push: Annotated[bool, Parameter(help="Send the bundle to the remote.")] = False,
 ) -> None:
-    """Build the bundle of a basin, a stage of ``dvc.yaml``."""
+    """Build the bundle of a basin, a stage of ``dvc.yaml``.
+
+    Examples:
+        From a shell, sending the bundle to the remote as well::
+
+            $ sesmax-ocean data build gulf_stream --push
+    """
     if push:
         _need_remote()
     _dvc("repro", *(["--force"] if force else []), f"build-basin@{basin}")
@@ -94,7 +118,13 @@ def build(
 
 @data.command
 def status() -> None:
-    """Show the remote, and which bundles are here."""
+    """Show the remote, and which bundles are here.
+
+    Examples:
+        From a shell::
+
+            $ sesmax-ocean data status
+    """
     url = _remote_url()
     print(f"remote: {url or 'none, see sesmax-ocean data init'}")
     for name in sorted(BASINS):
@@ -111,7 +141,13 @@ def write(
     ny: Annotated[int | None, Parameter(help="Cells in latitude.")] = None,
     min_depth: Annotated[float, Parameter(help="Smallest wet depth (m).")] = 20.0,
 ) -> None:
-    """Write the bundle of a basin without DVC; what its stage runs."""
+    """Write the bundle of a basin without DVC; what its stage runs.
+
+    Examples:
+        From a shell, a small bundle in a store of one's own::
+
+            $ sesmax-ocean data write med_sea --out /tmp/med_sea.zarr --nx 32 --ny 16
+    """
     bundle = placeholder_bundle(basin, nx=nx, ny=ny, min_depth=min_depth)
     logger.info("wrote {}", write_bundle(bundle, out or bundle_path(basin)))
 
@@ -148,5 +184,11 @@ def _need_remote() -> None:
 
 
 def main() -> None:
-    """Entry point of the console script."""
+    """Entry point of the console script.
+
+    Examples:
+        From a shell::
+
+            $ sesmax-ocean data --help
+    """
     sys.exit(app() or 0)
