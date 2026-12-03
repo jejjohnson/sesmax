@@ -24,25 +24,12 @@ import pytest
 #: An array type that is not the first argument of a jaxtyping dtype.
 BARE_ARRAY = re.compile(r"(?<![\w.\[])(jax\.Array|jnp\.ndarray|Array)(?![\w,\]])")
 
+#: Comments that tools read on the line they act on.
+_DIRECTIVES = ("# pragma:", "# noqa", "# type:")
+
 SOURCE = Path(__file__).resolve().parents[1] / "src" / "sesmax_ocean" / "_src"
 
-AWAITING_RESTYLE: frozenset[str] = frozenset(
-    {
-        "basins/bundle.py",
-        "basins/commands.py",
-        "basins/launch.py",
-        "checks.py",
-        "component.py",
-        "eval.py",
-        "resolution.py",
-        "scenarios/blocks.py",
-        "scenarios/cartesian.py",
-        "scenarios/pairs.py",
-        "scenarios/scenarios.py",
-        "scenarios/sphere.py",
-        "scenarios/types.py",
-    }
-)
+AWAITING_RESTYLE: frozenset[str] = frozenset()
 
 
 def _modules() -> list[str]:
@@ -109,7 +96,9 @@ def _faults_in_comments(source: str) -> list[str]:
     }
     for token in tokens:
         if token.type == tokenize.COMMENT:
-            if token.start[0] in lines_with_code:
+            # A directive to a tool has to share the line it acts on.
+            directive = token.string.startswith(_DIRECTIVES)
+            if token.start[0] in lines_with_code and not directive:
                 faults.append(f"line {token.start[0]}: comment beside code")
         elif token.type not in skip:
             lines_with_code.update(range(token.start[0], token.end[0] + 1))
@@ -190,6 +179,11 @@ def test_each_rule_finds_its_fault() -> None:
 def test_a_named_axis_is_not_a_fault() -> None:
     tree = ast.parse('ops.difference(h, axis="y", src="T", dst="V")\n')
     assert _faults_in_code(tree) == []
+
+
+def test_a_directive_may_share_its_line() -> None:
+    source = "except ImportError:  # pragma: no cover\nx = 1  # one\n"
+    assert _faults_in_comments(source) == ["line 2: comment beside code"]
 
 
 def test_a_cumulative_sum_keeps_its_axis() -> None:
