@@ -37,15 +37,18 @@ where $`\mathbf{x} \in \mathbb{R}^{D_x}`$ is the state (a pytree of fields, flat
 
 ```python
 # Shapes: Ny = Nx = 18 cells with the ghost ring; D_w = 4 sources; T = 36 steps
-# (base, forcing and rest as in the quickstart below)
+# (base and rest as in the quickstart below, forcing as in its build_model)
 
 # today (sesmax-core)
-# dx/dt = ∑ⱼ cⱼ fⱼ(x, t; θ), one more term
-terms = base.terms + ForcingTerm(forcing, place=add_to("h"))
+# the forcing goes into the tendency of h
+place = add_to("h")
 # today (sesmax-core)
+# dx/dt = ∑ⱼ cⱼ fⱼ(x, t; θ), with one more term
+terms = base.terms + ForcingTerm(forcing, place=place)
+# today (sesmax-testing)
 model = LinearSWM2DTermModel(terms=terms, grid=base.grid)
 # today (sesmax-core)
-# x_t = step(x_{t−1}), t = 1 … T
+# x_t, t = 1 … T, one model step apart
 # h: → (T, Ny, Nx)
 trajectory = rollout(model, rest, dt=600.0, n_steps=36)
 ```
@@ -108,23 +111,23 @@ To work on the package itself, a clone needs no overrides (see Development).
 A layer of water at rest on a rotating plane is raised by four sources of mass, and we only see its surface height at a few cells. The state is $`\mathbf{x} = (h, u, v)`$, the height anomaly and the two velocities of linear shallow water. The source field is $`\boldsymbol{\Phi} \mathbf{w}`$, where $`\boldsymbol{\Phi} \in \mathbb{R}^{N_y N_x \times D_w}`$ holds one Gaussian bump of width $`\ell`$ per column (centred at $`\mathbf{s}_j`$, evaluated at the cell centres $`\mathbf{s}_i`$) and $`\mathbf{w} \in \mathbb{R}^{D_w}`$ the strengths, with prior $`\mathcal{N}(\mathbf{0}, \sigma_w^2 \mathbf{I})`$. The observations are $`\mathbf{y}_t = \mathbf{H} \mathbf{x}_t + \boldsymbol{\varepsilon}_t`$, where $`\mathbf{H}`$ picks the observed cells and $`\boldsymbol{\varepsilon}_t`$ has standard deviation $`\sigma_\varepsilon`$. The viscosity is $`\nu`$ (zero here), the bottom drag is $`\kappa`$, and we minimise the last row of the table over the whitened strengths $`\mathbf{v} = \mathbf{w} / \sigma_w`$, which gives $`\hat{\mathbf{v}}`$ and $`\hat{\mathbf{w}} = \sigma_w \hat{\mathbf{v}}`$.
 
 ```python
+import einx
 import jax
 import jax.numpy as jnp
 import optimistix as optx
 from jaxtyping import Array, Float
 
 from sesmax_core import ForcingTerm, add_to
+from sesmax_core.train import rollout
 from sesmax_param import BasisForcing, ConstantInTime, SpatialBasis
 from sesmax_testing import LinearSW2DState, LinearSWM2DTermModel
-from sesmax_core.train import rollout
-
 
 jax.config.update("jax_enable_x64", True)
 
 # Shapes: Ny = Nx = 18 cells with the ghost ring; D_w = 4 sources; T = 36 steps;
 #         4 × 4 observed cells
 
-# today (sesmax-core)
+# today (sesmax-testing)
 # ∂ₜ(h, u, v) = gravity wave + Coriolis + ν diffusion − κ drag
 base = LinearSWM2DTermModel.create(nx=16, ny=16, Lx=1e6, Ly=1e6, bottom_drag=1e-5)
 
@@ -133,25 +136,35 @@ base = LinearSWM2DTermModel.create(nx=16, ny=16, Lx=1e6, Ly=1e6, bottom_drag=1e-
 axis = (jnp.arange(18) - 0.5) * base.grid.spacing("x")
 # → (Ny, Nx) each
 y_cell, x_cell = jnp.meshgrid(axis, axis, indexing="ij")
-# s_j, the source centres in metres
+# sᵢ, the cell centres
+# → (Ny Nx, 2)
+cells = einx.id("y x, y x -> (y x) (1 + 1)", x_cell, y_cell)
+# sⱼ, the source centres in metres
 # → (D_w, 2)
 centres = 1e6 * jnp.array([[0.3, 0.3], [0.7, 0.3], [0.3, 0.7], [0.7, 0.7]])
-# s_i, the cell centres
-# → (Ny Nx, 2)
-cells = jnp.stack([x_cell.ravel(), y_cell.ravel()], axis=-1)
-# ‖s_i − s_j‖²
+# sᵢ − sⱼ
+# → (Ny Nx, D_w, 2)
+offsets = einx.subtract("cell d, source d -> cell source d", cells, centres)
+# ‖sᵢ − sⱼ‖²
 # → (Ny Nx, D_w)
-sq_dist = jnp.sum((cells[:, None] - centres) ** 2, axis=-1)
-# Φ_ij = exp(−½ ‖s_i − s_j‖² / ℓ²), with ℓ = 10⁵ m
+sq_dist = einx.sum("cell source [d]", offsets**2)
+# Φᵢⱼ = exp(−½ ‖sᵢ − sⱼ‖² / ℓ²), with ℓ = 10⁵ m
 # → (Ny Nx, D_w)
 dictionary = jnp.exp(-0.5 * sq_dist / 1e5**2)
 # today (sesmax-param)
 # w ~ 𝒩(0, σ_w² I), with σ_w = 10⁻⁵ m s⁻¹
 spatial = SpatialBasis.from_array(dictionary, std=1e-5 * jnp.ones(4))
-
+# today (sesmax-param)
+# the sources are constant in time
+gate = ConstantInTime(m=4)
 # today (sesmax-core)
+# the forcing goes into the tendency of h
+place = add_to("h")
+
 # x_0 = 0, a layer at rest
+# → (Ny, Nx)
 zeros = jnp.zeros((18, 18))
+# today (sesmax-testing)
 rest = LinearSW2DState(h=zeros, u=zeros, v=zeros)
 
 
@@ -159,9 +172,12 @@ rest = LinearSW2DState(h=zeros, u=zeros, v=zeros)
 # f(x; w) = base + (Φ w, 0, 0), a source of mass in h
 def build_model(coeffs: Float[Array, " source"]) -> LinearSWM2DTermModel:
     # today (sesmax-param)
-    forcing = BasisForcing(coeffs, spatial, ConstantInTime(m=4), grid_shape=(18, 18))
+    # Φ w
+    forcing = BasisForcing(coeffs, spatial, gate, grid_shape=(18, 18))
     # today (sesmax-core)
-    terms = base.terms + ForcingTerm(forcing, place=add_to("h"))
+    # ∑ⱼ cⱼ fⱼ(x, t; θ) + (Φ w, 0, 0)
+    terms = base.terms + ForcingTerm(forcing, place=place)
+    # today (sesmax-testing)
     return LinearSWM2DTermModel(terms=terms, grid=base.grid)
 
 
@@ -169,27 +185,32 @@ def build_model(coeffs: Float[Array, " source"]) -> LinearSWM2DTermModel:
 # H x_t, the surface height at every fourth interior cell
 def observe(coeffs: Float[Array, " source"]) -> Float[Array, "time y x"]:
     # today (sesmax-core)
+    # x_t, t = 1 … T, one model step apart
+    # h: → (T, Ny, Nx)
     trajectory = rollout(build_model(coeffs), rest, dt=600.0, n_steps=36)
     return trajectory.h[:, 1:-1:4, 1:-1:4]
 
 
-# w_true, in m s⁻¹
+# the true strengths, in m s⁻¹
 # → (D_w,)
 true_coeffs = 1e-5 * jnp.array([1.0, -0.5, 0.3, 0.8])
-# ε_t ~ 𝒩(0, σ_ε² I), with σ_ε = 3 mm
+# εₜ ~ 𝒩(0, σ_ε² I), with σ_ε = 3 mm
 # → (T, 4, 4)
 noise = 3e-3 * jax.random.normal(jax.random.key(0), (36, 4, 4))
-# y_t = H x_t + ε_t
+# yₜ = H xₜ + εₜ
 # → (T, 4, 4)
 obs = observe(true_coeffs) + noise
 
 
 # user
-# 𝒥(v) = ½ ‖v‖² + ½ ∑ₜ ‖y_t − H x_t(σ_w v)‖² / σ_ε²
+# 𝒥(v) = ½ ‖v‖² + ½ ∑ₜ ‖yₜ − H xₜ(σ_w v)‖² / σ_ε²
 def cost(white: Float[Array, " source"], args: None) -> Float[Array, ""]:
     # today (sesmax-param)
     # w = σ_w v
+    # → (D_w,)
     coeffs = spatial.prior_std() * white
+    # (yₜ − H xₜ(w)) / σ_ε
+    # → (T, 4, 4)
     misfit = (obs - observe(coeffs)) / 3e-3
     return 0.5 * jnp.sum(white**2) + 0.5 * jnp.sum(misfit**2)
 

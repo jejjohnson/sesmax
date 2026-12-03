@@ -33,20 +33,28 @@ Observations of the Earth are sparse: a satellite sees a strip of the ocean, the
 \mathcal{J}(\mathbf{x}_0) = \frac{1}{2} \Vert \mathbf{x}_0 - \boldsymbol{\mu}_x \Vert^2_{\boldsymbol{\Sigma}_x^{-1}} + \frac{1}{2} \sum_{t \leq T} \Vert \mathbf{y}_t - \mathbf{H}_t \mathbf{x}_t(\mathbf{x}_0) \Vert^2_{\boldsymbol{\Sigma}_\varepsilon^{-1}}
 ```
 
-where $`\mathbf{x}_0 \in \mathbb{R}^{D_x}`$ is the state at the start of the window, with prior mean $`\boldsymbol{\mu}_x \in \mathbb{R}^{D_x}`$ and covariance $`\boldsymbol{\Sigma}_x \in \mathbb{R}^{D_x \times D_x}`$, $`\mathbf{x}_t(\mathbf{x}_0) \in \mathbb{R}^{D_x}`$ is the state after $`t`$ of the $`T`$ model steps, $`\mathbf{y}_t \in \mathbb{R}^{D_y}`$ are the observations with error covariance $`\boldsymbol{\Sigma}_\varepsilon \in \mathbb{R}^{D_y \times D_y}`$, and $`\mathbf{H}_t \in \mathbb{R}^{D_y \times D_x}`$ picks what the instrument saw. A sesmax model supplies $`\mathbf{x}_t(\mathbf{x}_0)`$ and its gradient; the methods which minimise $`\mathcal{J}`$, and the ensemble filters which avoid the gradient, live in other libraries.
+where $`\mathbf{x}_0 \in \mathbb{R}^{D_x}`$ is the state at the start of the window, with prior mean $`\boldsymbol{\mu}_x \in \mathbb{R}^{D_x}`$ and covariance $`\boldsymbol{\Sigma}_x \in \mathbb{R}^{D_x \times D_x}`$, $`\mathbf{x}_t(\mathbf{x}_0) \in \mathbb{R}^{D_x}`$ is the state after $`t`$ of the $`T`$ model steps, $`\mathbf{y}_t \in \mathbb{R}^{D_y}`$ are the observations with error covariance $`\boldsymbol{\Sigma}_\varepsilon \in \mathbb{R}^{D_y \times D_y}`$, and $`\mathbf{H}_t \in \mathbb{R}^{D_y \times D_x}`$ picks what the instrument saw. A sesmax model supplies $`\mathbf{x}_t(\mathbf{x}_0)`$ and its gradient; the methods which minimise $`\mathcal{J}`$, and the ensemble filters which avoid the gradient, live in other libraries. In the sketches below, $`\mathcal{M}`$ is one step of the model, so that $`\mathbf{x}_t = \mathcal{M}(\mathbf{x}_{t-1})`$, $`\boldsymbol{\theta}`$ holds the model's parameters, and $`\mathbf{x}_t^{\text{true}}`$ is the true state that a twin experiment scores against.
 
 ```python
 # Shapes: D_x = 40 variables; T = 10 steps
 # (model, truth, truth_state and background as in the quickstart below)
 
 # today (sesmax-core)
-# x_t = step(x_{t−1}; θ), for 4D-Var and for an ensemble filter
+# x_t = ℳ(x_{t−1}) on flat vectors, for 4D-Var
 forward = VardaxForwardModel(model=model, template=truth_state, dt=0.05)
-dynamics = FilteraxDynamics(model=model, template=truth_state)
 # today (sesmax-core)
-# ∇_θ ℒ(θ), through the whole window, in the tree of the model
+# x_t⁽ᵉ⁾ = ℳ(x_{t−1}⁽ᵉ⁾) on flat vectors, for an ensemble filter
+dynamics = FilteraxDynamics(model=model, template=truth_state)
+# today (sesmax-testing)
+# x_t^true, t = 1 … T
+# x: → (T, D_x)
 reference = L96State(x=truth[1:])
+# today (sesmax-testing)
+# x: → (D_x,)
 state = L96State(x=background)
+# today (equinox, sesmax-core)
+# ∇_θ ℒ(θ), with ℒ(θ) = ∑ₜ ‖x_t(θ) − x_t^true‖², through the whole window
+# a Lorenz96 of gradients, one per leaf
 gradient = eqx.filter_grad(rollout_loss)(model, state, reference, dt=0.05)
 ```
 
@@ -110,7 +118,7 @@ The `da` extra adds filterax and vardax, which the quickstart uses. The umbrella
 
 ## 🌪️ Quickstart: one window of Lorenz-96, two methods
 
-Lorenz-96 stands in for any model: a ring of $`D_x = 40`$ variables driven by a constant forcing $`F`$, chaotic at $`F = 8`$. We observe every second variable for $`T = 10`$ steps, as $`\mathbf{y}_t = \mathbf{H} \mathbf{x}_t + \boldsymbol{\varepsilon}_t`$ with noise of standard deviation $`\sigma_\varepsilon = 0.2`$, and we start from a background $`\boldsymbol{\mu}_x`$ whose error has standard deviation $`\sigma_x = 0.5`$. The truth starts on the attractor. Then the same model and the same observations go to 4D-Var, which finds the $`\hat{\mathbf{x}}_0`$ that minimises $`\mathcal{J}`$, and to an ensemble transform Kalman filter (ETKF), which moves $`N_E = 100`$ members toward each observation in turn.
+Lorenz-96 stands in for any model: a ring of $`D_x = 40`$ variables driven by a constant forcing $`F`$, chaotic at $`F = 8`$. We observe every second variable for $`T = 10`$ steps, as $`\mathbf{y}_t = \mathbf{H} \mathbf{x}_t + \boldsymbol{\varepsilon}_t`$ with noise of standard deviation $`\sigma_\varepsilon = 0.2`$, and we start from a background $`\boldsymbol{\mu}_x`$ whose error has standard deviation $`\sigma_x = 0.5`$. The truth starts on the attractor. Then the same model and the same observations go to 4D-Var, which finds the $`\hat{\mathbf{x}}_0`$ that minimises $`\mathcal{J}`$, and to an ensemble transform Kalman filter (ETKF), which moves $`N_E = 100`$ members toward each observation in turn. In the code, $`\boldsymbol{\xi}`$ is a standard normal draw, $`\mathbf{x}^{(e)}`$ is member $`e`$ of the ensemble and $`\bar{\mathbf{x}}_T`$ is the ensemble's mean at the end of the window.
 
 ```python
 import einx
@@ -127,95 +135,140 @@ from sesmax_core.da import (
     make_ensemble,
     state_to_vector,
 )
-from sesmax_testing import L96State, Lorenz96
 from sesmax_core.train import rollout
-
+from sesmax_testing import L96State, Lorenz96
 
 jax.config.update("jax_enable_x64", True)
 
 # Shapes: D_x = 40 variables; D_y = 20 observed; T = 10 steps; N_E = 100 members
 
-# today (sesmax-core)
-# dx_i/dt = (x_{i+1} − x_{i−2}) x_{i−1} − x_i + F
+# today (sesmax-testing)
+# dxᵢ/dt = (xᵢ₊₁ − xᵢ₋₂) xᵢ₋₁ − xᵢ + F, with F = 8
 model = Lorenz96.create(F=8.0)
-# today (sesmax-core)
-# x_0, on the attractor after 20 time units
-# x: → (1, D_x)
+# today (sesmax-testing)
+# a random ring of D_x variables
+# x: → (D_x,)
 start = L96State.init_state(ndim=40, key=jax.random.key(0))
+# today (sesmax-core)
+# the state after 20 time units, on the attractor; only the last one is saved
+# x: → (1, D_x)
 spin_up = model.integrate(start, t0=0.0, t1=20.0, dt=0.01).ys
+# today (sesmax-testing)
+# x_0^true, the truth at the start of the window
+# x: → (D_x,)
 truth_state = L96State(x=spin_up.x[-1])
+# today (sesmax-core)
+# the same state as one flat vector
 # → (D_x,)
 truth_start, _ = state_to_vector(truth_state)
 
 
 # user
-# x_t = step(x_{t−1}; θ), t = 0 … T
+# x_t = ℳ(x_{t−1}), t = 1 … T, from x_0 = vector
 def forecast(vector: Float[Array, " D_x"]) -> Float[Array, "time D_x"]:
-    # today (sesmax-core)
+    # today (sesmax-testing)
     state = L96State(x=vector)
-    return rollout(model, state, dt=0.05, n_steps=10, include_initial=True).x
+    # today (sesmax-core)
+    # x: → (T+1, D_x)
+    trajectory = rollout(model, state, dt=0.05, n_steps=10, include_initial=True)
+    return trajectory.x
 
 
+# x_t^true, t = 0 … T
 # → (T+1, D_x)
 truth = forecast(truth_start)
-# μ_x = x_0 + σ_x ξ, with σ_x = 0.5
+# μ_x = x_0^true + σ_x ξ, with σ_x = 0.5
 # → (D_x,)
 background = truth_start + 0.5 * jax.random.normal(jax.random.key(1), (40,))
-# y_t = H x_t + ε_t, with ε_t ~ 𝒩(0, σ_ε² I), σ_ε = 0.2, every second variable
+# the variables that H keeps, every second one
 # → (D_y,)
 observed = jnp.arange(0, 40, 2)
+# x_t^true + ε_t, with σ_ε = 0.2, before H selects
 # → (T+1, D_x)
 noisy = truth + 0.2 * jax.random.normal(jax.random.key(2), (11, 40))
 # 1 where y_t is seen, from t = 1
 # → (T+1, D_x)
 mask = jnp.zeros((11, 40)).at[1:, observed].set(1.0)
 
-# today (vardax, sesmax-core)
-# x̂_0 = argmin 𝒥(x_0)
-# → (1, D_x)
-psd = lx.positive_semidefinite_tag
+# today (lineax)
+# Σ_x = σ_x² I
+# (D_x, D_x) PSD operator
+prior_cov = lx.MatrixLinearOperator(0.25 * jnp.eye(40), lx.positive_semidefinite_tag)
+# today (lineax)
+# Σ_ε = σ_ε² I on every variable; the mask drops the unseen ones
+# (D_x, D_x) PSD operator
+masked_obs_cov = lx.MatrixLinearOperator(
+    0.04 * jnp.eye(40), lx.positive_semidefinite_tag
+)
+# today (sesmax-core)
+# x_t = ℳ(x_{t−1}) on flat vectors, for vardax
+forward = VardaxForwardModel(model=model, template=truth_state, dt=0.05)
+# today (vardax)
+# 𝒥(x_0), with H the mask
 four_dvar = StrongFourDVar(
-    forward=VardaxForwardModel(model=model, template=truth_state, dt=0.05),
+    forward=forward,
     obs_op=MaskedIdentity(),
     prior_mean=background,
-    prior_cov_op=lx.MatrixLinearOperator(0.25 * jnp.eye(40), psd),
-    obs_cov_op=lx.MatrixLinearOperator(0.04 * jnp.eye(40), psd),
+    prior_cov_op=prior_cov,
+    obs_cov_op=masked_obs_cov,
     max_steps=500,
 )
+# today (vardax)
+# one window: the seen y_t, the mask and the truth to score against
 window = Batch1D(input=(mask * noisy)[None], mask=mask[None], target=truth[None])
+# today (vardax)
+# x̂_0 = argmin 𝒥(x_0)
+# → (1, D_x)
 variational = four_dvar(window)
 
+# today (sesmax-testing)
+background_state = L96State(x=background)
 # today (sesmax-core)
-# x_0⁽ᵉ⁾ ~ 𝒩(μ_x, σ_x² I)
-# → (N_E, D_x)
-ensemble = make_ensemble(L96State(x=background), jax.random.key(3), size=100, std=0.5)
-# today (filterax, sesmax-core)
+# x_0⁽ᵉ⁾ = μ_x + σ_x ξ⁽ᵉ⁾, e = 1 … N_E
+# x: → (N_E, D_x)
+ensemble = make_ensemble(background_state, jax.random.key(3), size=100, std=0.5)
+# today (sesmax-core)
+# x_t⁽ᵉ⁾ = ℳ(x_{t−1}⁽ᵉ⁾) on flat vectors, for filterax
+dynamics = FilteraxDynamics(model=model, template=truth_state)
+# today (lineax)
+# H, the rows of I for every second variable
+# (D_y, D_x) operator
+selection = lx.MatrixLinearOperator(jnp.eye(40)[observed])
+# today (vardax)
+# y_t = H x_t + ε_t
+obs_op = LinearObs(operator=selection)
+# today (filterax)
+etkf = ETKF(dynamics=dynamics, obs_op=obs_op)
+# (y_t, t Δt), t = 1 … T
+# → T pairs of ((D_y,), ())
+obs = [(noisy[t, observed], 0.05 * t) for t in range(1, 11)]
+# today (lineax)
+# Σ_ε = σ_ε² I
+# (D_y, D_y) diagonal operator
+obs_cov = lx.DiagonalLinearOperator(0.04 * jnp.ones(20))
+# today (filterax)
 # p(x_t | y_1, …, y_t), one analysis per step
 # analysis_history: → (T, N_E, D_x)
-etkf = ETKF(
-    dynamics=FilteraxDynamics(model=model, template=truth_state),
-    obs_op=LinearObs(operator=lx.MatrixLinearOperator(jnp.eye(40)[observed])),
-)
-obs = [(noisy[t, observed], 0.05 * t) for t in range(1, 11)]
-obs_cov = lx.DiagonalLinearOperator(0.04 * jnp.ones(20))
 filtered = etkf.assimilate(ensemble, obs, obs_cov, t0=0.0)
 
-# x_T from the background, from 4D-Var and from the filter
+# x_T from the background
+# → (D_x,)
+background_end = forecast(background)[-1]
+# x_T from x̂_0
+# → (D_x,)
+variational_end = forecast(variational[0])[-1]
+# x̄_T = (1 / N_E) ∑ₑ x_T⁽ᵉ⁾
+# → (D_x,)
+filter_end = einx.mean("[member] k -> k", filtered.analysis_history[-1])
 # → (3, D_x)
-ends = jnp.stack(
-    [
-        forecast(background)[-1],
-        forecast(variational[0])[-1],
-        einx.mean("[member] k -> k", filtered.analysis_history[-1]),
-    ]
-)
-# RMSE against the truth at the end of the window
+ends = jnp.stack([background_end, variational_end, filter_end])
+# RMSE = ((1 / D_x) ∑ᵢ (x_T,ᵢ − x_T,ᵢ^true)²)^½, one per method
 # → (3,)
 rmse = jnp.sqrt(einx.mean("run [k] -> run", (ends - truth[-1]) ** 2))
 print(rmse.round(2))
 ```
 
-This prints `[1.6  0.11 0.14]`, the root-mean-square error of the forty variables at the end of the window. The background forecast has drifted to `1.6`. 4D-Var brings it down to `0.11` and the filter to `0.14`, both below the observation noise of `0.2`, although half of the variables were never seen. Neither method knows that the model is Lorenz-96. To use another one, change `model`, its state and the sizes, and keep the two assimilation blocks.
+This prints `[1.99 0.17 0.23]`, the root-mean-square error of the forty variables at the end of the window. The background forecast has drifted to `1.99`. 4D-Var brings it down to `0.17`, below the observation noise of `0.2`, and the filter to `0.23`, although half of the variables were never seen. Neither method knows that the model is Lorenz-96. To use another one, change `model`, its state and the sizes, and keep the two assimilation blocks.
 
 The [core's README](packages/sesmax-core/README.md) inverts for an unknown source in shallow water, and the [4D-Var](https://jejjohnson.github.io/sesmax/data-assimilation-4dvar/) and [ETKF](https://jejjohnson.github.io/sesmax/data-assimilation-etkf/) notebooks go further into each method.
 
