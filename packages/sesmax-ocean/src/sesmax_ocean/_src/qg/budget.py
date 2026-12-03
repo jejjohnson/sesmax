@@ -44,7 +44,9 @@ class EnergyBudget(eqx.Module):
         >>> model = BaroclinicQG.create(nx=16, ny=16, wind_amplitude=1e-9)
         >>> key = jax.random.key(0)
         >>> q = 1e-6 * jax.random.normal(key, (3, *model.grid.shape))
-        >>> state = model.apply_boundary_conditions(BaroclinicQGState(q=q))
+        >>> state = model.apply_boundary_conditions(
+        ...     BaroclinicQGState(potential_vorticity=q)
+        ... )
         >>> budget = spectral_energy_budget(model, state)
         >>> budget.energy.shape == budget.wavenumber.shape
         True
@@ -113,7 +115,9 @@ def spectral_energy_budget(model: BaroclinicQG, state: PyTree) -> EnergyBudget:
         >>> model = BaroclinicQG.create(nx=16, ny=16, wind_amplitude=1e-9)
         >>> key = jax.random.key(0)
         >>> q = 1e-6 * jax.random.normal(key, (3, *model.grid.shape))
-        >>> state = model.apply_boundary_conditions(BaroclinicQGState(q=q))
+        >>> state = model.apply_boundary_conditions(
+        ...     BaroclinicQGState(potential_vorticity=q)
+        ... )
         >>> budget = spectral_energy_budget(model, state)
         >>> largest = max(
         ...     float(jnp.abs(term).max()) for term in budget.terms.values()
@@ -123,13 +127,15 @@ def spectral_energy_budget(model: BaroclinicQG, state: PyTree) -> EnergyBudget:
 
         A state at rest has no energy:
 
-        >>> rest = BaroclinicQGState(q=jnp.zeros((3, *model.grid.shape)))
+        >>> rest = BaroclinicQGState(
+        ...     potential_vorticity=jnp.zeros((3, *model.grid.shape))
+        ... )
         >>> float(jnp.abs(spectral_energy_budget(model, rest).energy).max())
         0.0
     """
     model = paramax.unwrap(model)
     params = model.params
-    potential_vorticity = values(state.q)
+    potential_vorticity = values(state.potential_vorticity)
     # ψ from q, by the inversion of the PV
     streamfunction = model._invert_pv(potential_vorticity)
     # ζ = ∇²ψ
@@ -156,7 +162,7 @@ def spectral_energy_budget(model: BaroclinicQG, state: PyTree) -> EnergyBudget:
         "bottom_drag": zeros.at[-1].set(drag),
         "lateral_viscosity": viscosity,
     }
-    tendency = values(model.vector_field(0.0, state).q)
+    tendency = values(model.vector_field(0.0, state).potential_vorticity)
 
     # Hₖ / H
     weights = model.strat.H / einx.sum("[layer]", model.strat.H)

@@ -27,11 +27,13 @@ def _vorticity() -> np.ndarray:
 
 def _state(model: SphericalQG, q: np.ndarray) -> SphericalQGState:
     q = jnp.asarray(np.pad(q, 1, mode="wrap"))
-    return model.apply_boundary_conditions(SphericalQGState(q=q))
+    return model.apply_boundary_conditions(SphericalQGState(potential_vorticity=q))
 
 
 def _tendency(model: SphericalQG, q: np.ndarray) -> np.ndarray:
-    return np.asarray(model.vector_field(0.0, _state(model, q)).q)[1:-1, 1:-1]
+    return np.asarray(model.vector_field(0.0, _state(model, q)).potential_vorticity)[
+        1:-1, 1:-1
+    ]
 
 
 @pytest.mark.parametrize("scheme", [Upwind(1), WENO(5)], ids=["upwind1", "weno5"])
@@ -56,7 +58,7 @@ def test_a_mirrored_state_has_the_mirrored_tendency() -> None:
 def test_the_flow_stays_in_the_band_and_is_non_divergent() -> None:
     with float64():
         model = _model()
-        psi = model.invert_pv(_state(model, _vorticity()).q)
+        psi = model.invert_pv(_state(model, _vorticity()).potential_vorticity)
         u, v = model.velocities(psi)
         speed = float(jnp.abs(v).max())
         for wall in (0, -2):
@@ -71,7 +73,7 @@ def test_the_circulation_is_conserved() -> None:
     """Advection and viscosity are fluxes, and none crosses the walls."""
     with float64():
         model = _model(lateral_viscosity=1e6)
-        dq_dt = model.vector_field(0.0, _state(model, _vorticity())).q
+        dq_dt = model.vector_field(0.0, _state(model, _vorticity())).potential_vorticity
         net = float(area_sum(dq_dt, model.grid))
         total = float(area_sum(jnp.abs(dq_dt), model.grid))
     assert abs(net) < 1e-13 * total

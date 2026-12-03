@@ -27,7 +27,8 @@ def double_gyre(params: Mapping[str, Any]) -> Scenario:
     Args:
         params: The ``scenario`` block of a run spec: ``grid`` with ``nx`` and
             ``ny``, and ``Lx`` and ``Ly`` (10⁶ m each unless given); ``consts``
-            with any of ``f0``, ``beta``, ``rho0`` and ``g``; ``forcing`` with any
+            with any of ``coriolis_parameter``, ``coriolis_gradient``,
+            ``reference_density`` and ``gravity``; ``forcing`` with any
             of ``wind_amplitude`` and ``wind_profile``; and ``initial_condition``
             with a ``type`` (``"at_rest"``, ``"jet"``, ``"gaussian_eddy"`` or
             ``"random_vorticity"``) and its ``params``.
@@ -64,7 +65,15 @@ def double_gyre(params: Mapping[str, Any]) -> Scenario:
     consts = read(
         f"{where}.consts",
         params.get("consts", {}),
-        dict.fromkeys(("f0", "beta", "rho0", "g"), float),
+        dict.fromkeys(
+            (
+                "coriolis_parameter",
+                "coriolis_gradient",
+                "reference_density",
+                "gravity",
+            ),
+            float,
+        ),
     )
     forcing = read(
         f"{where}.forcing",
@@ -91,7 +100,7 @@ def double_gyre(params: Mapping[str, Any]) -> Scenario:
 def decaying_turbulence(params: Mapping[str, Any]) -> Scenario:
     """A rectangular box of free-slip walls, with no planetary gradient and no wind.
 
-    On ``BarotropicQG`` with ``beta = 0`` and no drag this is the
+    On ``BarotropicQG`` with ``coriolis_gradient = 0`` and no drag this is the
     two-dimensional incompressible Navier-Stokes equation for the vorticity,
     ``∂q/∂t + J(ψ, q) = nu ∇²q`` with ``∇²ψ = q``: a field of random vorticity
     cascades and, with ``nu > 0``, decays. ``BarotropicQG.from_nondimensional``
@@ -101,17 +110,18 @@ def decaying_turbulence(params: Mapping[str, Any]) -> Scenario:
     Args:
         params: The ``scenario`` block of a run spec: ``grid`` with ``nx`` and
             ``ny``, and ``Lx`` and ``Ly`` (10⁶ m each unless given); ``consts``
-            with any of ``f0``, ``rho0`` and ``g``, and ``beta`` only as zero;
-            and ``initial_condition`` with a ``type`` (``"random_vorticity"``
-            unless given) and its ``params`` (``amplitude``, ``k_peak``,
-            ``k_width``, ``seed``).
+            with any of ``coriolis_parameter``, ``reference_density`` and
+            ``gravity``, and ``coriolis_gradient`` only as zero; and
+            ``initial_condition`` with a ``type`` (``"random_vorticity"`` unless
+            given) and its ``params`` (``amplitude``, ``k_peak``, ``k_width``,
+            ``seed``).
 
     Returns:
-        The scenario, with ``beta = 0`` and no forcing.
+        The scenario, with β = 0 and no forcing.
 
     Raises:
         ValueError: If a key or the initial condition is unknown, ``nx`` or
-            ``ny`` is missing, ``beta`` is not zero, or the block has a
+            ``ny`` is missing, ``coriolis_gradient`` is not zero, or the block has a
             ``forcing`` or a ``nondim`` that is not empty.
 
     Examples:
@@ -119,7 +129,7 @@ def decaying_turbulence(params: Mapping[str, Any]) -> Scenario:
         >>> scenario = build_scenario(
         ...     {"name": "decaying_turbulence", "grid": {"nx": 32, "ny": 32}}
         ... )
-        >>> scenario.constants.beta, scenario.initial_condition.kind
+        >>> scenario.constants.coriolis_gradient, scenario.initial_condition.kind
         (0.0, 'random_vorticity')
     """
     where = "decaying_turbulence: scenario"
@@ -140,12 +150,21 @@ def decaying_turbulence(params: Mapping[str, Any]) -> Scenario:
     consts = read(
         f"{where}.consts",
         params.get("consts", {}),
-        dict.fromkeys(("f0", "beta", "rho0", "g"), float),
+        dict.fromkeys(
+            (
+                "coriolis_parameter",
+                "coriolis_gradient",
+                "reference_density",
+                "gravity",
+            ),
+            float,
+        ),
     )
-    if consts.setdefault("beta", 0.0) != 0.0:
+    gradient = consts.setdefault("coriolis_gradient", 0.0)
+    if gradient != 0.0:
         raise ConfigurationError(
-            f"{where}.consts.beta={consts['beta']!r}; this scenario has no planetary "
-            "gradient, so beta is zero (use double_gyre for a beta-plane)"
+            f"{where}.consts.coriolis_gradient={gradient!r}; this scenario has no "
+            "planetary gradient, so β is zero (use double_gyre for a β-plane)"
         )
     initial = params.get("initial_condition", {})
     known(f"{where}.initial_condition", initial, ("type", "params"))

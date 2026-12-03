@@ -29,6 +29,7 @@ from sesmax_ocean.spherical import SphericalQG
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "reference"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "support"))
 
 from make_term_reference import (
     OUT,
@@ -36,6 +37,7 @@ from make_term_reference import (
     scenario_cases,
     state_class,
 )
+from reference import RENAMED_FIELDS
 
 
 def _reference() -> dict[str, dict[str, dict[str, np.ndarray]]]:
@@ -43,6 +45,7 @@ def _reference() -> dict[str, dict[str, dict[str, np.ndarray]]]:
     with np.load(OUT) as arrays:
         for key in arrays.files:
             case, kind, field = key.split("|")
+            field = RENAMED_FIELDS.get(field, field)
             tree.setdefault(case, {}).setdefault(kind, {})[field] = arrays[key]
     return tree
 
@@ -122,7 +125,7 @@ def test_a_law_is_replaced_by_one_property() -> None:
     class DragsTheAnomaly(BarotropicQG):
         @property
         def drag(self) -> BottomDrag:
-            return BottomDrag(self.params.bottom_drag, fields=("q",))
+            return BottomDrag(self.params.bottom_drag, fields=("potential_vorticity",))
 
     with jax.enable_x64(True):
         model, state = _build("barotropic_qg-open")
@@ -130,12 +133,15 @@ def test_a_law_is_replaced_by_one_property() -> None:
             **{f.name: getattr(model, f.name) for f in dataclasses.fields(model)}
         )
         expected = (
-            model.vector_field(0.0, state).q
-            - model.drag(0.0, state).q
-            - model.params.bottom_drag * state.q
+            model.vector_field(0.0, state).potential_vorticity
+            - model.drag(0.0, state).potential_vorticity
+            - model.params.bottom_drag * state.potential_vorticity
         )
         np.testing.assert_allclose(
-            other.vector_field(0.0, state).q, expected, rtol=0.0, atol=1e-18
+            other.vector_field(0.0, state).potential_vorticity,
+            expected,
+            rtol=0.0,
+            atol=1e-18,
         )
 
 
@@ -159,7 +165,7 @@ def test_vector_field_inverts_once(case: str) -> None:
     counting = Counting(
         **{f.name: getattr(model, f.name) for f in dataclasses.fields(model)}
     )
-    assert float(jnp.abs(counting.drag(0.0, state).q).max()) > 0.0
+    assert float(jnp.abs(counting.drag(0.0, state).potential_vorticity).max()) > 0.0
     calls.clear()
     counting.vector_field(0.0, state)
     assert len(calls) == 1

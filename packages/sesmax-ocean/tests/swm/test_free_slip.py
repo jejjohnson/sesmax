@@ -46,8 +46,8 @@ def _box(name: str, f0: float, wet: np.ndarray | None, **kwargs: Any) -> Any:
         ny=NY,
         Lx=1e6,
         Ly=8e5,
-        f0=f0,
-        beta=0.0,
+        coriolis_parameter=f0,
+        coriolis_gradient=0.0,
         lateral_viscosity=1e4,
         bc="wall",
         mask=None if wet is None else Mask2D.from_mask(wet),
@@ -60,14 +60,18 @@ def _random_state(name: str, wet: np.ndarray | None) -> dict[str, np.ndarray]:
     rng = np.random.default_rng(0)
     shape = (*layers, NY + 2, NX + 2)
     fields = {
-        "h": 500.0 + rng.normal(size=shape),
-        "u": 0.1 * rng.normal(size=shape),
-        "v": 0.1 * rng.normal(size=shape),
+        "thickness": 500.0 + rng.normal(size=shape),
+        "zonal_velocity": 0.1 * rng.normal(size=shape),
+        "meridional_velocity": 0.1 * rng.normal(size=shape),
     }
     if wet is not None:
         mask = Mask2D.from_mask(wet)
-        fields["u"] = fields["u"] * np.asarray(mask.wet(at="U"))
-        fields["v"] = fields["v"] * np.asarray(mask.wet(at="V"))
+        fields["zonal_velocity"] = fields["zonal_velocity"] * np.asarray(
+            mask.wet(at="U")
+        )
+        fields["meridional_velocity"] = fields["meridional_velocity"] * np.asarray(
+            mask.wet(at="V")
+        )
     return fields
 
 
@@ -83,9 +87,13 @@ def _mirrored(x: np.ndarray, axis: int, on_faces: bool) -> np.ndarray:
 
 def _mirror_state(fields: dict[str, np.ndarray], axis: str) -> dict[str, np.ndarray]:
     k = -1 if axis == "x" else -2
-    normal, along = ("u", "v") if axis == "x" else ("v", "u")
+    normal, along = (
+        ("zonal_velocity", "meridional_velocity")
+        if axis == "x"
+        else ("meridional_velocity", "zonal_velocity")
+    )
     return {
-        "h": _mirrored(fields["h"], k, False),
+        "thickness": _mirrored(fields["thickness"], k, False),
         normal: -_mirrored(fields[normal], k, True),
         along: _mirrored(fields[along], k, False),
     }
@@ -110,19 +118,22 @@ def test_a_mirrored_state_has_the_mirrored_tendency(
             state = state_class(**{k: jnp.asarray(x) for k, x in fields.items()})
             state = model.apply_boundary_conditions(state)
             out = model.vector_field(0.0, state)
-            return {k: np.array(getattr(out, k)) for k in "huv"}
+            return {
+                k: np.array(getattr(out, k))
+                for k in ("thickness", "zonal_velocity", "meridional_velocity")
+            }
 
         fields = _random_state(name, wet)
         # The walls are closed, before they are mirrored.
-        fields["u"][..., [0, -2, -1]] = 0.0
-        fields["v"][..., [0, -2, -1], :] = 0.0
+        fields["zonal_velocity"][..., [0, -2, -1]] = 0.0
+        fields["meridional_velocity"][..., [0, -2, -1], :] = 0.0
         here = tendency(model, fields)
         there = tendency(mirror, _mirror_state(fields, axis))
     here = _mirror_state(here, axis)
     inside = {
-        "h": (..., slice(1, -1), slice(1, -1)),
-        "u": (..., slice(1, -1), slice(1, -2)),
-        "v": (..., slice(1, -2), slice(1, -1)),
+        "thickness": (..., slice(1, -1), slice(1, -1)),
+        "zonal_velocity": (..., slice(1, -1), slice(1, -2)),
+        "meridional_velocity": (..., slice(1, -2), slice(1, -1)),
     }
     for field, where in inside.items():
         scale = np.abs(here[field][where]).max()
@@ -141,10 +152,14 @@ def test_the_coriolis_term_of_a_uniform_flow(name) -> None:
             lambda m: m.params.lateral_viscosity, model, jnp.asarray(0.0)
         )
         state = state_class(
-            h=jnp.full(shape, 500.0), u=jnp.full(shape, 0.1), v=jnp.zeros(shape)
+            thickness=jnp.full(shape, 500.0),
+            zonal_velocity=jnp.full(shape, 0.1),
+            meridional_velocity=jnp.zeros(shape),
         )
         state = model.apply_boundary_conditions(state)
-        dv_dt = np.asarray(model.vector_field(0.0, state).v)[..., 6, 1:-1]
+        dv_dt = np.asarray(model.vector_field(0.0, state).meridional_velocity)[
+            ..., 6, 1:-1
+        ]
     expected = np.full(NX, -0.1 * F0)
     expected[[0, -1]] /= 2.0
     np.testing.assert_allclose(
@@ -159,12 +174,16 @@ def test_the_potential_vorticity_on_walls_and_coasts() -> None:
         model = _box("nonlinear", F0, wet)
         fields = _random_state("nonlinear", wet)
         # What is on land is not read.
-        fields["h"][4:7, 6:10] = np.nan
+        fields["thickness"][4:7, 6:10] = np.nan
         state = model.apply_boundary_conditions(
             NonlinearSW2DState(**{k: jnp.asarray(x) for k, x in fields.items()})
         )
-        q = np.asarray(model._potential_vorticity(state.u, state.v, state.h))
-        h = np.asarray(state.h)
+        q = np.asarray(
+            model._potential_vorticity(
+                state.zonal_velocity, state.meridional_velocity, state.thickness
+            )
+        )
+        h = np.asarray(state.thickness)
     # the south-western corner of the box, a wall, the corner of the island and
     # its side
     assert q[0, 0] == pytest.approx(F0 / h[1, 1])
@@ -190,8 +209,8 @@ def test_no_friction_along_a_straight_coast(name) -> None:
                 ny=NY,
                 Lx=1e6,
                 Ly=8e5,
-                f0=F0,
-                beta=0.0,
+                coriolis_parameter=F0,
+                coriolis_gradient=0.0,
                 lateral_viscosity=nu,
                 mask=Mask2D.from_mask(wet),
             )
@@ -199,13 +218,14 @@ def test_no_friction_along_a_straight_coast(name) -> None:
         )
         shape = (*layers, NY + 2, NX + 2)
         state = state_class(
-            h=jnp.full(shape, 500.0),
-            u=0.1 * jnp.broadcast_to(jnp.asarray(wet), shape),
-            v=jnp.zeros(shape),
+            thickness=jnp.full(shape, 500.0),
+            zonal_velocity=0.1 * jnp.broadcast_to(jnp.asarray(wet), shape),
+            meridional_velocity=jnp.zeros(shape),
         )
         state = viscous.apply_boundary_conditions(state)
         difference = np.asarray(
-            viscous.vector_field(0.0, state).u - inviscid.vector_field(0.0, state).u
+            viscous.vector_field(0.0, state).zonal_velocity
+            - inviscid.vector_field(0.0, state).zonal_velocity
         )
     np.testing.assert_array_equal(difference, 0.0)
 
@@ -230,7 +250,7 @@ def test_the_laplacian_of_an_all_water_mask(at, bc) -> None:
             state = model.apply_boundary_conditions(
                 state_class(*jnp.asarray(rng.normal(size=(3, NY + 2, NX + 2))))
             )
-            velocity = state.u if at == "U" else state.v
+            velocity = state.zonal_velocity if at == "U" else state.meridional_velocity
             got = np.asarray(model._laplacian(velocity, at))[1:-2, 1:-2]
             want = np.asarray(laplacian(velocity, model.grid, at=at))[1:-2, 1:-2]
             np.testing.assert_allclose(
@@ -244,28 +264,28 @@ def test_the_gradient_is_finite_with_no_thickness_on_land() -> None:
     model = _box("nonlinear", F0, wet)
     fields = _random_state("nonlinear", wet)
     state = NonlinearSW2DState(
-        h=jnp.asarray(np.where(wet, fields["h"], 0.0)),
-        u=jnp.asarray(fields["u"]),
-        v=jnp.asarray(fields["v"]),
+        thickness=jnp.asarray(np.where(wet, fields["thickness"], 0.0)),
+        zonal_velocity=jnp.asarray(fields["zonal_velocity"]),
+        meridional_velocity=jnp.asarray(fields["meridional_velocity"]),
     )
 
     def loss(state: Any) -> jax.Array:
         out = model.vector_field(0.0, model.apply_boundary_conditions(state))
-        return jnp.sum(out.u**2) + jnp.sum(out.v**2)
+        return jnp.sum(out.zonal_velocity**2) + jnp.sum(out.meridional_velocity**2)
 
     grads = jax.grad(loss)(state)
-    for field in (grads.h, grads.u, grads.v):
+    for field in (grads.thickness, grads.zonal_velocity, grads.meridional_velocity):
         assert bool(jnp.isfinite(field).all())
 
 
 def test_the_sphere_is_symmetric_about_the_equator() -> None:
     rng = np.random.default_rng(0)
     fields = {
-        "h": 500.0 + rng.normal(size=(NY + 2, NX + 2)),
-        "u": 0.1 * rng.normal(size=(NY + 2, NX + 2)),
-        "v": 0.1 * rng.normal(size=(NY + 2, NX + 2)),
+        "thickness": 500.0 + rng.normal(size=(NY + 2, NX + 2)),
+        "zonal_velocity": 0.1 * rng.normal(size=(NY + 2, NX + 2)),
+        "meridional_velocity": 0.1 * rng.normal(size=(NY + 2, NX + 2)),
     }
-    fields["v"][[0, -2, -1]] = 0.0
+    fields["meridional_velocity"][[0, -2, -1]] = 0.0
     with float64():
         model = SphericalSWM.create(
             nx=NX, ny=NY, wind_profile="none", lateral_viscosity=1e6
@@ -274,12 +294,15 @@ def test_the_sphere_is_symmetric_about_the_equator() -> None:
         def tendency(fields: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
             state = SphericalSWMState(**{k: jnp.asarray(x) for k, x in fields.items()})
             out = model.vector_field(0.0, model.apply_boundary_conditions(state))
-            return {k: np.array(getattr(out, k)) for k in "huv"}
+            return {
+                k: np.array(getattr(out, k))
+                for k in ("thickness", "zonal_velocity", "meridional_velocity")
+            }
 
         here = _mirror_state(tendency(fields), "y")
         there = tendency(_mirror_state(fields, "y"))
-    for field in "huv":
-        rows = slice(1, -2) if field == "v" else slice(1, -1)
+    for field in ("thickness", "zonal_velocity", "meridional_velocity"):
+        rows = slice(1, -2) if field == "meridional_velocity" else slice(1, -1)
         expected = here[field][rows, 1:-1]
         difference = np.abs(expected - there[field][rows, 1:-1]).max()
         assert difference <= 1e-12 * np.abs(expected).max(), field

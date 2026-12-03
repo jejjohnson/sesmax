@@ -72,8 +72,8 @@ class BaroclinicQGState(State):
     """State for the multilayer quasi-geostrophic model.
 
     Attributes:
-        q: The PV anomaly qₖ of each layer at T-points, with the ghost ring. The
-            total PV of layer k is qₖ + β (y − y₀). The inversion solves
+        potential_vorticity: The PV anomaly qₖ of each layer at T-points, with the
+            ghost ring. The total PV of layer k is qₖ + β (y − y₀). The inversion solves
             (∇² − f₀² A) ψ = q across the layers, which decouples into one
             Helmholtz problem per vertical mode.
 
@@ -83,14 +83,19 @@ class BaroclinicQGState(State):
         >>> import jax.numpy as jnp
         >>> from gridax import CField
         >>> from sesmax_ocean.qg import BaroclinicQGState
-        >>> BaroclinicQGState(q=jnp.zeros((3, 6, 6))).q.shape
+        >>> BaroclinicQGState(
+        ...     potential_vorticity=jnp.zeros((3, 6, 6))
+        ... ).potential_vorticity.shape
         (3, 6, 6)
         >>> located = CField(jnp.zeros((3, 6, 6)), ("layer", "y", "x"), loc="T")
-        >>> BaroclinicQGState(q=located).q.loc
+        >>> BaroclinicQGState(potential_vorticity=located).potential_vorticity.loc
         'T'
     """
 
-    q: Float[Array, "layer y x"] | CField
+    #: ``StateAffine`` scales a field by its kind, which the name no longer gives.
+    scale_kinds: ClassVar[dict[str, str]] = {"potential_vorticity": "vorticity"}
+
+    potential_vorticity: Float[Array, "layer y x"] | CField
 
 
 class BaroclinicQGParams(Params):
@@ -120,29 +125,33 @@ class BaroclinicQGPhysConsts(PhysConsts):
     """Physical constants for the multilayer QG model.
 
     Attributes:
-        f0: The reference Coriolis parameter f₀ (1/s).
-        beta: β = ∂ᵧf, the meridional gradient of f (1/(m s)).
-        n_layers: The number of layers K.
+        coriolis_parameter: The reference Coriolis parameter f₀ (1/s).
+        coriolis_gradient: β = ∂ᵧf, the meridional gradient of f (1/(m s)).
+        num_layers: The number of layers K.
 
     Examples:
         >>> from sesmax_ocean.qg import BaroclinicQGPhysConsts
-        >>> consts = BaroclinicQGPhysConsts(n_layers=3)
-        >>> consts.n_layers, consts.f0.shape
+        >>> consts = BaroclinicQGPhysConsts(num_layers=3)
+        >>> consts.num_layers, consts.coriolis_parameter.shape
         (3, ())
     """
 
-    f0: Float[Array, ""] = eqx.field(converter=jnp.asarray, default=1e-4)
-    beta: Float[Array, ""] = eqx.field(converter=jnp.asarray, default=1.6e-11)
-    n_layers: int = eqx.field(static=True, default=2)
+    coriolis_parameter: Float[Array, ""] = eqx.field(
+        converter=jnp.asarray, default=1e-4
+    )
+    coriolis_gradient: Float[Array, ""] = eqx.field(
+        converter=jnp.asarray, default=1.6e-11
+    )
+    num_layers: int = eqx.field(static=True, default=2)
 
 
 class BaroclinicQGDiagnostics(Diagnostics):
     """Diagnostics for the multilayer QG model.
 
     Attributes:
-        psi: The streamfunction ψₖ of each layer, at T.
-        u: The geostrophic velocity uₖ = −∂ᵧψₖ of each layer, at V.
-        v: The geostrophic velocity vₖ = ∂ₓψₖ of each layer, at U.
+        streamfunction: The streamfunction ψₖ of each layer, at T.
+        zonal_velocity: The geostrophic velocity uₖ = −∂ᵧψₖ of each layer, at V.
+        meridional_velocity: The geostrophic velocity vₖ = ∂ₓψₖ of each layer, at U.
         kinetic_energy: ∫ ½ (uₖ² + vₖ²) dA of each layer.
         total_kinetic_energy: Σₖ ∫ ½ (uₖ² + vₖ²) dA.
         enstrophy: ∫ ½ qₖ² dA of each layer.
@@ -156,7 +165,9 @@ class BaroclinicQGDiagnostics(Diagnostics):
         >>> import jax.numpy as jnp
         >>> from sesmax_ocean.qg import BaroclinicQG, BaroclinicQGState
         >>> model = BaroclinicQG.create(nx=4, ny=4)
-        >>> rest = BaroclinicQGState(q=jnp.zeros((3, *model.grid.shape)))
+        >>> rest = BaroclinicQGState(
+        ...     potential_vorticity=jnp.zeros((3, *model.grid.shape))
+        ... )
         >>> diagnostics = model.diagnose(rest)
         >>> float(diagnostics.total_kinetic_energy), diagnostics.rossby_radii.shape
         (0.0, (3,))
@@ -164,9 +175,9 @@ class BaroclinicQGDiagnostics(Diagnostics):
         ['total_enstrophy', 'total_kinetic_energy']
     """
 
-    psi: Float[Array, "layer y x"]
-    u: Float[Array, "layer y x"]
-    v: Float[Array, "layer y x"]
+    streamfunction: Float[Array, "layer y x"]
+    zonal_velocity: Float[Array, "layer y x"]
+    meridional_velocity: Float[Array, "layer y x"]
     kinetic_energy: Float[Array, " layer"]
     total_kinetic_energy: Float[Array, ""]
     enstrophy: Float[Array, " layer"]
@@ -218,8 +229,10 @@ class BaroclinicQG(SumOfTerms):
         >>> import jax.numpy as jnp
         >>> from sesmax_ocean.qg import BaroclinicQG, BaroclinicQGState
         >>> model = BaroclinicQG.create(nx=8, ny=8, wind_amplitude=1e-9)
-        >>> rest = BaroclinicQGState(q=jnp.zeros((3, *model.grid.shape)))
-        >>> tendency = model.vector_field(0.0, rest).q
+        >>> rest = BaroclinicQGState(
+        ...     potential_vorticity=jnp.zeros((3, *model.grid.shape))
+        ... )
+        >>> tendency = model.vector_field(0.0, rest).potential_vorticity
         >>> tendency.shape
         (3, 10, 10)
 
@@ -259,13 +272,13 @@ class BaroclinicQG(SumOfTerms):
 
     @property
     def beta_y(self) -> Float[Array, "y x"]:
-        """The planetary vorticity β (y − y₀), read from ``consts.beta``."""
-        return self.consts.beta * self.y_offset
+        """The planetary vorticity β (y − y₀), with β = ``consts.coriolis_gradient``."""
+        return self.consts.coriolis_gradient * self.y_offset
 
     @property
     def helmholtz_lambdas(self) -> Float[Array, " mode"]:
-        """f₀² λₘ, the modal eigenvalues λₘ scaled by ``consts.f0``."""
-        return self.consts.f0**2 * self.modal.eigenvalues
+        """f₀² λₘ, the modal eigenvalues λₘ scaled by ``consts.coriolis_parameter``."""
+        return self.consts.coriolis_parameter**2 * self.modal.eigenvalues
 
     def _invert_pv(self, q: Float[Array, "layer y x"]) -> Float[Array, "layer y x"]:
         """The streamfunction of each layer's PV anomaly.
@@ -315,7 +328,7 @@ class BaroclinicQG(SumOfTerms):
         self, t: float, state: PyTree, args: PyTree | None = None
     ) -> BaroclinicQGState:
         """The advection of the total PV in each layer, −J(ψₖ, qₖ + βy)."""
-        potential_vorticity = values(state.q)
+        potential_vorticity = values(state.potential_vorticity)
         streamfunction = self._streamfunction(potential_vorticity)
         # qₖ + βy, the total PV of each layer
         total_vorticity = einx.add(
@@ -323,8 +336,8 @@ class BaroclinicQG(SumOfTerms):
         )
         # ∂ₜqₖ = −J(ψₖ, qₖ + βy)
         jacobian = arakawa_jacobian(streamfunction, total_vorticity, self.grid)
-        advection = placed(-jacobian, state.q, "T")
-        return BaroclinicQGState(q=advection)
+        advection = placed(-jacobian, state.potential_vorticity, "T")
+        return BaroclinicQGState(potential_vorticity=advection)
 
     @property
     def wind(self) -> ForcingTerm:
@@ -332,7 +345,7 @@ class BaroclinicQG(SumOfTerms):
         # τ₀ F / H₁
         curl = self.params.wind_amplitude * self.wind_forcing / self.strat.H[0]
         forcing = ConstantForcing(curl)
-        return ForcingTerm(forcing, place=add_to("q", layer=0))
+        return ForcingTerm(forcing, place=add_to("potential_vorticity", layer=0))
 
     @property
     def drag(self) -> VorticityDrag:
@@ -343,7 +356,9 @@ class BaroclinicQG(SumOfTerms):
     def viscosity(self) -> LateralViscosity:
         """The lateral viscosity, ν ∇²qₖ in every layer."""
         return LateralViscosity(
-            self.params.lateral_viscosity, self._laplacian, fields=(("q", "T"),)
+            self.params.lateral_viscosity,
+            self._laplacian,
+            fields=(("potential_vorticity", "T"),),
         )
 
     def _bottom_vorticity(self, q: Float[Array, "layer y x"]) -> Float[Array, "y x"]:
@@ -364,7 +379,7 @@ class BaroclinicQG(SumOfTerms):
         ψ is inverted once here and shared by the dynamics and the drag.
         """
         # ψ from q, once
-        streamfunction = self._invert_pv(values(state.q))
+        streamfunction = self._invert_pv(values(state.potential_vorticity))
         shared = eqx.tree_at(
             lambda model: model._psi, self, streamfunction, is_leaf=_is_none
         )
@@ -372,7 +387,9 @@ class BaroclinicQG(SumOfTerms):
 
     def apply_boundary_conditions(self, state: PyTree) -> BaroclinicQGState:
         """q = 0 on the four walls (free slip), which lie on the corners 0 and N."""
-        return BaroclinicQGState(q=self._hold_walls(state.q))
+        return BaroclinicQGState(
+            potential_vorticity=self._hold_walls(state.potential_vorticity)
+        )
 
     def _hold_walls(self, q: Any) -> Any:
         """Zero on the wall corners, and odd about them on the ghost ring.
@@ -385,7 +402,7 @@ class BaroclinicQG(SumOfTerms):
 
     def diagnose(self, state: PyTree) -> BaroclinicQGDiagnostics:
         """The streamfunction, the velocity, the energy and the enstrophy per layer."""
-        potential_vorticity = values(state.q)
+        potential_vorticity = values(state.potential_vorticity)
         streamfunction = self._invert_pv(potential_vorticity)
 
         # uₖ = −∂ᵧψₖ, at V
@@ -410,9 +427,9 @@ class BaroclinicQG(SumOfTerms):
         relative_vorticity = self.ops.laplacian(streamfunction, at="T")
 
         return BaroclinicQGDiagnostics(
-            psi=streamfunction,
-            u=zonal_velocity,
-            v=meridional_velocity,
+            streamfunction=streamfunction,
+            zonal_velocity=zonal_velocity,
+            meridional_velocity=meridional_velocity,
             kinetic_energy=kinetic_energy,
             total_kinetic_energy=total_kinetic_energy,
             enstrophy=enstrophy,
@@ -497,7 +514,7 @@ class BaroclinicQG(SumOfTerms):
             ...     delta_M=0.0,
             ...     check_resolution=False,
             ... )
-            >>> model.consts.n_layers, scales.kind
+            >>> model.consts.num_layers, scales.kind
             (2, 'advective')
 
             The coefficients are derived, so passing one is refused:
@@ -508,11 +525,11 @@ class BaroclinicQG(SumOfTerms):
             ...     burger=(1.0, 0.01),
             ...     thickness_ratio=(0.5, 0.5),
             ...     delta_M=0.0,
-            ...     f0=1e-4,
+            ...     coriolis_parameter=1e-4,
             ... )
             Traceback (most recent call last):
             ...
-            ValueError: f0 is derived from the dimensionless numbers
+            ValueError: coriolis_parameter is derived from the dimensionless numbers
         """
         context = "BaroclinicQG.from_nondimensional"
         reject_derived_kwargs(
@@ -520,9 +537,9 @@ class BaroclinicQG(SumOfTerms):
             (
                 "Lx",
                 "Ly",
-                "f0",
-                "beta",
-                "n_layers",
+                "coriolis_parameter",
+                "coriolis_gradient",
+                "num_layers",
                 "H",
                 "g_prime",
                 "stratification",
@@ -557,9 +574,9 @@ class BaroclinicQG(SumOfTerms):
             ny=ny,
             Lx=1.0,
             Ly=aspect,
-            f0=f0,
-            beta=beta_hat,
-            n_layers=len(thickness),
+            coriolis_parameter=f0,
+            coriolis_gradient=beta_hat,
+            num_layers=len(thickness),
             H=thickness,
             g_prime=g_prime,
             lateral_viscosity=viscosity,
@@ -589,9 +606,9 @@ class BaroclinicQG(SumOfTerms):
         ny: int = 64,
         Lx: float = 4e6,
         Ly: float = 4e6,
-        f0: float = 9.375e-5,
-        beta: float = 1.754e-11,
-        n_layers: int = 3,
+        coriolis_parameter: float = 9.375e-5,
+        coriolis_gradient: float = 1.754e-11,
+        num_layers: int = 3,
         H: tuple[float, ...] = (400.0, 1100.0, 2600.0),
         g_prime: tuple[float, ...] = (9.81, 0.025, 0.0125),
         stratification: StratificationProfile | None = None,
@@ -609,9 +626,9 @@ class BaroclinicQG(SumOfTerms):
             ny: Number of interior cells in y.
             Lx: Domain length in x (m).
             Ly: Domain length in y (m).
-            f0: The reference Coriolis parameter f₀ (1/s).
-            beta: β, the meridional gradient of f (1/(m s)).
-            n_layers: The number of layers K (ignored if ``stratification``
+            coriolis_parameter: The reference Coriolis parameter f₀ (1/s).
+            coriolis_gradient: β, the meridional gradient of f (1/(m s)).
+            num_layers: The number of layers K (ignored if ``stratification``
                 is given).
             H: The layer thicknesses Hₖ (m), top to bottom (ignored if
                 ``stratification`` is given).
@@ -631,21 +648,21 @@ class BaroclinicQG(SumOfTerms):
             A ``BaroclinicQG`` model instance.
 
         Raises:
-            ConfigurationError: If ``n_layers``, ``H``, and ``g_prime`` have
+            ConfigurationError: If ``num_layers``, ``H``, and ``g_prime`` have
                 inconsistent lengths (when ``stratification`` is None).
 
         Examples:
             >>> from sesmax_ocean.qg import BaroclinicQG
             >>> model = BaroclinicQG.create(nx=8, ny=8)
-            >>> model.consts.n_layers, model.grid.shape
+            >>> model.consts.num_layers, model.grid.shape
             (3, (10, 10))
 
             The layer depths and the reduced gravities must agree in length:
 
-            >>> BaroclinicQG.create(n_layers=2)  # doctest: +IGNORE_EXCEPTION_DETAIL
+            >>> BaroclinicQG.create(num_layers=2)  # doctest: +IGNORE_EXCEPTION_DETAIL
             Traceback (most recent call last):
             ...
-            ConfigurationError: n_layers, H and g_prime differ in length
+            ConfigurationError: num_layers, H and g_prime differ in length
         """
         grid = CartesianCGrid2D.from_interior(nx, ny, Lx, Ly)
 
@@ -653,9 +670,9 @@ class BaroclinicQG(SumOfTerms):
         if stratification is not None:
             strat = stratification
         else:
-            if len(H) != n_layers or len(g_prime) != n_layers:
+            if len(H) != num_layers or len(g_prime) != num_layers:
                 msg = (
-                    f"n_layers ({n_layers}), len(H) ({len(H)}), and "
+                    f"num_layers ({num_layers}), len(H) ({len(H)}), and "
                     f"len(g_prime) ({len(g_prime)}) must all be equal"
                 )
                 raise ConfigurationError(msg)
@@ -664,19 +681,23 @@ class BaroclinicQG(SumOfTerms):
         nl = strat.nl
 
         # The modal transform (f₀² scales its eigenvalues)
-        modal = ModalTransform.from_stratification(strat, f0)
+        modal = ModalTransform.from_stratification(strat, coriolis_parameter)
 
         params = BaroclinicQGParams(
             lateral_viscosity=as_parameter(lateral_viscosity),
             bottom_drag=as_parameter(bottom_drag),
             wind_amplitude=as_parameter(wind_amplitude),
         )
-        consts = BaroclinicQGPhysConsts(f0=f0, beta=beta, n_layers=nl)
+        consts = BaroclinicQGPhysConsts(
+            coriolis_parameter=coriolis_parameter,
+            coriolis_gradient=coriolis_gradient,
+            num_layers=nl,
+        )
 
         # y = j Δy
         northward = jnp.arange(grid.Ny) * grid.spacing("y")
         y_points = einx.id("y -> y x", northward, x=grid.Nx)
-        # y − y₀, which consts.beta multiplies
+        # y − y₀, which consts.coriolis_gradient multiplies
         y_offset = y_points - Ly / 2.0
 
         # F, the normalised curl of the wind stress

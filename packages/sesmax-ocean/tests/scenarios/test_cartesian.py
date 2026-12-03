@@ -31,7 +31,7 @@ def _scenario(**blocks: Any) -> dict[str, Any]:
     return {
         "name": "double_gyre",
         "grid": {"nx": 16, "ny": 16, "Lx": 1.0e6, "Ly": 1.0e6},
-        "consts": {"f0": 1.0e-4, "beta": 1.6e-11},
+        "consts": {"coriolis_parameter": 1.0e-4, "coriolis_gradient": 1.6e-11},
         **blocks,
     }
 
@@ -50,7 +50,7 @@ def test_a_model_is_built_from_its_blocks(name: str) -> None:
     run = _run(name, _scenario(forcing={"wind_amplitude": 1.0e-12}))
     model = run.model
     assert run.coordinates == "si"
-    assert model.consts.f0 == 1.0e-4
+    assert model.consts.coriolis_parameter == 1.0e-4
     assert float(model.params.lateral_viscosity) == pytest.approx(100.0)
     assert float(model.params.bottom_drag) == pytest.approx(1.0e-7)
     assert float(model.params.wind_amplitude) == pytest.approx(1.0e-12)
@@ -113,7 +113,7 @@ def test_an_initial_condition_a_model_has_not_is_refused(name: str) -> None:
     "initial",
     [
         {"type": "at_rest", "params": {"speed": 1.0}},
-        {"type": "jet", "params": {"u": 1}},
+        {"type": "jet", "params": {"zonal_velocity": 1}},
     ],
     ids=["at rest", "jet"],
 )
@@ -127,12 +127,18 @@ def test_a_misspelt_number_of_an_initial_condition_is_refused(
 def test_an_eddy_is_a_bump_on_the_resting_layer() -> None:
     initial = {"type": "gaussian_eddy", "params": {"amplitude": 0.5, "sigma": 1.0e5}}
     state = _run(
-        "nonlinear_swm", _scenario(initial_condition=initial), params={"H0": 100.0}
+        "nonlinear_swm",
+        _scenario(initial_condition=initial),
+        params={"mean_depth": 100.0},
     ).state0
-    h = np.asarray(state.h)
+    h = np.asarray(state.thickness)
     assert h.max() == pytest.approx(100.5, abs=1e-2)
     assert h.min() == pytest.approx(100.0, abs=1e-3)
-    assert float(jnp.abs(state.u).max()) == float(jnp.abs(state.v).max()) == 0.0
+    assert (
+        float(jnp.abs(state.zonal_velocity).max())
+        == float(jnp.abs(state.meridional_velocity).max())
+        == 0.0
+    )
 
 
 def test_the_jets_of_two_layers_are_opposite() -> None:
@@ -140,9 +146,9 @@ def test_the_jets_of_two_layers_are_opposite() -> None:
     state = _run(
         "multilayer_nonlinear_swm", _scenario(initial_condition=initial)
     ).state0
-    assert float(state.u.max()) == pytest.approx(0.5, rel=0.1)
-    np.testing.assert_array_equal(state.u[0], -state.u[1])
-    assert float(jnp.abs(state.v).max()) == 0.0
+    assert float(state.zonal_velocity.max()) == pytest.approx(0.5, rel=0.1)
+    np.testing.assert_array_equal(state.zonal_velocity[0], -state.zonal_velocity[1])
+    assert float(jnp.abs(state.meridional_velocity).max()) == 0.0
 
 
 @pytest.mark.parametrize("name", [*LAYERED, *ONE_LAYER])

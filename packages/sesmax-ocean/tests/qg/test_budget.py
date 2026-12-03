@@ -19,7 +19,7 @@ import pytest
 from sesmax_ocean.qg import BaroclinicQG, BaroclinicQGState, spectral_energy_budget
 
 
-_LAYERS = {"n_layers": 2, "H": (400.0, 600.0), "g_prime": (9.81, 0.025)}
+_LAYERS = {"num_layers": 2, "H": (400.0, 600.0), "g_prime": (9.81, 0.025)}
 #: Forced and dissipative, with a wind of the order of the others' effect.
 _FORCED = {"lateral_viscosity": 100.0, "bottom_drag": 1.0e-7, "wind_amplitude": 1.0e-12}
 #: The bound on round-off: the measured 5e-16, with room for another order of
@@ -40,7 +40,7 @@ def _float64():
 def _budget(**params):
     model = BaroclinicQG.create(nx=16, ny=16, Lx=1.0e6, Ly=1.0e6, **_LAYERS, **params)
     q = 1.0e-5 * jax.random.normal(jax.random.key(0), (2, *model.grid.shape))
-    state = model.apply_boundary_conditions(BaroclinicQGState(q=q))
+    state = model.apply_boundary_conditions(BaroclinicQGState(potential_vorticity=q))
     return model, state, spectral_energy_budget(model, state)
 
 
@@ -51,10 +51,12 @@ def _largest(budget) -> float:
 @pytest.mark.slow
 def test_the_rings_sum_to_the_energy_in_physical_space() -> None:
     model, state, budget = _budget()
-    psi = model.diagnose(state).psi
+    psi = model.diagnose(state).streamfunction
     weights = model.strat.H / model.strat.H.sum()
     area = model.grid.spacing("x") * model.grid.spacing("y")
-    energy = -0.5 * area * jnp.sum(weights[:, None, None] * psi * state.q)
+    energy = (
+        -0.5 * area * jnp.sum(weights[:, None, None] * psi * state.potential_vorticity)
+    )
     assert float(budget.energy.sum()) == pytest.approx(float(energy), rel=1e-12)
     assert budget.wavenumber.shape == budget.energy.shape
 

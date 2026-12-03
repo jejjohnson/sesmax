@@ -146,28 +146,36 @@ def _numbers(
 
 def _resting_layer(model: SphericalSWM) -> SphericalSWMState:
     """A state at rest, dry on land: what stands there would count as mass."""
-    depth = jnp.full((model.grid.Ny, model.grid.Nx), model.consts.H0)
+    depth = jnp.full((model.grid.Ny, model.grid.Nx), model.consts.mean_depth)
     if model.mask is not None:
         depth = apply_mask(depth, model.mask, at="T")
-    return SphericalSWMState(h=depth, u=jnp.zeros_like(depth), v=jnp.zeros_like(depth))
+    return SphericalSWMState(
+        thickness=depth,
+        zonal_velocity=jnp.zeros_like(depth),
+        meridional_velocity=jnp.zeros_like(depth),
+    )
 
 
 def _no_vorticity(model: SphericalQG) -> SphericalQGState:
-    return SphericalQGState(q=jnp.zeros((model.grid.Ny, model.grid.Nx)))
+    return SphericalQGState(
+        potential_vorticity=jnp.zeros((model.grid.Ny, model.grid.Nx))
+    )
 
 
 def _spherical_swm(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, State]:
     name = "spherical_swm"
     starts_from(name, scenario, "at_rest")
     # One layer: its depth is a parameter, or the stratification block's.
-    params = model_params(name, spec, {"H0": float, **_FRICTION})
+    params = model_params(name, spec, {"mean_depth": float, **_FRICTION})
     depth = read(
-        f"{name}: model.stratification", spec.get("stratification", {}), {"H0": float}
+        f"{name}: model.stratification",
+        spec.get("stratification", {}),
+        {"mean_depth": float},
     )
     model = SphericalSWM.create(
         **_band(name, scenario),
         **_wind(name, scenario, {"tau_x": "wind_stress_x", "tau_y": "wind_stress_y"}),
-        g=scenario.constants.g,
+        g=scenario.constants.gravity,
         **{**depth, **params},
     )
     return model, _resting_layer(model)

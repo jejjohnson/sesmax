@@ -36,20 +36,20 @@ class TestBarotropicQG:
     def test_vector_field_finite(self):
         model = BarotropicQG.create(nx=16, ny=16, lateral_viscosity=100.0)
         q0 = 0.01 * jnp.ones((model.grid.Ny, model.grid.Nx))
-        state0 = BarotropicQGState(q=q0)
+        state0 = BarotropicQGState(potential_vorticity=q0)
         state0 = model.apply_boundary_conditions(state0)
         tendency = model.vector_field(0.0, state0)
-        assert jnp.all(jnp.isfinite(tendency.q))
+        assert jnp.all(jnp.isfinite(tendency.potential_vorticity))
 
     def test_integrate(self):
         model = BarotropicQG.create(
             nx=16, ny=16, lateral_viscosity=100.0, wind_amplitude=1e-5
         )
         q0 = jnp.zeros((model.grid.Ny, model.grid.Nx))
-        state0 = BarotropicQGState(q=q0)
+        state0 = BarotropicQGState(potential_vorticity=q0)
         sol = model.integrate(state0, t0=0.0, t1=100.0, dt=1.0)
         assert isinstance(sol, dfx.Solution)
-        assert jnp.all(jnp.isfinite(sol.ys.q))
+        assert jnp.all(jnp.isfinite(sol.ys.potential_vorticity))
 
     def test_wind_forcing_develops_pv(self):
         """Wind forcing should drive non-zero PV from rest."""
@@ -57,34 +57,34 @@ class TestBarotropicQG:
             nx=16, ny=16, lateral_viscosity=100.0, wind_amplitude=1e-5
         )
         q0 = jnp.zeros((model.grid.Ny, model.grid.Nx))
-        state0 = BarotropicQGState(q=q0)
+        state0 = BarotropicQGState(potential_vorticity=q0)
         sol = model.integrate(
             state0, t0=0.0, t1=1000.0, dt=1.0, saveat=dfx.SaveAt(t1=True)
         )
-        q_final = sol.ys.q[0]
+        q_final = sol.ys.potential_vorticity[0]
         # PV should be non-zero in the interior
         assert float(jnp.max(jnp.abs(q_final[2:-2, 2:-2]))) > 1e-10
 
     def test_diagnose(self):
         model = BarotropicQG.create(nx=16, ny=16)
         q0 = 0.01 * jnp.ones((model.grid.Ny, model.grid.Nx))
-        state = BarotropicQGState(q=q0)
+        state = BarotropicQGState(potential_vorticity=q0)
         diag = model.diagnose(state)
         assert isinstance(diag, BarotropicQGDiagnostics)
-        assert diag.psi.shape == q0.shape
-        assert diag.u.shape == q0.shape
+        assert diag.streamfunction.shape == q0.shape
+        assert diag.zonal_velocity.shape == q0.shape
         assert jnp.isfinite(diag.kinetic_energy)
         assert jnp.isfinite(diag.enstrophy)
 
     def test_grad_through_params(self):
         model = BarotropicQG.create(nx=16, ny=16, lateral_viscosity=100.0)
         q0 = 0.01 * jnp.ones((model.grid.Ny, model.grid.Nx))
-        state0 = BarotropicQGState(q=q0)
+        state0 = BarotropicQGState(potential_vorticity=q0)
 
         @eqx.filter_grad
         def grad_fn(m):
             sol = m.integrate(state0, t0=0.0, t1=50.0, dt=1.0)
-            return jnp.sum(sol.ys.q**2)
+            return jnp.sum(sol.ys.potential_vorticity**2)
 
         grads = grad_fn(model)
         assert jnp.isfinite(grads.params.lateral_viscosity)
@@ -95,16 +95,18 @@ class TestBarotropicQG:
             nx=16, ny=16, lateral_viscosity=0.0, wind_amplitude=0.0
         )
         q0 = jnp.zeros((model.grid.Ny, model.grid.Nx))
-        state0 = BarotropicQGState(q=q0)
+        state0 = BarotropicQGState(potential_vorticity=q0)
         state0 = model.apply_boundary_conditions(state0)
         tendency = model.vector_field(0.0, state0)
-        assert float(jnp.max(jnp.abs(tendency.q))) < 1e-12
+        assert float(jnp.max(jnp.abs(tendency.potential_vorticity))) < 1e-12
 
 
 class TestBarotropicQGInvariants:
     def test_energy_enstrophy_keys(self) -> None:
         model = BarotropicQG.create(nx=16, ny=16)
-        state = BarotropicQGState(q=jnp.zeros((model.grid.Ny, model.grid.Nx)))
+        state = BarotropicQGState(
+            potential_vorticity=jnp.zeros((model.grid.Ny, model.grid.Nx))
+        )
         inv = model.diagnose(state).invariants()
         assert set(inv) == {"kinetic_energy", "enstrophy"}
 
@@ -126,11 +128,16 @@ def test_holds_q_at_zero_on_all_four_walls():
     """The walls are the corners 0 and N, where ψ is zero too (#212)."""
     model = BarotropicQG.create(nx=16, ny=16)
     state = model.apply_boundary_conditions(
-        BarotropicQGState(q=jnp.ones(model.grid.shape))
+        BarotropicQGState(potential_vorticity=jnp.ones(model.grid.shape))
     )
-    for wall in (state.q[0], state.q[-2], state.q[:, 0], state.q[:, -2]):
+    for wall in (
+        state.potential_vorticity[0],
+        state.potential_vorticity[-2],
+        state.potential_vorticity[:, 0],
+        state.potential_vorticity[:, -2],
+    ):
         assert jnp.all(wall == 0.0)
-    assert jnp.all(state.q[1:-2, 1:-2] == 1.0)
+    assert jnp.all(state.potential_vorticity[1:-2, 1:-2] == 1.0)
 
 
 def test_a_double_gyre_from_rest_stays_a_mirror_image():
@@ -149,11 +156,11 @@ def test_a_double_gyre_from_rest_stays_a_mirror_image():
         wind_amplitude=1.0e-12,
     )
     solution = model.integrate(
-        BarotropicQGState(q=jnp.zeros(model.grid.shape)),
+        BarotropicQGState(potential_vorticity=jnp.zeros(model.grid.shape)),
         t0=0.0,
         t1=10.0 * 86400.0,
         dt=3600.0,
         max_steps=1000,
     )
     final = jax.tree.map(lambda field: field[-1], solution.ys)
-    assert _asymmetry(model.diagnose(final).psi) < 1e-5
+    assert _asymmetry(model.diagnose(final).streamfunction) < 1e-5

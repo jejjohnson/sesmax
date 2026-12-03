@@ -43,7 +43,7 @@ class TestNonlinearShallowWaterMapping:
 
     def test_unit_coriolis_and_domain(self, built):
         model, _ = built
-        assert float(model.consts.f0) == pytest.approx(1.0)
+        assert float(model.consts.coriolis_parameter) == pytest.approx(1.0)
         assert model.grid.Lx == pytest.approx(1.0)
 
     def test_burger_becomes_gravity(self, built):
@@ -57,7 +57,7 @@ class TestNonlinearShallowWaterMapping:
 
     def test_beta_hat_maps_to_beta(self, built):
         model, _ = built
-        assert float(model.consts.beta) == pytest.approx(0.5)
+        assert float(model.consts.coriolis_gradient) == pytest.approx(0.5)
 
     def test_wind_carries_the_velocity_scale(self, built):
         """tau_hat = tau0/(f0 U), so the model kwarg is tau_hat * Ro."""
@@ -140,7 +140,7 @@ class TestMultilayerMapping:
         model, _ = built
         g_prime = np.asarray(model.strat.g_prime)
         H = np.asarray(model.strat.H)
-        f0 = float(model.consts.f0)
+        f0 = float(model.consts.coriolis_parameter)
         np.testing.assert_allclose(g_prime * H / f0**2, [1.0, 0.1], rtol=1e-6)
 
     def test_mismatched_sequence_lengths_are_rejected(self):
@@ -200,8 +200,8 @@ class TestShallowWaterDimensionalEquivalence:
             Lx=self.L,
             Ly=self.L,
             g=self.gravity(),
-            f0=self.F0,
-            H0=self.H,
+            coriolis_parameter=self.F0,
+            mean_depth=self.H,
             lateral_viscosity=self.EKMAN_LATERAL * self.F0 * self.L**2,
         )
 
@@ -218,26 +218,26 @@ class TestShallowWaterDimensionalEquivalence:
         rng = np.random.RandomState(3)
         shape = (model.grid.Ny, model.grid.Nx)
         return NonlinearSW2DState(
-            h=jnp.asarray(self.H + 0.02 * scales.eta * rng.randn(*shape)),
-            u=jnp.asarray(0.02 * scales.U * rng.randn(*shape)),
-            v=jnp.asarray(0.02 * scales.U * rng.randn(*shape)),
+            thickness=jnp.asarray(self.H + 0.02 * scales.eta * rng.randn(*shape)),
+            zonal_velocity=jnp.asarray(0.02 * scales.U * rng.randn(*shape)),
+            meridional_velocity=jnp.asarray(0.02 * scales.U * rng.randn(*shape)),
         )
 
     def to_model_units(self, state):
         """Dimensional state -> the nondimensional model's own units."""
         velocity_unit = self.L * self.F0
         return NonlinearSW2DState(
-            h=state.h / self.H,
-            u=state.u / velocity_unit,
-            v=state.v / velocity_unit,
+            thickness=state.thickness / self.H,
+            zonal_velocity=state.zonal_velocity / velocity_unit,
+            meridional_velocity=state.meridional_velocity / velocity_unit,
         )
 
     def to_dimensional(self, state):
         velocity_unit = self.L * self.F0
         return NonlinearSW2DState(
-            h=state.h * self.H,
-            u=state.u * velocity_unit,
-            v=state.v * velocity_unit,
+            thickness=state.thickness * self.H,
+            zonal_velocity=state.zonal_velocity * velocity_unit,
+            meridional_velocity=state.meridional_velocity * velocity_unit,
         )
 
     def scales(self):
@@ -268,9 +268,9 @@ class TestShallowWaterDimensionalEquivalence:
         got = nd.vector_field(0.0, state_nd)
         expected = dim.vector_field(0.0, state_dim)
         for field, unit in (
-            ("h", thickness_rate_unit),
-            ("u", acceleration_unit),
-            ("v", acceleration_unit),
+            ("thickness", thickness_rate_unit),
+            ("zonal_velocity", acceleration_unit),
+            ("meridional_velocity", acceleration_unit),
         ):
             scaled = np.asarray(getattr(got, field)) * unit
             assert relative_error(scaled, getattr(expected, field)) < 1e-4, field
@@ -295,13 +295,15 @@ class TestShallowWaterDimensionalEquivalence:
         recovered = self.to_dimensional(sol_nd)
 
         # Thickness is compared against its anomaly about the mean.
-        anomaly = np.asarray(sol_dim.h) - self.H
+        anomaly = np.asarray(sol_dim.thickness) - self.H
         assert (
-            np.abs(np.asarray(recovered.h) - np.asarray(sol_dim.h)).max()
+            np.abs(
+                np.asarray(recovered.thickness) - np.asarray(sol_dim.thickness)
+            ).max()
             / np.abs(anomaly).max()
             < 1e-3
         )
-        for field in ("u", "v"):
+        for field in ("zonal_velocity", "meridional_velocity"):
             assert (
                 relative_error(getattr(recovered, field), getattr(sol_dim, field))
                 < 1e-3
@@ -317,8 +319,10 @@ class TestShallowWaterDimensionalEquivalence:
             t1=self.T_ND * scales.T,
             dt=self.T_ND * scales.T / self.N_STEPS,
         ).ys
-        change = np.abs(np.asarray(evolved.u) - np.asarray(state.u)).max()
-        assert change > 0.1 * np.abs(np.asarray(state.u)).max()
+        change = np.abs(
+            np.asarray(evolved.zonal_velocity) - np.asarray(state.zonal_velocity)
+        ).max()
+        assert change > 0.1 * np.abs(np.asarray(state.zonal_velocity)).max()
 
 
 class TestMultilayerStateTransform:
@@ -335,18 +339,18 @@ class TestMultilayerStateTransform:
         H_k = jnp.asarray(model.strat.H)[:, None, None]
         dH = scales.f0 * scales.U * scales.L / g_prime
         transform = StateAffine.from_scales(
-            MultilayerSW2DState, scales, h={"loc": H_k, "scale": dH}
+            MultilayerSW2DState, scales, thickness={"loc": H_k, "scale": dH}
         )
         rng = np.random.RandomState(6)
         shape = (2, model.grid.Ny, model.grid.Nx)
         state = MultilayerSW2DState(
-            h=H_k + jnp.asarray(0.01 * rng.randn(*shape)),
-            u=jnp.asarray(0.01 * rng.randn(*shape)),
-            v=jnp.asarray(0.01 * rng.randn(*shape)),
+            thickness=H_k + jnp.asarray(0.01 * rng.randn(*shape)),
+            zonal_velocity=jnp.asarray(0.01 * rng.randn(*shape)),
+            meridional_velocity=jnp.asarray(0.01 * rng.randn(*shape)),
         )
-        assert transform.scale.h.shape == (2, 1, 1)
+        assert transform.scale.thickness.shape == (2, 1, 1)
         recovered = transform.inverse(transform.forward(state))
-        np.testing.assert_allclose(recovered.h, state.h, rtol=1e-5)
+        np.testing.assert_allclose(recovered.thickness, state.thickness, rtol=1e-5)
 
 
 def test_the_shallow_water_factory_guards_too():

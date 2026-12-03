@@ -45,7 +45,7 @@ def test_matches_reference(family: str, case: str, located: bool) -> None:
                 state_class,
                 family,
                 case,
-                {"q": "T"},
+                {"potential_vorticity": "T"},
                 dims if located else None,
                 kind=kind,
             )
@@ -60,4 +60,6 @@ def test_a_pv_that_is_not_at_t_is_rejected(family: str) -> None:
     model = model_class.create(**SIZE)
     q = jnp.zeros((*((3,) if len(dims) == 3 else ()), model.grid.Ny, model.grid.Nx))
     with pytest.raises(StaggerMismatchError):
-        model.vector_field(0.0, state_class(q=CField(q, dims, loc="X")))
+        model.vector_field(
+            0.0, state_class(potential_vorticity=CField(q, dims, loc="X"))
+        )

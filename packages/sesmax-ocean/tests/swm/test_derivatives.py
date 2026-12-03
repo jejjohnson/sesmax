@@ -28,9 +28,9 @@ def case() -> sxt.Case:
         model = NonlinearShallowWater2D.create(nx=16, ny=16, Lx=1e6, Ly=1e6)
         h, u, v = rng.normal(size=(3, 18, 18))
         state = NonlinearSW2DState(
-            h=500.0 + jnp.asarray(h),
-            u=0.1 * jnp.asarray(u),
-            v=0.1 * jnp.asarray(v),
+            thickness=500.0 + jnp.asarray(h),
+            zonal_velocity=0.1 * jnp.asarray(u),
+            meridional_velocity=0.1 * jnp.asarray(v),
         )
     return sxt.Case(name="nonlinear-upwind", model=model, state=state, dt=600.0)
 

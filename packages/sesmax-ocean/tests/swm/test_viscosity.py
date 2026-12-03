@@ -43,9 +43,14 @@ def test_the_viscous_term_beside_a_wall(name: str, axis: str) -> None:
         n, i = (NX, x) if axis == "x" else (NY, y)
         normal = np.broadcast_to(np.sin(np.pi * i / n), (*layers, NY + 2, NX + 2))
         zeros = jnp.zeros(normal.shape)
-        field = "u" if axis == "x" else "v"
+        field = "zonal_velocity" if axis == "x" else "meridional_velocity"
         state = state_class(
-            **{"h": zeros + 500.0, "u": zeros, "v": zeros, field: jnp.asarray(normal)}
+            **{
+                "thickness": zeros + 500.0,
+                "zonal_velocity": zeros,
+                "meridional_velocity": zeros,
+                field: jnp.asarray(normal),
+            }
         )
         state = viscous.apply_boundary_conditions(state)
         difference = np.asarray(

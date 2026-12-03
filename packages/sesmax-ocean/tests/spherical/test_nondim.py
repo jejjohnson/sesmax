@@ -68,9 +68,9 @@ class TestScaleSet:
     def test_unit_radius_rotation_and_depth(self):
         model, scales = SphericalSWM.from_nondimensional(rossby=0.05, lamb=10.0, **GRID)
         assert (scales.L, scales.H, scales.T) == (1.0, 1.0, 1.0)
-        assert model.consts.radius == 1.0
-        assert model.consts.omega == 1.0
-        assert model.consts.H0 == 1.0
+        assert model.consts.planet_radius == 1.0
+        assert model.consts.rotation_rate == 1.0
+        assert model.consts.mean_depth == 1.0
 
     def test_f0_is_twice_omega(self):
         """Not one: on a sphere f = 2 Omega sin(phi)."""
@@ -217,7 +217,12 @@ class TestEquivalenceWithTheDimensionalModel:
             **overrides,
         }
         dimensional = SphericalSWM.create(
-            radius=RADIUS, omega=OMEGA_EARTH, g=GRAVITY, H0=DEPTH, **physical, **GRID
+            planet_radius=RADIUS,
+            rotation_rate=OMEGA_EARTH,
+            g=GRAVITY,
+            mean_depth=DEPTH,
+            **physical,
+            **GRID,
         )
         velocity = f0 * RADIUS * self.rossby
         nondimensional, scales = SphericalSWM.from_nondimensional(
@@ -239,12 +244,14 @@ class TestEquivalenceWithTheDimensionalModel:
         u = velocity_unit * 0.01 * rng.randn(*shape)
         v = velocity_unit * 0.01 * rng.randn(*shape)
         dimensional = SphericalSWMState(
-            h=jnp.asarray(h), u=jnp.asarray(u), v=jnp.asarray(v)
+            thickness=jnp.asarray(h),
+            zonal_velocity=jnp.asarray(u),
+            meridional_velocity=jnp.asarray(v),
         )
         nondimensional = SphericalSWMState(
-            h=jnp.asarray(h / DEPTH),
-            u=jnp.asarray(u / velocity_unit),
-            v=jnp.asarray(v / velocity_unit),
+            thickness=jnp.asarray(h / DEPTH),
+            zonal_velocity=jnp.asarray(u / velocity_unit),
+            meridional_velocity=jnp.asarray(v / velocity_unit),
         )
         return dimensional, nondimensional
 
@@ -253,14 +260,16 @@ class TestEquivalenceWithTheDimensionalModel:
         f0 = 2.0 * OMEGA_EARTH
         assert scales.burger == pytest.approx(GRAVITY * DEPTH / (f0 * RADIUS) ** 2)
 
-    @pytest.mark.parametrize("field", ["h", "u", "v"])
+    @pytest.mark.parametrize(
+        "field", ["thickness", "zonal_velocity", "meridional_velocity"]
+    )
     def test_tendencies_agree_after_rescaling(self, field):
         dimensional, nondimensional, _ = self.dimensional_and_nondimensional()
         state_d, state_n = self.states(dimensional)
         state_d = dimensional.apply_boundary_conditions(state_d)
         state_n = nondimensional.apply_boundary_conditions(state_n)
 
-        unit = DEPTH if field == "h" else RADIUS * OMEGA_EARTH
+        unit = DEPTH if field == "thickness" else RADIUS * OMEGA_EARTH
         rescaled = getattr(dimensional.vector_field(0.0, state_d), field) / (
             unit * OMEGA_EARTH
         )
@@ -279,8 +288,8 @@ class TestQGEquivalence:
         f0 = 2.0 * OMEGA_EARTH
         rossby, nu, kappa = 0.05, 1.0e4, 1.0e-7
         dimensional = SphericalQG.create(
-            radius=RADIUS,
-            omega=OMEGA_EARTH,
+            planet_radius=RADIUS,
+            rotation_rate=OMEGA_EARTH,
             lateral_viscosity=nu,
             bottom_drag=kappa,
             **GRID,
@@ -296,13 +305,15 @@ class TestQGEquivalence:
         q = 1.0e-6 * np.sin(2.0 * lon) * np.cos(lat) ** 2
 
         state_d = dimensional.apply_boundary_conditions(
-            SphericalQGState(q=jnp.asarray(q))
+            SphericalQGState(potential_vorticity=jnp.asarray(q))
         )
         state_n = nondimensional.apply_boundary_conditions(
-            SphericalQGState(q=jnp.asarray(q / OMEGA_EARTH))
+            SphericalQGState(potential_vorticity=jnp.asarray(q / OMEGA_EARTH))
         )
-        rescaled = dimensional.vector_field(0.0, state_d).q / OMEGA_EARTH**2
-        got = nondimensional.vector_field(0.0, state_n).q
+        rescaled = (
+            dimensional.vector_field(0.0, state_d).potential_vorticity / OMEGA_EARTH**2
+        )
+        got = nondimensional.vector_field(0.0, state_n).potential_vorticity
         assert relative(rescaled[INTERIOR], got[INTERIOR]) < 1e-3
 
 
@@ -331,8 +342,8 @@ class TestEquatorialDeformationRadius:
             nx=128, ny=64, rossby=0.05, burger=0.0625
         )
         expected = scales.burger**0.25
-        c = np.sqrt(model.consts.gravity * model.consts.H0)
-        beta_eq = 2.0 * model.consts.omega / model.consts.radius
+        c = np.sqrt(model.consts.gravity * model.consts.mean_depth)
+        beta_eq = 2.0 * model.consts.rotation_rate / model.consts.planet_radius
         assert np.sqrt(c / beta_eq) == pytest.approx(expected, rel=1e-6)
 
     def test_rejects_the_rigid_lid_qg_model(self):
@@ -349,8 +360,8 @@ class TestEquatorialDeformationRadius:
         model, _ = SphericalSWM.from_nondimensional(
             nx=32, ny=16, rossby=0.05, lamb=8.0, check_resolution=False
         )
-        c = np.sqrt(model.consts.gravity * model.consts.H0)
-        beta_eq = 2.0 * model.consts.omega / model.consts.radius
+        c = np.sqrt(model.consts.gravity * model.consts.mean_depth)
+        beta_eq = 2.0 * model.consts.rotation_rate / model.consts.planet_radius
         ratio = np.sqrt(c / beta_eq) / (2.0 * np.pi / 32.0)
         assert 2.0 < ratio < 4.0
         check_equatorial_deformation_radius(None, model)

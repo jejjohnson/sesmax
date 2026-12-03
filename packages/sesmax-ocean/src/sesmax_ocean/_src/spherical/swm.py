@@ -8,7 +8,7 @@ P = K + g h.
 from __future__ import annotations
 
 import operator
-from typing import Any
+from typing import Any, ClassVar
 
 import einx
 import equinox as eqx
@@ -63,9 +63,9 @@ from sesmax_ocean._src.terms import BottomDrag, LateralViscosity, SumOfTerms
 
 # Periodic in longitude, solid walls with free slip in latitude.
 _BAND = {
-    "h": BC(x=Periodic(), y=Neumann()),
-    "u": BC(x=Periodic(), y=Neumann()),
-    "v": BC(x=Periodic(), y=Dirichlet(0.0)),
+    "thickness": BC(x=Periodic(), y=Neumann()),
+    "zonal_velocity": BC(x=Periodic(), y=Neumann()),
+    "meridional_velocity": BC(x=Periodic(), y=Dirichlet(0.0)),
 }
 _WRAP = BC(x=Periodic())
 
@@ -74,21 +74,32 @@ class SphericalSWMState(State):
     """State for the spherical shallow water model.
 
     Attributes:
-        h: The thickness h of the layer, at T-points.
-        u: The zonal velocity u, at U-points.
-        v: The meridional velocity v, at V-points.
+        thickness: The thickness h of the layer, at T-points.
+        zonal_velocity: The zonal velocity u, at U-points.
+        meridional_velocity: The meridional velocity v, at V-points.
 
     Examples:
         >>> import jax.numpy as jnp
         >>> from sesmax_ocean.spherical import SphericalSWMState
         >>> zeros = jnp.zeros((6, 10))
-        >>> SphericalSWMState(h=zeros + 1000.0, u=zeros, v=zeros).h.shape
+        >>> SphericalSWMState(
+        ...     thickness=zeros + 1000.0,
+        ...     zonal_velocity=zeros,
+        ...     meridional_velocity=zeros,
+        ... ).thickness.shape
         (6, 10)
     """
 
-    h: Float[Array, "y x"] | CField
-    u: Float[Array, "y x"] | CField
-    v: Float[Array, "y x"] | CField
+    #: ``StateAffine`` scales a field by its kind, which the name no longer gives.
+    scale_kinds: ClassVar[dict[str, str]] = {
+        "thickness": "thickness",
+        "zonal_velocity": "velocity",
+        "meridional_velocity": "velocity",
+    }
+
+    thickness: Float[Array, "y x"] | CField
+    zonal_velocity: Float[Array, "y x"] | CField
+    meridional_velocity: Float[Array, "y x"] | CField
 
 
 class SphericalSWMParams(Params):
@@ -130,23 +141,23 @@ class SphericalSWMPhysConsts(PhysConsts):
 
     Attributes:
         gravity: The gravitational acceleration g (m/s²).
-        omega: The angular velocity Ω of the planet (rad/s).
-        radius: The radius R of the planet (m), static; the grid holds it.
-        H0: The mean depth H₀ of the layer (m).
+        rotation_rate: The angular velocity Ω of the planet (rad/s).
+        planet_radius: The radius R of the planet (m), static; the grid holds it.
+        mean_depth: The mean depth H₀ of the layer (m).
 
     Examples:
         >>> from sesmax_ocean.spherical import SphericalSWMPhysConsts
-        >>> consts = SphericalSWMPhysConsts(H0=4000.0)
-        >>> float(consts.H0), consts.omega.shape
+        >>> consts = SphericalSWMPhysConsts(mean_depth=4000.0)
+        >>> float(consts.mean_depth), consts.rotation_rate.shape
         (4000.0, ())
     """
 
     gravity: Float[Array, ""] = eqx.field(converter=jnp.asarray, default=9.81)
-    omega: Float[Array, ""] = eqx.field(
+    rotation_rate: Float[Array, ""] = eqx.field(
         converter=jnp.asarray, default=SPHERE.rotation_rate
     )
-    radius: float = eqx.field(static=True, default=SPHERE.semi_major)
-    H0: Float[Array, ""] = eqx.field(converter=jnp.asarray, default=1000.0)
+    planet_radius: float = eqx.field(static=True, default=SPHERE.semi_major)
+    mean_depth: Float[Array, ""] = eqx.field(converter=jnp.asarray, default=1000.0)
 
 
 class SphericalSWMDiagnostics(Diagnostics):
@@ -160,7 +171,7 @@ class SphericalSWMDiagnostics(Diagnostics):
         energy: ∫ (h K + ½ g h²) dA, the total energy.
         enstrophy: ∫ ½ q² h dA, the potential enstrophy.
         mass: ∫ h dA.
-        casimir_q3: ∫ q³ h dA, a Casimir of the PV.
+        cubic_casimir: ∫ q³ h dA, a Casimir of the PV.
         potential_vorticity: q = (ζ + f)/h, at X-points.
         relative_vorticity: ζ, at X-points.
         kinetic_energy_field: K = ½ (u² + v²), at T-points.
@@ -172,18 +183,22 @@ class SphericalSWMDiagnostics(Diagnostics):
         >>> from sesmax_ocean.spherical import SphericalSWM, SphericalSWMState
         >>> model = SphericalSWM.create(nx=8, ny=4)
         >>> h = jnp.full(model.grid.shape, 1000.0)
-        >>> rest = SphericalSWMState(h=h, u=jnp.zeros_like(h), v=jnp.zeros_like(h))
+        >>> rest = SphericalSWMState(
+        ...     thickness=h,
+        ...     zonal_velocity=jnp.zeros_like(h),
+        ...     meridional_velocity=jnp.zeros_like(h),
+        ... )
         >>> diagnostics = model.diagnose(rest)
         >>> float(jnp.abs(diagnostics.relative_vorticity).max())
         0.0
         >>> sorted(diagnostics.invariants())
-        ['casimir_q3', 'mass', 'potential_enstrophy', 'total_energy']
+        ['cubic_casimir', 'mass', 'potential_enstrophy', 'total_energy']
     """
 
     energy: Float[Array, ""]
     enstrophy: Float[Array, ""]
     mass: Float[Array, ""]
-    casimir_q3: Float[Array, ""]
+    cubic_casimir: Float[Array, ""]
     potential_vorticity: Float[Array, "y x"]
     relative_vorticity: Float[Array, "y x"]
     kinetic_energy_field: Float[Array, "y x"]
@@ -194,7 +209,7 @@ class SphericalSWMDiagnostics(Diagnostics):
             "mass": self.mass,
             "total_energy": self.energy,
             "potential_enstrophy": self.enstrophy,
-            "casimir_q3": self.casimir_q3,
+            "cubic_casimir": self.cubic_casimir,
         }
 
 
@@ -235,18 +250,25 @@ class SphericalSWM(SumOfTerms):
         >>> from sesmax_ocean.spherical import SphericalSWM, SphericalSWMState
         >>> model = SphericalSWM.create(nx=16, ny=8)
         >>> h = jnp.full(model.grid.shape, 1000.0)
-        >>> rest = SphericalSWMState(h=h, u=jnp.zeros_like(h), v=jnp.zeros_like(h))
+        >>> rest = SphericalSWMState(
+        ...     thickness=h,
+        ...     zonal_velocity=jnp.zeros_like(h),
+        ...     meridional_velocity=jnp.zeros_like(h),
+        ... )
         >>> tendency = model.vector_field(
         ...     0.0, model.apply_boundary_conditions(rest)
         ... )
-        >>> float(jnp.abs(tendency.u).max()), float(jnp.abs(tendency.h).max())
+        >>> (
+        ...     float(jnp.abs(tendency.zonal_velocity).max()),
+        ...     float(jnp.abs(tendency.thickness).max()),
+        ... )
         (0.0, 0.0)
 
         The wind spins up the zonal flow:
 
         >>> windy = SphericalSWM.create(nx=16, ny=8, wind_amplitude=1e-6)
         >>> spun = windy.vector_field(0.0, windy.apply_boundary_conditions(rest))
-        >>> bool(jnp.abs(spun.u).max() > 0.0)
+        >>> bool(jnp.abs(spun.zonal_velocity).max() > 0.0)
         True
     """
 
@@ -264,7 +286,7 @@ class SphericalSWM(SumOfTerms):
     @property
     def f_field(self) -> Float[Array, "y x"]:
         """The Coriolis parameter f = 2Ω sin φ at T-points, from ``consts``."""
-        return 2.0 * self.consts.omega * self.sin_lat
+        return 2.0 * self.consts.rotation_rate * self.sin_lat
 
     def _masked(self, field: Float[Array, "y x"], at: str) -> Float[Array, "y x"]:
         """``field`` zeroed on land at the given C-grid stagger."""
@@ -288,12 +310,17 @@ class SphericalSWM(SumOfTerms):
     def _laplacian(self, velocity: Any, at: str) -> Any:
         """The Laplacian of a velocity component, with free slip along coasts."""
         return velocity_laplacian(
-            velocity, self.grid, self.mask, at, thickness_bc=_BAND["h"], wraps=_WRAP
+            velocity,
+            self.grid,
+            self.mask,
+            at,
+            thickness_bc=_BAND["thickness"],
+            wraps=_WRAP,
         )
 
     def _mass_tendency(self, h: Any, u: Any, v: Any) -> Any:
         """−∇·(h u), with the boundary condition of h at the edge faces."""
-        return self.ops.advect(h, u, v, scheme=self.scheme, bc=_BAND["h"])
+        return self.ops.advect(h, u, v, scheme=self.scheme, bc=_BAND["thickness"])
 
     @property
     def terms(self) -> Term:
@@ -315,7 +342,11 @@ class SphericalSWM(SumOfTerms):
         self, t: float, state: PyTree, args: PyTree | None = None
     ) -> SphericalSWMState:
         """Mass, PV flux and pressure on the sphere: the resolved dynamics."""
-        thickness, zonal, meridional = state.h, state.u, state.v
+        thickness, zonal, meridional = (
+            state.thickness,
+            state.zonal_velocity,
+            state.meridional_velocity,
+        )
         gravity = self.consts.gravity
 
         # --- mass ---
@@ -369,7 +400,9 @@ class SphericalSWM(SumOfTerms):
             slope_y,
         )
         return SphericalSWMState(
-            h=thickness_tendency, u=zonal_tendency, v=meridional_tendency
+            thickness=thickness_tendency,
+            zonal_velocity=zonal_tendency,
+            meridional_velocity=meridional_tendency,
         )
 
     @property
@@ -387,7 +420,9 @@ class SphericalSWM(SumOfTerms):
         meridional_stress = amplitude * self._masked(self.wind_stress_y, "V")
         stress = jnp.stack([zonal_stress, meridional_stress])
         forcing = ConstantForcing(stress)
-        return ForcingTerm(forcing, place=add_vector_to(("u", "v")))
+        return ForcingTerm(
+            forcing, place=add_vector_to(("zonal_velocity", "meridional_velocity"))
+        )
 
     @property
     def viscosity(self) -> LateralViscosity:
@@ -395,13 +430,15 @@ class SphericalSWM(SumOfTerms):
         return LateralViscosity(
             self.params.lateral_viscosity,
             self._laplacian,
-            fields=(("u", "U"), ("v", "V")),
+            fields=(("zonal_velocity", "U"), ("meridional_velocity", "V")),
         )
 
     @property
     def drag(self) -> BottomDrag:
         """The linear bottom drag −κ u."""
-        return BottomDrag(self.params.bottom_drag, fields=("u", "v"))
+        return BottomDrag(
+            self.params.bottom_drag, fields=("zonal_velocity", "meridional_velocity")
+        )
 
     def vector_field(
         self, t: float, state: PyTree, args: PyTree | None = None
@@ -418,7 +455,11 @@ class SphericalSWM(SumOfTerms):
             # through-flow at a wall the model says is closed.
             return dv.at[0, :].set(0.0).at[-2, :].set(0.0).at[-1, :].set(0.0)
 
-        return SphericalSWMState(h=tendency.h, u=tendency.u, v=each(hold, tendency.v))
+        return SphericalSWMState(
+            thickness=tendency.thickness,
+            zonal_velocity=tendency.zonal_velocity,
+            meridional_velocity=each(hold, tendency.meridional_velocity),
+        )
 
     def apply_boundary_conditions(self, state: PyTree) -> SphericalSWMState:
         """Periodic in longitude, solid walls in latitude.
@@ -440,9 +481,9 @@ class SphericalSWM(SumOfTerms):
         """The area-weighted invariants, and the PV, vorticity and energy fields."""
         gravity = self.consts.gravity
         thickness, zonal, meridional = (
-            values(state.h),
-            values(state.u),
-            values(state.v),
+            values(state.thickness),
+            values(state.zonal_velocity),
+            values(state.meridional_velocity),
         )
         grid = self.grid
 
@@ -485,7 +526,7 @@ class SphericalSWM(SumOfTerms):
             energy=energy,
             enstrophy=enstrophy,
             mass=mass,
-            casimir_q3=casimir,
+            cubic_casimir=casimir,
             potential_vorticity=potential_vorticity,
             relative_vorticity=relative_vorticity,
             kinetic_energy_field=kinetic,
@@ -600,10 +641,10 @@ class SphericalSWM(SumOfTerms):
             ny=ny,
             lon_range=lon_range,
             lat_range=lat_range,
-            radius=1.0,
-            omega=1.0,
+            planet_radius=1.0,
+            rotation_rate=1.0,
             g=gravity,
-            H0=1.0,
+            mean_depth=1.0,
             lateral_viscosity=viscosity,
             bottom_drag=drag,
             wind_amplitude=wind_amplitude,
@@ -622,10 +663,10 @@ class SphericalSWM(SumOfTerms):
         ny: int = 64,
         lon_range: tuple[float, float] = (0.0, 360.0),
         lat_range: tuple[float, float] = (-80.0, 80.0),
-        radius: float = SPHERE.semi_major,
-        omega: float = SPHERE.rotation_rate,
+        planet_radius: float = SPHERE.semi_major,
+        rotation_rate: float = SPHERE.rotation_rate,
         g: float = 9.81,
-        H0: float = 1000.0,
+        mean_depth: float = 1000.0,
         lateral_viscosity: float = 0.0,
         bottom_drag: float = 0.0,
         wind_amplitude: float = 0.0,
@@ -642,10 +683,10 @@ class SphericalSWM(SumOfTerms):
             ny: Interior cells in latitude.
             lon_range: ``(lon_min, lon_max)`` in degrees.
             lat_range: ``(lat_min, lat_max)`` in degrees.
-            radius: The radius R of the planet (m).
-            omega: The angular velocity Ω of the planet (rad/s).
+            planet_radius: The radius R of the planet (m).
+            rotation_rate: The angular velocity Ω of the planet (rad/s).
             g: The gravitational acceleration g (m/s²).
-            H0: The mean depth H₀ of the layer (m).
+            mean_depth: The mean depth H₀ of the layer (m).
             lateral_viscosity: The harmonic viscosity ν (m²/s).
             bottom_drag: The linear bottom drag κ (1/s).
             wind_amplitude: The amplitude τ₀ of the wind stress (m/s²).
@@ -682,20 +723,27 @@ class SphericalSWM(SumOfTerms):
         context = "SphericalSWM.create"
         require_global_longitude(context, lon_range)
         require_open_poles(context, lat_range)
-        grid = SphericalCGrid2D.from_interior(nx, ny, lon_range, lat_range, R=radius)
+        grid = SphericalCGrid2D.from_interior(
+            nx, ny, lon_range, lat_range, R=planet_radius
+        )
 
         params = SphericalSWMParams(
             lateral_viscosity=as_parameter(lateral_viscosity),
             bottom_drag=as_parameter(bottom_drag),
             wind_amplitude=as_parameter(wind_amplitude),
         )
-        consts = SphericalSWMPhysConsts(gravity=g, omega=omega, radius=radius, H0=H0)
+        consts = SphericalSWMPhysConsts(
+            gravity=g,
+            rotation_rate=rotation_rate,
+            planet_radius=planet_radius,
+            mean_depth=mean_depth,
+        )
 
         latitude = latitudes(grid)
         sin_lat = jnp.sin(latitude)
         # f = 2Ω sin φ at T-points; the PV averages it to the corners, as it
         # does the thickness.
-        coriolis = 2.0 * omega * sin_lat
+        coriolis = 2.0 * rotation_rate * sin_lat
 
         if wind_stress_x is None:
             if wind_profile == "none":
@@ -719,7 +767,9 @@ class SphericalSWM(SumOfTerms):
             ops=GridOps(grid, mask),
             mask=mask,
             sin_lat=sin_lat,
-            free_slip=FreeSlip.build(grid, mask, _BAND["h"], coriolis, walls="y"),
+            free_slip=FreeSlip.build(
+                grid, mask, _BAND["thickness"], coriolis, walls="y"
+            ),
             wind_stress_x=wind_stress_x,
             wind_stress_y=wind_stress_y,
             scheme=scheme,

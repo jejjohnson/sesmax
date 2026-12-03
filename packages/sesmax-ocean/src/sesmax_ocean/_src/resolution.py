@@ -120,11 +120,12 @@ def _boundary_layer_inputs(model: Any, check: str) -> tuple[Any, float, float]:
             f"{check}: model {type(model).__name__!r} lacks params/consts/grid; "
             f"this check applies to beta-plane QG models."
         )
-    beta = getattr(consts, "beta", None)
+    beta = getattr(consts, "coriolis_gradient", None)
     if beta is None:
         raise AssertionFailedError(
             f"{check}: model {type(model).__name__!r} does not expose "
-            f"consts.beta; the boundary-layer width is undefined without it."
+            "consts.coriolis_gradient; the boundary-layer width is undefined "
+            "without it."
         )
     # ``abs`` is right for beta, unlike for the dissipative
     # coefficients: its sign is a hemisphere convention, and the layer
@@ -134,13 +135,13 @@ def _boundary_layer_inputs(model: Any, check: str) -> tuple[Any, float, float]:
     # their thresholds, so every guard would silently pass.
     if not math.isfinite(float(beta)):
         raise AssertionFailedError(
-            f"{check}: consts.beta is {float(beta)}; the boundary-layer "
+            f"{check}: consts.coriolis_gradient is {float(beta)}; the boundary-layer "
             f"width is undefined for a non-finite planetary gradient."
         )
     beta = abs(float(beta))
     if beta == 0.0:
         raise AssertionFailedError(
-            f"{check}: consts.beta is zero. There is no western boundary "
+            f"{check}: consts.coriolis_gradient is zero. There is no western boundary "
             f"layer on an f-plane, so this check does not apply."
         )
     # The zonal spacing, not the finer of the two. Both layers are
@@ -352,9 +353,9 @@ def check_deformation_radius(
     isotropic and must be spanned in both directions.
 
     Requires a stratified model exposing ``model.strat.g_prime`` /
-    ``model.strat.H`` and ``model.consts.f0`` (multilayer SWM, baroclinic /
-    reparameterized QG). Raises for models without that structure so a typo'd
-    config doesn't silently skip the check.
+    ``model.strat.H`` and ``model.consts.coriolis_parameter`` (multilayer SWM,
+    baroclinic / reparameterized QG). Raises for models without that structure so
+    a typo'd config doesn't silently skip the check.
 
     Args:
         spec: The run's spec (unused; present for signature symmetry).
@@ -401,17 +402,18 @@ def check_deformation_radius(
         )
     g_prime = getattr(strat, "g_prime", None)
     H = getattr(strat, "H", None)
-    f0 = getattr(consts, "f0", None)
+    f0 = getattr(consts, "coriolis_parameter", None)
     if g_prime is None or H is None or f0 is None:
         raise AssertionFailedError(
             f"deformation_radius: model {type(model).__name__!r} does not "
-            f"expose strat.g_prime / strat.H / consts.f0; cannot compute L_d."
+            "expose strat.g_prime / strat.H / consts.coriolis_parameter; "
+            "cannot compute L_d."
         )
     f0_abs = abs(float(f0))
     if f0_abs == 0.0:
         raise AssertionFailedError(
-            "deformation_radius: consts.f0 is zero; L_d is undefined on an "
-            "f-plane with no rotation."
+            "deformation_radius: consts.coriolis_parameter is zero; L_d is "
+            "undefined on an f-plane with no rotation."
         )
     # Prefer the model's vertical-mode deformation radii when available: the
     # first internal radius comes from the vertical-mode eigenproblem, not
@@ -497,8 +499,8 @@ def check_equatorial_deformation_radius(
     to resolve it.
 
     Requires a spherical shallow-water-shaped model exposing
-    ``consts.gravity``, ``consts.H0``, ``consts.omega``,
-    ``consts.radius`` and a spherical ``grid``. Raises for models
+    ``consts.gravity``, ``consts.mean_depth``, ``consts.rotation_rate``,
+    ``consts.planet_radius`` and a spherical ``grid``. Raises for models
     without that structure so a typo'd config doesn't silently skip the
     check. Barotropic spherical QG is rigid-lid and has no gravity
     wave, so it is rejected rather than checked.
@@ -522,7 +524,7 @@ def check_equatorial_deformation_radius(
 
         >>> from sesmax_ocean.resolution import check_equatorial_deformation_radius
         >>> from sesmax_ocean.spherical import SphericalSWM
-        >>> fine = SphericalSWM.create(nx=128, ny=64, H0=4000.0)
+        >>> fine = SphericalSWM.create(nx=128, ny=64, mean_depth=4000.0)
         >>> check_equatorial_deformation_radius(None, fine)
         >>> coarse = SphericalSWM.create(nx=32, ny=16)
         >>> check = check_equatorial_deformation_radius
@@ -542,22 +544,27 @@ def check_equatorial_deformation_radius(
         )
     missing = [
         name
-        for name in ("gravity", "H0", "omega", "radius")
+        for name in ("gravity", "mean_depth", "rotation_rate", "planet_radius")
         if getattr(consts, name, None) is None
     ]
     if missing or not isinstance(grid, SphericalCGrid2D):
         raise AssertionFailedError(
             f"equatorial_deformation_radius: model {type(model).__name__!r} "
-            f"does not expose consts.gravity / H0 / omega / radius on a "
-            f"spherical grid (missing {missing or ['a spherical grid']}); "
+            "does not expose consts.gravity / mean_depth / rotation_rate / "
+            "planet_radius on a spherical grid "
+            f"(missing {missing or ['a spherical grid']}); "
             f"cannot compute L_eq. Barotropic QG is rigid-lid and has no "
             f"gravity-wave deformation radius — drop this check for it."
         )
     g = float(consts.gravity)
-    depth = float(consts.H0)
-    omega = abs(float(consts.omega))
-    radius = float(consts.radius)
-    for name, value in (("gravity", g), ("H0", depth), ("omega", omega)):
+    depth = float(consts.mean_depth)
+    omega = abs(float(consts.rotation_rate))
+    radius = float(consts.planet_radius)
+    for name, value in (
+        ("gravity", g),
+        ("mean_depth", depth),
+        ("rotation_rate", omega),
+    ):
         if value <= 0.0:
             raise AssertionFailedError(
                 f"equatorial_deformation_radius: consts.{name} is "

@@ -46,9 +46,10 @@ def _mask(periodic: bool) -> Mask2D:
 def _masses(layers: tuple[int, ...]) -> dict[str, Any]:
     """The mass of the one layer, or of each layer apart."""
     if not layers:
-        return {"mass": lambda m, x: area_sum(x.h, m.grid)}
+        return {"mass": lambda m, x: area_sum(x.thickness, m.grid)}
     return {
-        f"mass{k}": lambda m, x, k=k: area_sum(x.h[k], m.grid) for k in range(layers[0])
+        f"mass{k}": lambda m, x, k=k: area_sum(x.thickness[k], m.grid)
+        for k in range(layers[0])
     }
 
 
@@ -61,7 +62,11 @@ def _case(name: str, bc: str | None, scheme, masked: bool):
         model = model_class.create(**SIZE, **kwargs, scheme=scheme, mask=mask)
         h = 500.0 + rng.normal(size=(*layers, *SHAPE))
         u, v = 0.1 * rng.normal(size=(2, *layers, *SHAPE))
-        state = state_class(h=jnp.asarray(h), u=jnp.asarray(u), v=jnp.asarray(v))
+        state = state_class(
+            thickness=jnp.asarray(h),
+            zonal_velocity=jnp.asarray(u),
+            meridional_velocity=jnp.asarray(v),
+        )
     return sxt.Case(
         name=name,
         model=model,
@@ -93,17 +98,23 @@ def test_the_net_mass_tendency_is_zero(name, bc, scheme, masked) -> None:
 def test_mass_is_conserved_through_a_run() -> None:
     """A bump that crosses the edge of a periodic box keeps its mass."""
     with float64():
-        model = NonlinearShallowWater2D.create(nx=32, ny=8, Lx=1e6, Ly=2.5e5, f0=0.0)
+        model = NonlinearShallowWater2D.create(
+            nx=32, ny=8, Lx=1e6, Ly=2.5e5, coriolis_parameter=0.0
+        )
         x = jnp.arange(model.grid.Nx) * model.grid.spacing("x")
         bump = 100.0 + 2.0 * jnp.exp(-(((x - 5e5) / 1e5) ** 2))
         h = jnp.broadcast_to(bump, (model.grid.Ny, model.grid.Nx))
         zeros = jnp.zeros_like(h)
         state = model.apply_boundary_conditions(
-            NonlinearSW2DState(h=h, u=zeros, v=zeros)
+            NonlinearSW2DState(
+                thickness=h, zonal_velocity=zeros, meridional_velocity=zeros
+            )
         )
         # 31 m/s for 16,000 s: half the box, so the two waves meet at the edge
         end = model.integrate(state, t0=0.0, t1=1.6e4, dt=200.0).ys
-        mass = [float(area_sum(f, model.grid)) for f in (state.h, end.h[-1])]
-        moved = float(jnp.abs(end.h[-1][4, 1] - 100.0))
+        mass = [
+            float(area_sum(f, model.grid)) for f in (state.thickness, end.thickness[-1])
+        ]
+        moved = float(jnp.abs(end.thickness[-1][4, 1] - 100.0))
     assert abs(mass[1] - mass[0]) < 1e-12 * mass[0]
     assert moved > 0.1

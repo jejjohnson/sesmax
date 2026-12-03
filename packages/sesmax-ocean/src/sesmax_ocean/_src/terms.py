@@ -99,7 +99,7 @@ class LateralViscosity(Parameterization):
         laplacian: ``∇²(field, at)``, the Laplacian of a field at the point
             ``at``; a bound method of the model, so its leaves are the model's.
         fields: The fields it acts on, each with its point, such as
-            ``(("u", "U"), ("v", "V"))``.
+            ``(("zonal_velocity", "U"), ("meridional_velocity", "V"))``.
 
     Examples:
         >>> import jax.numpy as jnp
@@ -107,8 +107,10 @@ class LateralViscosity(Parameterization):
         >>> model = BarotropicQG.create(nx=4, ny=4, lateral_viscosity=2.0)
         >>> type(model.viscosity).__name__
         'LateralViscosity'
-        >>> state = BarotropicQGState(q=jnp.zeros(model.grid.shape))
-        >>> float(jnp.abs(model.viscosity(0.0, state).q).max())
+        >>> state = BarotropicQGState(
+        ...     potential_vorticity=jnp.zeros(model.grid.shape)
+        ... )
+        >>> float(jnp.abs(model.viscosity(0.0, state).potential_vorticity).max())
         0.0
     """
 
@@ -149,9 +151,13 @@ class BottomDrag(Parameterization):
         >>> from sesmax_ocean.swm import MultilayerSW2DState
         >>> from sesmax_ocean.terms import BottomDrag
         >>> ones = jnp.ones((2, 3, 3))
-        >>> state = MultilayerSW2DState(h=ones, u=ones, v=ones)
-        >>> drag = BottomDrag(0.5, fields=("u", "v"), layer=-1)
-        >>> drag(0.0, state).u[:, 1, 1].tolist()
+        >>> state = MultilayerSW2DState(
+        ...     thickness=ones, zonal_velocity=ones, meridional_velocity=ones
+        ... )
+        >>> drag = BottomDrag(
+        ...     0.5, fields=("zonal_velocity", "meridional_velocity"), layer=-1
+        ... )
+        >>> drag(0.0, state).zonal_velocity[:, 1, 1].tolist()
         [0.0, -0.5]
     """
 
@@ -192,14 +198,16 @@ class VorticityDrag(Parameterization):
         >>> import jax.numpy as jnp
         >>> from sesmax_ocean.qg import BarotropicQG, BarotropicQGState
         >>> model = BarotropicQG.create(nx=4, ny=4, bottom_drag=1e-7)
-        >>> state = BarotropicQGState(q=jnp.zeros(model.grid.shape))
-        >>> float(jnp.abs(model.drag(0.0, state).q).max())
+        >>> state = BarotropicQGState(
+        ...     potential_vorticity=jnp.zeros(model.grid.shape)
+        ... )
+        >>> float(jnp.abs(model.drag(0.0, state).potential_vorticity).max())
         0.0
     """
 
     coefficient: Float[Array, ""] = eqx.field(converter=as_parameter)
     vorticity: Callable[[Float[Array, "*layer y x"]], Float[Array, "*zeta_layer y x"]]
-    field: str = eqx.field(static=True, default="q")
+    field: str = eqx.field(static=True, default="potential_vorticity")
     layer: int | None = eqx.field(static=True, default=None)
 
     def __call__(self, t: float, state: PyTree, args: PyTree | None = None) -> PyTree:

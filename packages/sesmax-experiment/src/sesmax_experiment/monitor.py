@@ -33,7 +33,7 @@ Example::
             self.ceiling = ceiling
 
         def on_chunk_end(self, model, state, info):
-            umax = float(jnp.nanmax(jnp.abs(state.u)))
+            umax = float(jnp.nanmax(jnp.abs(state.zonal_velocity)))
             if umax > self.ceiling:
                 return MonitorVerdict(
                     metrics={"u_max": umax},

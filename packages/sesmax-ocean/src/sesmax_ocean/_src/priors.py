@@ -41,7 +41,12 @@ OCEAN_MODELS = (
 )
 
 #: The point of each plain-array field of an ocean state; a field carries its own.
-_POINT = {"q": "T", "h": "T", "u": "U", "v": "V"}
+_POINT = {
+    "potential_vorticity": "T",
+    "thickness": "T",
+    "zonal_velocity": "U",
+    "meridional_velocity": "V",
+}
 
 
 def _spread(
@@ -130,19 +135,23 @@ def ocean_priors(
         >>> from sesmax_ocean.qg import BarotropicQG, BarotropicQGState
         >>> model = BarotropicQG.create(nx=8, ny=8)
         >>> q = jnp.zeros((10, 10)).at[3, 4].set(1e-6)
-        >>> prior = ocean_priors(model, BarotropicQGState(q=q))["state"]
-        >>> prior.mean.q is q, prior.std.q.shape
+        >>> prior = ocean_priors(model, BarotropicQGState(potential_vorticity=q))[
+        ...     "state"
+        ... ]
+        >>> prior.mean.potential_vorticity is q, prior.std.potential_vorticity.shape
         (True, (1, 1))
 
         A field at rest has no spread, so its scale has to be given:
 
-        >>> rest = BarotropicQGState(q=jnp.zeros((10, 10)))
+        >>> rest = BarotropicQGState(potential_vorticity=jnp.zeros((10, 10)))
         >>> ocean_priors(model, rest)  # doctest: +IGNORE_EXCEPTION_DETAIL
         Traceback (most recent call last):
         ...
         PriorError: The background field 'q' has no spread
-        >>> prior = ocean_priors(model, rest, scales={"q": 1e-6})["state"]
-        >>> bool(jnp.allclose(prior.std.q, 1e-6))
+        >>> prior = ocean_priors(model, rest, scales={"potential_vorticity": 1e-6})[
+        ...     "state"
+        ... ]
+        >>> bool(jnp.allclose(prior.std.potential_vorticity, 1e-6))
         True
     """
     if not isinstance(model, OCEAN_MODELS):

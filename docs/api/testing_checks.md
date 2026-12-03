@@ -26,14 +26,18 @@ from sesmax_ocean.swm import NonlinearShallowWater2D, NonlinearSW2DState
 with jax.enable_x64(True):
     model = NonlinearShallowWater2D.create(nx=32, ny=24, Lx=1e6, Ly=8e5)
     noise = jax.random.normal(jax.random.key(0), (3, 26, 34))
-    state = NonlinearSW2DState(h=500.0 + noise[0], u=0.1 * noise[1], v=0.1 * noise[2])
+    state = NonlinearSW2DState(
+        thickness=500.0 + noise[0],
+        zonal_velocity=0.1 * noise[1],
+        meridional_velocity=0.1 * noise[2],
+    )
 
 case = sxt.Case(
     name="nonlinear",
     model=model,
     state=state,
     dt=600.0,
-    invariants={"mass": lambda m, x: area_sum(x.h, m.grid)},
+    invariants={"mass": lambda m, x: area_sum(x.thickness, m.grid)},
     periodic=("y", "x"),
 )
 for report in sxt.check_all(case):

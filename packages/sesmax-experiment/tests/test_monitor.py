@@ -551,9 +551,9 @@ def test_tail_reads_the_walls_of_a_qg_basin() -> None:
     q = np.zeros((34, 34))
     # Smooth in the basin, but not zero on its east and west walls.
     q[1:-1, 1:-1] = np.cos(np.pi * centres)[None, :] * np.sin(np.pi * centres)[:, None]
-    state = BarotropicQGState(q=jnp.asarray(q))
+    state = BarotropicQGState(potential_vorticity=jnp.asarray(q))
     tail = SpectralTailMonitor().on_chunk_end(model, state, _info()).metrics
-    assert tail["tail_share_q"] < 1e-4
+    assert tail["tail_share_potential_vorticity"] < 1e-4
 
 
 def test_tail_wraps_only_longitude_on_the_sphere() -> None:
@@ -568,6 +568,8 @@ def test_tail_wraps_only_longitude_on_the_sphere() -> None:
     # A ramp in latitude, one low zonal mode in longitude.
     h[1:-1, 1:-1] = lat + np.cos(2 * np.pi * lon / (shape[1] - 2))
     zeros = jnp.zeros(shape)
-    state = SphericalSWMState(h=jnp.asarray(h), u=zeros, v=zeros)
+    state = SphericalSWMState(
+        thickness=jnp.asarray(h), zonal_velocity=zeros, meridional_velocity=zeros
+    )
     tail = SpectralTailMonitor().on_chunk_end(model, state, _info()).metrics
-    assert tail["tail_share_h"] < 1e-3
+    assert tail["tail_share_thickness"] < 1e-3

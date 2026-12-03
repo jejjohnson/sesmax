@@ -57,13 +57,13 @@ class ReparamQGDiagnostics(Diagnostics):
         enstrophy: The potential enstrophy of each layer.
         total_enstrophy: The potential enstrophy, summed over the layers.
         mass: ∫ hₖ dA, the volume of each layer (a flux-form invariant).
-        casimir_q3: ∫ hₖ qₖ³ dA, a Casimir of the PV of each layer.
+        cubic_casimir: ∫ hₖ qₖ³ dA, a Casimir of the PV of each layer.
         potential_vorticity: The PV of each layer.
         relative_vorticity: ζₖ, the relative vorticity of each layer.
         kinetic_energy_field: ½ (uₖ² + vₖ²) of each layer, at T.
-        psi: The streamfunction (the pressure) pₖ of each layer.
-        u_ageostrophic: uₖ − u_g,ₖ, the ageostrophic velocity at U.
-        v_ageostrophic: vₖ − v_g,ₖ, the ageostrophic velocity at V.
+        streamfunction: The streamfunction (the pressure) pₖ of each layer.
+        ageostrophic_zonal_velocity: uₖ − u_g,ₖ, the ageostrophic velocity at U.
+        ageostrophic_meridional_velocity: vₖ − v_g,ₖ, the ageostrophic velocity at V.
 
     Examples:
         A layered ocean at rest is geostrophic, so nothing is ageostrophic:
@@ -76,13 +76,15 @@ class ReparamQGDiagnostics(Diagnostics):
         >>> depths = jnp.array([400.0, 1100.0, 2600.0])
         >>> h = einx.id("layer -> layer y x", depths, y=10, x=10)
         >>> rest = MultilayerSW2DState(
-        ...     h=h, u=jnp.zeros_like(h), v=jnp.zeros_like(h)
+        ...     thickness=h,
+        ...     zonal_velocity=jnp.zeros_like(h),
+        ...     meridional_velocity=jnp.zeros_like(h),
         ... )
         >>> diagnostics = model.diagnose(rest)
-        >>> float(jnp.abs(diagnostics.u_ageostrophic).max())
+        >>> float(jnp.abs(diagnostics.ageostrophic_zonal_velocity).max())
         0.0
         >>> sorted(diagnostics.invariants())
-        ['casimir_q3', 'mass', 'potential_enstrophy', 'total_energy']
+        ['cubic_casimir', 'mass', 'potential_enstrophy', 'total_energy']
     """
 
     energy: Float[Array, " layer"]
@@ -90,13 +92,13 @@ class ReparamQGDiagnostics(Diagnostics):
     enstrophy: Float[Array, " layer"]
     total_enstrophy: Float[Array, ""]
     mass: Float[Array, " layer"]
-    casimir_q3: Float[Array, " layer"]
+    cubic_casimir: Float[Array, " layer"]
     potential_vorticity: Float[Array, "layer y x"]
     relative_vorticity: Float[Array, "layer y x"]
     kinetic_energy_field: Float[Array, "layer y x"]
-    psi: Float[Array, "layer y x"]
-    u_ageostrophic: Float[Array, "layer y x"]
-    v_ageostrophic: Float[Array, "layer y x"]
+    streamfunction: Float[Array, "layer y x"]
+    ageostrophic_zonal_velocity: Float[Array, "layer y x"]
+    ageostrophic_meridional_velocity: Float[Array, "layer y x"]
 
     def invariants(self) -> dict[str, Float[Array, ""]]:
         """The mass (tight), the total energy, the potential enstrophy, the Casimir.
@@ -108,12 +110,12 @@ class ReparamQGDiagnostics(Diagnostics):
         # Σₖ ∫ hₖ dA
         mass = einx.sum("[layer]", self.mass)
         # Σₖ ∫ hₖ qₖ³ dA
-        casimir = einx.sum("[layer]", self.casimir_q3)
+        casimir = einx.sum("[layer]", self.cubic_casimir)
         return {
             "mass": mass,
             "total_energy": self.total_energy,
             "potential_enstrophy": self.total_enstrophy,
-            "casimir_q3": casimir,
+            "cubic_casimir": casimir,
         }
 
 
@@ -152,12 +154,12 @@ class ReparameterizedQG(SumOfTerms):
         >>> depths = jnp.array([400.0, 1100.0, 2600.0])
         >>> h = einx.id("layer -> layer y x", depths, y=10, x=10)
         >>> state = MultilayerSW2DState(
-        ...     h=h + jax.random.normal(keys[0], shape),
-        ...     u=0.1 * jax.random.normal(keys[1], shape),
-        ...     v=0.1 * jax.random.normal(keys[2], shape),
+        ...     thickness=h + jax.random.normal(keys[0], shape),
+        ...     zonal_velocity=0.1 * jax.random.normal(keys[1], shape),
+        ...     meridional_velocity=0.1 * jax.random.normal(keys[2], shape),
         ... )
         >>> balanced = model.apply_boundary_conditions(state)
-        >>> model.vector_field(0.0, balanced).u.shape
+        >>> model.vector_field(0.0, balanced).zonal_velocity.shape
         (3, 10, 10)
     """
 
@@ -177,8 +179,8 @@ class ReparameterizedQG(SumOfTerms):
 
     @property
     def helmholtz_lambdas(self) -> Float[Array, " mode"]:
-        """f₀² λₘ, the modal eigenvalues λₘ scaled by ``consts.f0``."""
-        return self.consts.f0**2 * self.swm.modal.eigenvalues
+        """f₀² λₘ, the modal eigenvalues λₘ scaled by ``consts.coriolis_parameter``."""
+        return self.consts.coriolis_parameter**2 * self.swm.modal.eigenvalues
 
     @property
     def grid(self) -> CartesianCGrid2D:
@@ -230,16 +232,20 @@ class ReparameterizedQG(SumOfTerms):
 
     def _potential_vorticity(self, state: PyTree) -> Float[Array, "layer y x"]:
         """Q: the PV anomaly q = ζ − f₀ η / H of a shallow-water state."""
-        thickness = values(state.h)
+        thickness = values(state.thickness)
         # ζ = ∂ₓv − ∂ᵧu
-        relative_vorticity = self.ops.curl(values(state.u), values(state.v))
+        relative_vorticity = self.ops.curl(
+            values(state.zonal_velocity), values(state.meridional_velocity)
+        )
         # η = h − H
         anomaly = einx.subtract(
             "layer y x, layer -> layer y x", thickness, self.strat.H
         )
         # f₀ η / H
         stretching = einx.divide(
-            "layer y x, layer -> layer y x", self.consts.f0 * anomaly, self.strat.H
+            "layer y x, layer -> layer y x",
+            self.consts.coriolis_parameter * anomaly,
+            self.strat.H,
         )
         # q = ζ − f₀ η / H
         return relative_vorticity - stretching
@@ -269,8 +275,15 @@ class ReparameterizedQG(SumOfTerms):
             >>> depths = jnp.array([400.0, 1100.0, 2600.0])
             >>> h = einx.id("layer -> layer y x", depths, y=10, x=10)
             >>> zeros = jnp.zeros_like(h)
-            >>> balanced = model.project(MultilayerSW2DState(h=h, u=zeros, v=zeros))
-            >>> bool(jnp.allclose(balanced.h, h)), float(jnp.abs(balanced.u).max())
+            >>> balanced = model.project(
+            ...     MultilayerSW2DState(
+            ...         thickness=h, zonal_velocity=zeros, meridional_velocity=zeros
+            ...     )
+            ... )
+            >>> (
+            ...     bool(jnp.allclose(balanced.thickness, h)),
+            ...     float(jnp.abs(balanced.zonal_velocity).max()),
+            ... )
             (True, 0.0)
         """
         # --- Q ---
@@ -294,13 +307,15 @@ class ReparameterizedQG(SumOfTerms):
         thickness = einx.multiply(
             "layer, layer y x -> layer y x",
             self.strat.H,
-            1.0 + self.consts.f0 * stretched,
+            1.0 + self.consts.coriolis_parameter * stretched,
         )
 
         return MultilayerSW2DState(
-            h=placed(thickness, state.h, "T"),
-            u=placed(zonal_velocity, state.u, "U"),
-            v=placed(meridional_velocity, state.v, "V"),
+            thickness=placed(thickness, state.thickness, "T"),
+            zonal_velocity=placed(zonal_velocity, state.zonal_velocity, "U"),
+            meridional_velocity=placed(
+                meridional_velocity, state.meridional_velocity, "V"
+            ),
         )
 
     @property
@@ -327,9 +342,11 @@ class ReparameterizedQG(SumOfTerms):
         # (u_g, v_g) = (−∂ᵧp, ∂ₓp), at U and V
         zonal_geostrophic, meridional_geostrophic = self.ops.grad_perp(pressure, at="T")
         # u − u_g
-        zonal_ageostrophic = values(state.u) - zonal_geostrophic
+        zonal_ageostrophic = values(state.zonal_velocity) - zonal_geostrophic
         # v − v_g
-        meridional_ageostrophic = values(state.v) - meridional_geostrophic
+        meridional_ageostrophic = (
+            values(state.meridional_velocity) - meridional_geostrophic
+        )
 
         return ReparamQGDiagnostics(
             energy=shallow_water.energy,
@@ -337,13 +354,13 @@ class ReparameterizedQG(SumOfTerms):
             enstrophy=shallow_water.enstrophy,
             total_enstrophy=shallow_water.total_enstrophy,
             mass=shallow_water.mass,
-            casimir_q3=shallow_water.casimir_q3,
+            cubic_casimir=shallow_water.cubic_casimir,
             potential_vorticity=shallow_water.potential_vorticity,
             relative_vorticity=shallow_water.relative_vorticity,
             kinetic_energy_field=shallow_water.kinetic_energy_field,
-            psi=pressure,
-            u_ageostrophic=zonal_ageostrophic,
-            v_ageostrophic=meridional_ageostrophic,
+            streamfunction=pressure,
+            ageostrophic_zonal_velocity=zonal_ageostrophic,
+            ageostrophic_meridional_velocity=meridional_ageostrophic,
         )
 
     @staticmethod
@@ -426,7 +443,7 @@ class ReparameterizedQG(SumOfTerms):
             ...     delta_M=0.0,
             ...     check_resolution=False,
             ... )
-            >>> model.consts.n_layers, scales.kind
+            >>> model.consts.num_layers, scales.kind
             (2, 'advective')
         """
         context = "ReparameterizedQG.from_nondimensional"
@@ -435,9 +452,9 @@ class ReparameterizedQG(SumOfTerms):
             (
                 "Lx",
                 "Ly",
-                "f0",
-                "beta",
-                "n_layers",
+                "coriolis_parameter",
+                "coriolis_gradient",
+                "num_layers",
                 "H",
                 "g_prime",
                 "stratification",
@@ -493,9 +510,9 @@ class ReparameterizedQG(SumOfTerms):
             ny=ny,
             Lx=1.0,
             Ly=aspect,
-            f0=f0,
-            beta=beta_hat,
-            n_layers=len(thickness),
+            coriolis_parameter=f0,
+            coriolis_gradient=beta_hat,
+            num_layers=len(thickness),
             H=thickness,
             g_prime=g_prime,
             lateral_viscosity=viscosity,
@@ -533,9 +550,9 @@ class ReparameterizedQG(SumOfTerms):
         Lx: float = 4e6,
         Ly: float = 4e6,
         g: float = 9.81,
-        f0: float = 9.375e-5,
-        beta: float = 1.754e-11,
-        n_layers: int = 3,
+        coriolis_parameter: float = 9.375e-5,
+        coriolis_gradient: float = 1.754e-11,
+        num_layers: int = 3,
         H: tuple[float, ...] = (400.0, 1100.0, 2600.0),
         g_prime: tuple[float, ...] = (9.81, 0.025, 0.0125),
         stratification: StratificationProfile | None = None,
@@ -564,9 +581,9 @@ class ReparameterizedQG(SumOfTerms):
             Lx: Domain length in x (m).
             Ly: Domain length in y (m).
             g: The gravitational acceleration g (m/s²).
-            f0: The reference Coriolis parameter f₀ (1/s).
-            beta: β, the meridional gradient of f (1/(m s)).
-            n_layers: The number of layers K.
+            coriolis_parameter: The reference Coriolis parameter f₀ (1/s).
+            coriolis_gradient: β, the meridional gradient of f (1/(m s)).
+            num_layers: The number of layers K.
             H: The layer thicknesses Hₖ (m).
             g_prime: The reduced gravities g′ₖ (m/s²).
             stratification: Pre-built ``StratificationProfile``.
@@ -588,7 +605,7 @@ class ReparameterizedQG(SumOfTerms):
         Examples:
             >>> from sesmax_ocean.qg import ReparameterizedQG
             >>> model = ReparameterizedQG.create(nx=8, ny=8)
-            >>> model.consts.n_layers, model.grid.shape
+            >>> model.consts.num_layers, model.grid.shape
             (3, (10, 10))
 
             The projection needs walls:
@@ -614,9 +631,9 @@ class ReparameterizedQG(SumOfTerms):
             Lx=Lx,
             Ly=Ly,
             g=g,
-            f0=f0,
-            beta=beta,
-            n_layers=n_layers,
+            coriolis_parameter=coriolis_parameter,
+            coriolis_gradient=coriolis_gradient,
+            num_layers=num_layers,
             H=H,
             g_prime=g_prime,
             stratification=stratification,

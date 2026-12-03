@@ -127,7 +127,7 @@ def quasi_geostrophic(family: str) -> Arrays:
         q = jnp.asarray(1e-5 * rng.normal(size=(*layers, *SHAPE)) * wet_t)
         mask = island_mask() if has_island else None
         model = model_class.create(**SIZE, **kwargs, mask=mask)
-        _integrate(out, name, model, state_class(q=q), dt)
+        _integrate(out, name, model, state_class(potential_vorticity=q), dt)
     return out
 
 
@@ -170,9 +170,9 @@ def shallow_water(family: str) -> Arrays:
         _, wet_u, wet_v = _wet(has_island)
         state = state_class(
             # A thickness on land too: the PV divides by it.
-            h=jnp.asarray(depth + rng.normal(size=shape)),
-            u=jnp.asarray(0.1 * rng.normal(size=shape) * wet_u),
-            v=jnp.asarray(0.1 * rng.normal(size=shape) * wet_v),
+            thickness=jnp.asarray(depth + rng.normal(size=shape)),
+            zonal_velocity=jnp.asarray(0.1 * rng.normal(size=shape) * wet_u),
+            meridional_velocity=jnp.asarray(0.1 * rng.normal(size=shape) * wet_v),
         )
         model = model_class.create(
             **SIZE,
@@ -204,14 +204,14 @@ def spherical(family: str) -> Arrays:
         if family == "spherical_qg":
             model_class = SphericalQG
             state = SphericalQGState(
-                q=jnp.asarray(1e-5 * rng.normal(size=SHAPE) * wet_t)
+                potential_vorticity=jnp.asarray(1e-5 * rng.normal(size=SHAPE) * wet_t)
             )
         else:
             model_class = SphericalSWM
             state = SphericalSWMState(
-                h=jnp.asarray(1000.0 + rng.normal(size=SHAPE)),
-                u=jnp.asarray(0.1 * rng.normal(size=SHAPE) * wet_u),
-                v=jnp.asarray(0.1 * rng.normal(size=SHAPE) * wet_v),
+                thickness=jnp.asarray(1000.0 + rng.normal(size=SHAPE)),
+                zonal_velocity=jnp.asarray(0.1 * rng.normal(size=SHAPE) * wet_u),
+                meridional_velocity=jnp.asarray(0.1 * rng.normal(size=SHAPE) * wet_v),
             )
         model = model_class.create(
             **SIZE,
