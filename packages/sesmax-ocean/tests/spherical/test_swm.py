@@ -51,7 +51,7 @@ def longitudes(grid):
 def at_rest(model):
     shape = (model.grid.Ny, model.grid.Nx)
     return SphericalSWMState(
-        h=jnp.full(shape, DEPTH), u=jnp.zeros(shape), v=jnp.zeros(shape)
+        thickness=jnp.full(shape, DEPTH), zonal_velocity=jnp.zeros(shape), meridional_velocity=jnp.zeros(shape)
     )
 
 
@@ -68,9 +68,9 @@ def solid_body_rotation(model, speed=JET_SPEED):
     )
     return model.apply_boundary_conditions(
         SphericalSWMState(
-            h=jnp.asarray(height),
-            u=jnp.asarray(speed * np.cos(lat)),
-            v=jnp.zeros_like(jnp.asarray(lat)),
+            thickness=jnp.asarray(height),
+            zonal_velocity=jnp.asarray(speed * np.cos(lat)),
+            meridional_velocity=jnp.zeros_like(jnp.asarray(lat)),
         )
     )
 
@@ -127,8 +127,8 @@ class TestRestState:
         model = build()
         state = at_rest(model)
         out = model.integrate(state, t0=0.0, t1=6 * 3600.0, dt=600.0).ys
-        np.testing.assert_allclose(out.h[-1], state.h, rtol=1e-6)
-        np.testing.assert_allclose(np.asarray(out.u[-1]), 0.0, atol=1e-12)
+        np.testing.assert_allclose(out.thickness[-1], state.thickness, rtol=1e-6)
+        np.testing.assert_allclose(np.asarray(out.zonal_velocity[-1]), 0.0, atol=1e-12)
 
 
 class TestSolidBodyRotation:
@@ -138,14 +138,14 @@ class TestSolidBodyRotation:
         model = build()
         tendency = model.vector_field(0.0, solid_body_rotation(model))
         interior = (slice(2, -2), slice(2, -2))
-        np.testing.assert_allclose(np.asarray(tendency.u)[interior], 0.0, atol=1e-12)
-        np.testing.assert_allclose(np.asarray(tendency.h)[interior], 0.0, atol=1e-10)
+        np.testing.assert_allclose(np.asarray(tendency.zonal_velocity)[interior], 0.0, atol=1e-12)
+        np.testing.assert_allclose(np.asarray(tendency.thickness)[interior], 0.0, atol=1e-10)
 
     def test_meridional_residual_is_small_against_the_coriolis_term(self):
         model = build()
         tendency = model.vector_field(0.0, solid_body_rotation(model))
         interior = (slice(2, -2), slice(2, -2))
-        residual = float(jnp.abs(tendency.v[interior]).max())
+        residual = float(jnp.abs(tendency.meridional_velocity[interior]).max())
         coriolis = 2.0 * OMEGA_EARTH * JET_SPEED
         assert residual < 0.1 * coriolis
 
@@ -162,7 +162,7 @@ class TestSolidBodyRotation:
                 model = build(nx=2 * ny, ny=ny)
                 tendency = model.vector_field(0.0, solid_body_rotation(model))
                 interior = (slice(2, -2), slice(2, -2))
-                residuals.append(float(jnp.abs(tendency.v[interior]).max()))
+                residuals.append(float(jnp.abs(tendency.meridional_velocity[interior]).max()))
         for coarse, fine in itertools.pairwise(residuals):
             assert coarse / fine == pytest.approx(4.0, rel=0.15)
 
@@ -196,13 +196,13 @@ class TestBoundaryConditions:
         shape = (model.grid.Ny, model.grid.Nx)
         state = model.apply_boundary_conditions(
             SphericalSWMState(
-                h=jnp.asarray(DEPTH + rng.randn(*shape)),
-                u=jnp.asarray(rng.randn(*shape)),
-                v=jnp.asarray(rng.randn(*shape)),
+                thickness=jnp.asarray(DEPTH + rng.randn(*shape)),
+                zonal_velocity=jnp.asarray(rng.randn(*shape)),
+                meridional_velocity=jnp.asarray(rng.randn(*shape)),
             )
         )
-        np.testing.assert_allclose(state.h[:, 0], state.h[:, -2])
-        np.testing.assert_allclose(state.h[:, -1], state.h[:, 1])
+        np.testing.assert_allclose(state.thickness[:, 0], state.thickness[:, -2])
+        np.testing.assert_allclose(state.thickness[:, -1], state.thickness[:, 1])
 
     def test_no_meridional_flow_through_the_polar_edges(self):
         model = build()
@@ -210,15 +210,15 @@ class TestBoundaryConditions:
         shape = (model.grid.Ny, model.grid.Nx)
         state = model.apply_boundary_conditions(
             SphericalSWMState(
-                h=jnp.full(shape, DEPTH),
-                u=jnp.zeros(shape),
-                v=jnp.asarray(rng.randn(*shape)),
+                thickness=jnp.full(shape, DEPTH),
+                zonal_velocity=jnp.zeros(shape),
+                meridional_velocity=jnp.asarray(rng.randn(*shape)),
             )
         )
         # somax's assertion read the ghost row -1; the northern wall is the
         # face -2, and gridax fills the ghost beyond it by reflection.
-        np.testing.assert_array_equal(np.asarray(state.v)[0, :], 0.0)
-        np.testing.assert_array_equal(np.asarray(state.v)[-2, :], 0.0)
+        np.testing.assert_array_equal(np.asarray(state.meridional_velocity)[0, :], 0.0)
+        np.testing.assert_array_equal(np.asarray(state.meridional_velocity)[-2, :], 0.0)
 
 
 class TestDiagnostics:
@@ -243,7 +243,7 @@ class TestDiagnostics:
         """For this state the discrete mass tendency is identically zero."""
         model = build()
         tendency = model.vector_field(0.0, solid_body_rotation(model))
-        np.testing.assert_array_equal(np.asarray(tendency.h)[1:-1, 1:-1], 0.0)
+        np.testing.assert_array_equal(np.asarray(tendency.thickness)[1:-1, 1:-1], 0.0)
 
     @pytest.mark.slow
     def test_mass_does_not_drift(self):
@@ -270,9 +270,9 @@ class TestTransforms:
         out = model.integrate(
             solid_body_rotation(model), t0=0.0, t1=12 * 3600.0, dt=600.0
         ).ys
-        assert np.isfinite(np.asarray(out.h)).all()
-        assert np.isfinite(np.asarray(out.u)).all()
-        assert np.isfinite(np.asarray(out.v)).all()
+        assert np.isfinite(np.asarray(out.thickness)).all()
+        assert np.isfinite(np.asarray(out.zonal_velocity)).all()
+        assert np.isfinite(np.asarray(out.meridional_velocity)).all()
 
     def test_jit(self):
         model = build()
@@ -282,8 +282,8 @@ class TestTransforms:
         # where the jitted one keeps a fused-roundoff residual (~4e-9), so a
         # pure rtol fails on those zeros.
         np.testing.assert_allclose(
-            jitted(model, state).u,
-            model.vector_field(0.0, state).u,
+            jitted(model, state).zonal_velocity,
+            model.vector_field(0.0, state).zonal_velocity,
             rtol=1e-6,
             atol=1e-7,
         )
@@ -293,7 +293,7 @@ class TestTransforms:
         state = solid_body_rotation(model)
 
         def loss(m):
-            return jnp.sum(m.vector_field(0.0, state).u ** 2)
+            return jnp.sum(m.vector_field(0.0, state).zonal_velocity ** 2)
 
         grads = eqx.filter_grad(loss)(model)
         assert np.isfinite(float(grads.params.lateral_viscosity))
@@ -330,9 +330,9 @@ class TestTotalEnergyIsDimensionallyConsistent:
 
         def energy(depth):
             state = SphericalSWMState(
-                h=jnp.full(shape, depth),
-                u=jnp.full(shape, 1.0),
-                v=jnp.zeros(shape),
+                thickness=jnp.full(shape, depth),
+                zonal_velocity=jnp.full(shape, 1.0),
+                meridional_velocity=jnp.zeros(shape),
             )
             return float(model.diagnose(state).energy)
 
@@ -345,9 +345,9 @@ class TestTotalEnergyIsDimensionallyConsistent:
 
         def energy(depth):
             state = SphericalSWMState(
-                h=jnp.full(shape, depth),
-                u=jnp.full(shape, 1.0),
-                v=jnp.zeros(shape),
+                thickness=jnp.full(shape, depth),
+                zonal_velocity=jnp.full(shape, 1.0),
+                meridional_velocity=jnp.zeros(shape),
             )
             return float(model.diagnose(state).energy)
 
@@ -357,9 +357,9 @@ class TestTotalEnergyIsDimensionallyConsistent:
         model = build()
         shape = (model.grid.Ny, model.grid.Nx)
         state = SphericalSWMState(
-            h=jnp.full(shape, DEPTH),
-            u=jnp.full(shape, 2.0),
-            v=jnp.zeros(shape),
+            thickness=jnp.full(shape, DEPTH),
+            zonal_velocity=jnp.full(shape, 2.0),
+            meridional_velocity=jnp.zeros(shape),
         )
         area = float(jnp.sum(area_weights(model.grid)[1:-1, 1:-1]))
         expected = DEPTH * 0.5 * 2.0**2 * area + 0.5 * GRAVITY * DEPTH**2 * area
@@ -416,9 +416,9 @@ class TestConstrainedRowsStayConstrained:
         shape = lat.shape
         return model.apply_boundary_conditions(
             SphericalSWMState(
-                h=jnp.full(shape, DEPTH),
-                u=jnp.full(shape, JET_SPEED),
-                v=jnp.zeros(shape),
+                thickness=jnp.full(shape, DEPTH),
+                zonal_velocity=jnp.full(shape, JET_SPEED),
+                meridional_velocity=jnp.zeros(shape),
             )
         )
 
@@ -426,19 +426,19 @@ class TestConstrainedRowsStayConstrained:
         model = build()
         tendency = model.vector_field(0.0, self.sheared(model))
         for row in (0, -2, -1):
-            np.testing.assert_array_equal(np.asarray(tendency.v)[row, :], 0.0)
+            np.testing.assert_array_equal(np.asarray(tendency.meridional_velocity)[row, :], 0.0)
 
     def test_the_interior_tendency_is_not_zero(self):
         """Otherwise the test above would be vacuous."""
         model = build()
         tendency = model.vector_field(0.0, self.sheared(model))
-        assert float(jnp.abs(tendency.v[2:-2, :]).max()) > 0.0
+        assert float(jnp.abs(tendency.meridional_velocity[2:-2, :]).max()) > 0.0
 
     @pytest.mark.slow
     def test_the_wall_stays_closed_through_an_integration(self):
         model = build(nx=32, ny=16)
         out = model.integrate(self.sheared(model), t0=0.0, t1=6 * 3600.0, dt=600.0).ys
-        final = np.asarray(out.v[-1])
+        final = np.asarray(out.meridional_velocity[-1])
         for row in (0, -2):
             np.testing.assert_allclose(final[row, :], 0.0, atol=1e-12)
         # The row beyond the wall is a ghost, the odd image of the one inside.
@@ -448,8 +448,8 @@ class TestConstrainedRowsStayConstrained:
         """Only ``v`` is constrained; ``h`` and ``u`` are free there."""
         model = build()
         tendency = model.vector_field(0.0, self.sheared(model))
-        assert np.isfinite(np.asarray(tendency.h)).all()
-        assert np.isfinite(np.asarray(tendency.u)).all()
+        assert np.isfinite(np.asarray(tendency.thickness)).all()
+        assert np.isfinite(np.asarray(tendency.zonal_velocity)).all()
 
 
 def _land_mask(model, rows=slice(8, 12), cols=slice(5, 9)):
@@ -473,26 +473,26 @@ class TestWindSourcesRespectTheMask:
 
     def test_no_tendency_on_dry_zonal_cells(self):
         model, mask = self.model()
-        du = np.asarray(model.vector_field(0.0, at_rest(model)).u)
+        du = np.asarray(model.vector_field(0.0, at_rest(model)).zonal_velocity)
         dry = ~np.asarray(mask.wet(at="U")).astype(bool)
         np.testing.assert_allclose(du[dry], 0.0, atol=0.0)
 
     def test_no_tendency_on_dry_meridional_cells(self):
         model, mask = self.model()
-        dv = np.asarray(model.vector_field(0.0, at_rest(model)).v)
+        dv = np.asarray(model.vector_field(0.0, at_rest(model)).meridional_velocity)
         dry = ~np.asarray(mask.wet(at="V")).astype(bool)
         np.testing.assert_allclose(dv[dry], 0.0, atol=0.0)
 
     def test_the_wet_cells_are_still_forced(self):
         """Otherwise masking everything would pass the tests above."""
         model, mask = self.model()
-        du = np.asarray(model.vector_field(0.0, at_rest(model)).u)
+        du = np.asarray(model.vector_field(0.0, at_rest(model)).zonal_velocity)
         wet = np.asarray(mask.wet(at="U")).astype(bool)
         assert float(np.abs(du[wet]).max()) > 0.0
 
     def test_an_unmasked_model_is_unaffected(self):
         model = build(wind_amplitude=1.0, wind_profile="zonal")
-        du = np.asarray(model.vector_field(0.0, at_rest(model)).u)
+        du = np.asarray(model.vector_field(0.0, at_rest(model)).zonal_velocity)
         assert float(np.abs(du).max()) > 0.0
 
 
@@ -527,9 +527,9 @@ class TestCornerInvariantsUseCornerAreas:
         rng = np.random.RandomState(0)
         shape = (model.grid.Ny, model.grid.Nx)
         state = SphericalSWMState(
-            h=jnp.full(shape, DEPTH),
-            u=jnp.asarray(0.1 * rng.randn(*shape)),
-            v=jnp.asarray(0.1 * rng.randn(*shape)),
+            thickness=jnp.full(shape, DEPTH),
+            zonal_velocity=jnp.asarray(0.1 * rng.randn(*shape)),
+            meridional_velocity=jnp.asarray(0.1 * rng.randn(*shape)),
         )
         enstrophy = float(model.diagnose(state).enstrophy)
         assert np.isfinite(enstrophy) and enstrophy > 0.0
@@ -555,7 +555,7 @@ class TestSphericalFactoriesPreserveConstrainedParameters:
             wind_profile="zonal",
         )
         tendency = model.vector_field(0.0, at_rest(model))
-        assert bool(jnp.all(jnp.isfinite(tendency.u)))
+        assert bool(jnp.all(jnp.isfinite(tendency.zonal_velocity)))
 
     def test_plain_numbers_still_work(self):
         model = build(lateral_viscosity=100.0)

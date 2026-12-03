@@ -19,15 +19,15 @@ from sesmax_ocean.swm import NonlinearShallowWater2D, NonlinearSW2DState
 
 def _swm_and_state() -> tuple[NonlinearShallowWater2D, NonlinearSW2DState]:
     model = NonlinearShallowWater2D.create(
-        nx=8, ny=8, Lx=8.0e5, Ly=8.0e5, f0=1.0e-4, beta=1.0e-11, bc="wall"
+        nx=8, ny=8, Lx=8.0e5, Ly=8.0e5, coriolis_parameter=1.0e-4, coriolis_gradient=1.0e-11, bc="wall"
     )
     shape = (model.grid.Ny, model.grid.Nx)
     kh, ku, kv = jax.random.split(jax.random.key(0), 3)
     state = model.apply_boundary_conditions(
         NonlinearSW2DState(
-            h=100.0 + jax.random.normal(kh, shape),
-            u=0.1 * jax.random.normal(ku, shape),
-            v=0.1 * jax.random.normal(kv, shape),
+            thickness=100.0 + jax.random.normal(kh, shape),
+            zonal_velocity=0.1 * jax.random.normal(ku, shape),
+            meridional_velocity=0.1 * jax.random.normal(kv, shape),
         )
     )
     return model, state
@@ -57,7 +57,7 @@ def test_swm_gradient_matches_finite_difference(name: str) -> None:
 
         def loss(m: NonlinearShallowWater2D) -> jax.Array:
             tendency = m.vector_field(0.0, state)
-            return jnp.sum(tendency.u**2 + tendency.v**2)
+            return jnp.sum(tendency.zonal_velocity**2 + tendency.meridional_velocity**2)
 
         scale = float(getattr(model.consts, name))
         _check_gradient(loss, model, lambda m: getattr(m.consts, name), scale)
@@ -69,13 +69,13 @@ def test_qg_beta_gradient_matches_finite_difference() -> None:
         q = 1.0e-5 * jax.random.normal(
             jax.random.key(1), (model.grid.Ny, model.grid.Nx)
         )
-        state = model.apply_boundary_conditions(BarotropicQGState(q=q))
+        state = model.apply_boundary_conditions(BarotropicQGState(potential_vorticity=q))
 
         def loss(m: BarotropicQG) -> jax.Array:
-            return jnp.sum(m.vector_field(0.0, state).q ** 2)
+            return jnp.sum(m.vector_field(0.0, state).potential_vorticity ** 2)
 
-        scale = float(model.consts.beta)
-        _check_gradient(loss, model, lambda m: m.consts.beta, scale)
+        scale = float(model.consts.coriolis_gradient)
+        _check_gradient(loss, model, lambda m: m.consts.coriolis_gradient, scale)
 
 
 def test_a_new_constant_value_does_not_retrace() -> None:
@@ -101,6 +101,6 @@ def test_the_sphere_radius_is_static(cls: str) -> None:
 
     model = getattr(spherical, cls).create(nx=8, ny=6)
     leaves = jax.tree_util.tree_leaves(model.consts)
-    assert isinstance(model.consts.radius, float)
-    assert all(leaf is not model.consts.radius for leaf in leaves)
+    assert isinstance(model.consts.planet_radius, float)
+    assert all(leaf is not model.consts.planet_radius for leaf in leaves)
     assert len(leaves) == len(type(model.consts).__dataclass_fields__) - 1

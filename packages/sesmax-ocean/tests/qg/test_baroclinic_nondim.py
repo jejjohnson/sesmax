@@ -48,7 +48,7 @@ class TestBaroclinicQGMapping:
 
     def test_rossby_sets_the_coriolis_parameter(self, built):
         model, _ = built
-        assert float(model.consts.f0) == pytest.approx(1.0 / 0.02)
+        assert float(model.consts.coriolis_parameter) == pytest.approx(1.0 / 0.02)
 
     def test_delta_M_sets_the_viscosity(self, built):
         model, _ = built
@@ -68,7 +68,7 @@ class TestBaroclinicQGMapping:
 
     def test_burger_inverts_with_the_model_f0(self, built):
         model, _ = built
-        f0 = float(model.consts.f0)
+        f0 = float(model.consts.coriolis_parameter)
         g_prime = np.asarray(model.strat.g_prime)
         H = np.asarray(model.strat.H)
         np.testing.assert_allclose(g_prime * H / f0**2, [1.0, 0.02], rtol=1e-5)
@@ -83,7 +83,7 @@ class TestBaroclinicQGMapping:
         model, _ = built
         g_prime = np.asarray(model.strat.g_prime)
         H = np.asarray(model.strat.H)
-        f0 = float(model.consts.f0)
+        f0 = float(model.consts.coriolis_parameter)
         radii = np.sort(np.asarray(model.modal.rossby_radii))[::-1]
         assert radii.size == 2
         assert np.all(np.isfinite(radii))
@@ -109,7 +109,7 @@ class TestBaroclinicQGMapping:
         model, _ = BaroclinicQG.from_nondimensional(**self.KW)
         g_prime = np.asarray(model.strat.g_prime)
         H = np.asarray(model.strat.H)
-        f0 = float(model.consts.f0)
+        f0 = float(model.consts.coriolis_parameter)
         rigid_lid = np.sqrt(g_prime[1] * H[0] * H[1] / (f0**2 * (H[0] + H[1])))
         radii = np.asarray(model.modal.rossby_radii)
         internal = float(radii.min())
@@ -122,7 +122,7 @@ class TestBaroclinicQGMapping:
         np.testing.assert_allclose(
             np.asarray(rp.strat.g_prime), np.asarray(bc.strat.g_prime), rtol=1e-6
         )
-        assert float(rp.consts.f0) == pytest.approx(float(bc.consts.f0))
+        assert float(rp.consts.coriolis_parameter) == pytest.approx(float(bc.consts.coriolis_parameter))
 
 
 class TestLayeredResolutionGuards:
@@ -191,9 +191,9 @@ class TestBaroclinicDimensionalEquivalence:
             ny=self.NY,
             Lx=self.L,
             Ly=self.L,
-            f0=f0,
-            beta=beta,
-            n_layers=2,
+            coriolis_parameter=f0,
+            coriolis_gradient=beta,
+            num_layers=2,
             H=H,
             g_prime=g_prime,
             lateral_viscosity=self.DELTA_M**3 * self.L**3 * beta,
@@ -216,7 +216,7 @@ class TestBaroclinicDimensionalEquivalence:
         dim = self.dimensional()
         nd, _ = self.nondimensional()
         for model in (dim, nd):
-            f0 = float(model.consts.f0)
+            f0 = float(model.consts.coriolis_parameter)
             g_prime = np.asarray(model.strat.g_prime)
             H = np.asarray(model.strat.H)
             L = model.grid.Lx
@@ -236,13 +236,13 @@ class TestBaroclinicDimensionalEquivalence:
     def test_trajectories_agree_under_the_scales_mapping(self):
         dim = self.dimensional()
         nd, _ = self.nondimensional()
-        scales = Scales.advective(L=self.L, U=self.U, f0=float(dim.consts.f0))
+        scales = Scales.advective(L=self.L, U=self.U, f0=float(dim.consts.coriolis_parameter))
         transform = StateAffine.from_scales(BaroclinicQGState, scales)
 
         rng = np.random.RandomState(5)
         field = rng.randn(2, dim.grid.Ny, dim.grid.Nx)
         field -= field.mean(axis=(1, 2), keepdims=True)
-        state_dim = BaroclinicQGState(q=jnp.asarray(0.02 * scales.vorticity * field))
+        state_dim = BaroclinicQGState(potential_vorticity=jnp.asarray(0.02 * scales.vorticity * field))
         state_nd = transform.forward(state_dim)
 
         t_nd, n = 0.3, 30
@@ -250,20 +250,20 @@ class TestBaroclinicDimensionalEquivalence:
         sol_dim = dim.integrate(
             state_dim, t0=0.0, t1=t_nd * scales.T, dt=t_nd * scales.T / n
         ).ys
-        assert relative_error(transform.inverse(sol_nd).q, sol_dim.q) < 5e-3
+        assert relative_error(transform.inverse(sol_nd).potential_vorticity, sol_dim.potential_vorticity) < 5e-3
 
     def test_the_states_actually_evolve(self):
         dim = self.dimensional()
-        scales = Scales.advective(L=self.L, U=self.U, f0=float(dim.consts.f0))
+        scales = Scales.advective(L=self.L, U=self.U, f0=float(dim.consts.coriolis_parameter))
         rng = np.random.RandomState(5)
         field = rng.randn(2, dim.grid.Ny, dim.grid.Nx)
         field -= field.mean(axis=(1, 2), keepdims=True)
-        state = BaroclinicQGState(q=jnp.asarray(0.02 * scales.vorticity * field))
+        state = BaroclinicQGState(potential_vorticity=jnp.asarray(0.02 * scales.vorticity * field))
         evolved = dim.integrate(
             state, t0=0.0, t1=0.3 * scales.T, dt=0.3 * scales.T / 30
         ).ys
-        change = np.abs(np.asarray(evolved.q) - np.asarray(state.q)).max()
-        assert change > 0.01 * np.abs(np.asarray(state.q)).max()
+        change = np.abs(np.asarray(evolved.potential_vorticity) - np.asarray(state.potential_vorticity)).max()
+        assert change > 0.01 * np.abs(np.asarray(state.potential_vorticity)).max()
 
 
 class TestReturnedScalesUseTheInterfaceGravity:
@@ -410,9 +410,9 @@ class TestDeformationRadiusUsesTheCoarserSpacing:
             ny=ny,
             Lx=1.0,
             Ly=1.0,
-            f0=50.0,
-            beta=20.0,
-            n_layers=2,
+            coriolis_parameter=50.0,
+            coriolis_gradient=20.0,
+            num_layers=2,
             H=(1.0, 4.0),
             g_prime=(2500.0, 50.0),
         )
@@ -597,7 +597,7 @@ class TestTheDefaultWindGivesAUnitSverdrupVelocity:
         return (
             amplitude
             * float(model.params.wind_amplitude)
-            / (float(swm.strat.H[0]) * float(swm.consts.beta))
+            / (float(swm.strat.H[0]) * float(swm.consts.coriolis_gradient))
         )
 
     def test_the_double_gyre_default_is_order_one(self):

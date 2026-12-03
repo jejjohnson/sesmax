@@ -231,9 +231,9 @@ def geostrophic_imbalance(model: Any, state: State) -> Float[Array, ""]:
         0.0
     """
     thickness, zonal, meridional = (
-        values(state.h),
-        values(state.u),
-        values(state.v),
+        values(state.thickness),
+        values(state.zonal_velocity),
+        values(state.meridional_velocity),
     )
     imbalance = skill.geostrophic_imbalance(
         zonal,
@@ -293,7 +293,7 @@ def qg_balance_residual(model: Any, state: State) -> Float[Array, ""]:
         >>> float(qg_balance_residual(model, rest))
         0.0
     """
-    vorticity = values(state.q)
+    vorticity = values(state.potential_vorticity)
     # ψ = ∇⁻² q
     streamfunction = model._invert_pv(vorticity)
     solved = pv_unknowns(model)
@@ -334,7 +334,7 @@ def _is_fluid_state(state: State) -> bool:
     """A 2D C-grid velocity state we can compute field metrics for."""
     if not (hasattr(state, "u") and hasattr(state, "v")):
         return False
-    return state.u.ndim == 2 and state.v.ndim == 2
+    return state.zonal_velocity.ndim == 2 and state.meridional_velocity.ndim == 2
 
 
 def _supports_qg_balance(model: Any, state: State) -> bool:
@@ -440,7 +440,7 @@ def compute_eval_metrics(model: Any, state: State) -> dict[str, float]:
     if not _is_fluid_state(state):
         return out
 
-    zonal, meridional, ops, grid = state.u, state.v, model.ops, model.grid
+    zonal, meridional, ops, grid = state.zonal_velocity, state.meridional_velocity, model.ops, model.grid
     out["rms_divergence"] = float(rms_divergence(zonal, meridional, ops))
     out["total_enstrophy"] = float(total_enstrophy(zonal, meridional, ops, grid))
     out["kinetic_energy"] = float(kinetic_energy(zonal, meridional, grid))

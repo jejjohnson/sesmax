@@ -26,7 +26,7 @@ GRID = CartesianCGrid2D.from_interior(8, 8, 80.0, 8.0)
 def _gyre(*, nu: float = 1.0, kappa: float = 1.0, beta: float = 1.0):
     return SimpleNamespace(
         grid=GRID,
-        consts=SimpleNamespace(beta=beta),
+        consts=SimpleNamespace(coriolis_gradient=beta),
         params=SimpleNamespace(lateral_viscosity=nu, bottom_drag=kappa),
     )
 
@@ -63,7 +63,7 @@ def test_deformation_radius_needs_the_coarser_spacing() -> None:
     # L_d = √(g' H) / f₀ = 40 = 4 dx, though it is 40 dy
     layered = SimpleNamespace(
         grid=GRID,
-        consts=SimpleNamespace(f0=1.0),
+        consts=SimpleNamespace(coriolis_parameter=1.0),
         strat=SimpleNamespace(g_prime=[1e6, 16.0], H=[100.0, 100.0]),
     )
     check_deformation_radius(None, layered, n_cells_min=3.9, n_cells_warn=0.0)
@@ -80,7 +80,7 @@ def test_equatorial_radius_is_measured_at_the_widest_cell() -> None:
     # Bu = gH / (2Ω a)² = 1/16, so L_eq / a = 1/2
     sphere = SimpleNamespace(
         grid=SphericalCGrid2D.from_interior(8, 7, (0.0, 360.0), (-70.0, 70.0), R=1.0),
-        consts=SimpleNamespace(gravity=1.0 / 16.0, H0=1.0, omega=0.5, radius=1.0),
+        consts=SimpleNamespace(gravity=1.0 / 16.0, mean_depth=1.0, rotation_rate=0.5, planet_radius=1.0),
     )
     # 7 rows from -70° to 70° put one on the equator, where dx = 2π/8
     ratio = 0.5 / 0.7853981633974483
@@ -94,7 +94,7 @@ def test_equatorial_radius_is_measured_at_the_widest_cell() -> None:
 def test_equatorial_radius_needs_a_sphere() -> None:
     flat = SimpleNamespace(
         grid=GRID,
-        consts=SimpleNamespace(gravity=1.0, H0=1.0, omega=1.0, radius=1.0),
+        consts=SimpleNamespace(gravity=1.0, mean_depth=1.0, rotation_rate=1.0, planet_radius=1.0),
     )
     with pytest.raises(AssertionFailedError, match="rigid-lid"):
         check_equatorial_deformation_radius(None, flat)

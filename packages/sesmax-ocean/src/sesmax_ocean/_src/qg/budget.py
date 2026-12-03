@@ -129,7 +129,7 @@ def spectral_energy_budget(model: BaroclinicQG, state: PyTree) -> EnergyBudget:
     """
     model = paramax.unwrap(model)
     params = model.params
-    potential_vorticity = values(state.q)
+    potential_vorticity = values(state.potential_vorticity)
     # ψ from q, by the inversion of the PV
     streamfunction = model._invert_pv(potential_vorticity)
     # ζ = ∇²ψ
@@ -156,7 +156,7 @@ def spectral_energy_budget(model: BaroclinicQG, state: PyTree) -> EnergyBudget:
         "bottom_drag": zeros.at[-1].set(drag),
         "lateral_viscosity": viscosity,
     }
-    tendency = values(model.vector_field(0.0, state).q)
+    tendency = values(model.vector_field(0.0, state).potential_vorticity)
 
     # Hₖ / H
     weights = model.strat.H / einx.sum("[layer]", model.strat.H)

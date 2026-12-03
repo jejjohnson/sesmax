@@ -130,12 +130,12 @@ def test_a_law_is_replaced_by_one_property() -> None:
             **{f.name: getattr(model, f.name) for f in dataclasses.fields(model)}
         )
         expected = (
-            model.vector_field(0.0, state).q
-            - model.drag(0.0, state).q
-            - model.params.bottom_drag * state.q
+            model.vector_field(0.0, state).potential_vorticity
+            - model.drag(0.0, state).potential_vorticity
+            - model.params.bottom_drag * state.potential_vorticity
         )
         np.testing.assert_allclose(
-            other.vector_field(0.0, state).q, expected, rtol=0.0, atol=1e-18
+            other.vector_field(0.0, state).potential_vorticity, expected, rtol=0.0, atol=1e-18
         )
 
 
@@ -159,7 +159,7 @@ def test_vector_field_inverts_once(case: str) -> None:
     counting = Counting(
         **{f.name: getattr(model, f.name) for f in dataclasses.fields(model)}
     )
-    assert float(jnp.abs(counting.drag(0.0, state).q).max()) > 0.0
+    assert float(jnp.abs(counting.drag(0.0, state).potential_vorticity).max()) > 0.0
     calls.clear()
     counting.vector_field(0.0, state)
     assert len(calls) == 1

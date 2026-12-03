@@ -44,7 +44,7 @@ def test_no_flow_through_the_walls(name: str, located: bool) -> None:
             for (k, x), at in zip(fields.items(), "TUV", strict=True)
         }
     end = model.integrate(state_class(**fields), t0=0.0, t1=3600.0, dt=60.0).ys
-    u, v = (np.asarray(x.data if located else x)[-1] for x in (end.u, end.v))
+    u, v = (np.asarray(x.data if located else x)[-1] for x in (end.zonal_velocity, end.meridional_velocity))
     assert np.abs(u).max() > 0.0
     for face in (0, -2):
         np.testing.assert_array_equal(u[..., face], 0.0)
@@ -65,9 +65,9 @@ def test_a_run_between_walls_keeps_its_boundary_conditions(name: str) -> None:
         model = model_class.create(nx=32, ny=24, Lx=1e6, Ly=8e5, bc="wall")
         depth = 500.0 if name == "nonlinear" else model.strat.H[:, None, None]
         state = state_class(
-            h=depth + jnp.asarray(rng.normal(size=shape)),
-            u=0.1 * jnp.asarray(rng.normal(size=shape)),
-            v=0.1 * jnp.asarray(rng.normal(size=shape)),
+            thickness=depth + jnp.asarray(rng.normal(size=shape)),
+            zonal_velocity=0.1 * jnp.asarray(rng.normal(size=shape)),
+            meridional_velocity=0.1 * jnp.asarray(rng.normal(size=shape)),
         )
     case = sxt.Case(name=name, model=model, state=state, dt=60.0, n_steps=20)
     for report in sxt.boundary(case):

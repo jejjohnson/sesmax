@@ -87,16 +87,16 @@ def test_a_vorticity_that_is_not_at_t_is_rejected() -> None:
     model = SphericalQG.create(**SIZE)
     q = CField(jnp.zeros(model.grid.shape), ("y", "x"), loc="X")
     with pytest.raises(StaggerMismatchError):
-        model.vector_field(0.0, SphericalQGState(q=q))
+        model.vector_field(0.0, SphericalQGState(potential_vorticity=q))
 
 
 def test_a_velocity_at_the_wrong_point_is_rejected() -> None:
     model = SphericalSWM.create(**SIZE)
     zeros = jnp.zeros(model.grid.shape)
     state = SphericalSWMState(
-        h=CField(zeros + 1.0, ("y", "x"), loc="T"),
-        u=CField(zeros, ("y", "x"), loc="V"),
-        v=CField(zeros, ("y", "x"), loc="V"),
+        thickness=CField(zeros + 1.0, ("y", "x"), loc="T"),
+        zonal_velocity=CField(zeros, ("y", "x"), loc="V"),
+        meridional_velocity=CField(zeros, ("y", "x"), loc="V"),
     )
     with pytest.raises(StaggerMismatchError):
         model.vector_field(0.0, state)

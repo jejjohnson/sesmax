@@ -188,7 +188,7 @@ def build_ocean_run(spec: Mapping[str, Any]) -> BuiltRun:
         ...         },
         ...     }
         ... )
-        >>> type(run.model).__name__, run.state0.q.shape
+        >>> type(run.model).__name__, run.state0.potential_vorticity.shape
         ('BarotropicQG', (18, 18))
     """
     model, block = spec["model"], spec["scenario"]

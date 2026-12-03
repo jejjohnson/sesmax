@@ -40,7 +40,7 @@ class TestNonlinearShallowWater2D:
     @pytest.mark.slow
     def test_integrate_finite(self):
         model = NonlinearShallowWater2D.create(
-            nx=16, ny=16, H0=100.0, lateral_viscosity=100.0
+            nx=16, ny=16, mean_depth=100.0, lateral_viscosity=100.0
         )
         h0 = jnp.full((model.grid.Ny, model.grid.Nx), 100.0)
         x = jnp.arange(model.grid.Nx) * model.grid.spacing("x")
@@ -49,14 +49,14 @@ class TestNonlinearShallowWater2D:
         h0 = h0 + 0.1 * _gaussian_2d(
             X, Y, model.grid.Lx / 2, model.grid.Ly / 2, model.grid.Lx / 5
         )
-        state0 = NonlinearSW2DState(h=h0, u=jnp.zeros_like(h0), v=jnp.zeros_like(h0))
+        state0 = NonlinearSW2DState(thickness=h0, zonal_velocity=jnp.zeros_like(h0), meridional_velocity=jnp.zeros_like(h0))
         sol = model.integrate(state0, t0=0.0, t1=10.0, dt=0.1)
-        assert jnp.all(jnp.isfinite(sol.ys.h))
+        assert jnp.all(jnp.isfinite(sol.ys.thickness))
 
     def test_diagnose(self):
-        model = NonlinearShallowWater2D.create(nx=16, ny=16, H0=100.0)
+        model = NonlinearShallowWater2D.create(nx=16, ny=16, mean_depth=100.0)
         h0 = jnp.full((model.grid.Ny, model.grid.Nx), 100.0)
-        state = NonlinearSW2DState(h=h0, u=jnp.zeros_like(h0), v=jnp.zeros_like(h0))
+        state = NonlinearSW2DState(thickness=h0, zonal_velocity=jnp.zeros_like(h0), meridional_velocity=jnp.zeros_like(h0))
         diag = model.diagnose(state)
         assert isinstance(diag, NonlinearSW2DDiagnostics)
         assert diag.potential_vorticity.shape == h0.shape
@@ -64,15 +64,15 @@ class TestNonlinearShallowWater2D:
 
     def test_grad_through_params(self):
         model = NonlinearShallowWater2D.create(
-            nx=16, ny=16, H0=100.0, lateral_viscosity=100.0
+            nx=16, ny=16, mean_depth=100.0, lateral_viscosity=100.0
         )
         h0 = jnp.full((model.grid.Ny, model.grid.Nx), 100.0)
-        state0 = NonlinearSW2DState(h=h0, u=jnp.zeros_like(h0), v=jnp.zeros_like(h0))
+        state0 = NonlinearSW2DState(thickness=h0, zonal_velocity=jnp.zeros_like(h0), meridional_velocity=jnp.zeros_like(h0))
 
         @eqx.filter_grad
         def grad_fn(m):
             sol = m.integrate(state0, t0=0.0, t1=5.0, dt=0.1)
-            return jnp.sum(sol.ys.h**2)
+            return jnp.sum(sol.ys.thickness**2)
 
         grads = grad_fn(model)
         assert jnp.isfinite(grads.params.lateral_viscosity)
@@ -82,9 +82,9 @@ class TestNonlinearSWInvariants:
     def test_keys_present(self) -> None:
         model = NonlinearShallowWater2D.create(nx=16, ny=16)
         sh = (model.grid.Ny, model.grid.Nx)
-        H0 = model.consts.H0 if hasattr(model.consts, "H0") else 1000.0
+        H0 = model.consts.mean_depth if hasattr(model.consts, "H0") else 1000.0
         state = model.apply_boundary_conditions(
-            NonlinearSW2DState(h=H0 * jnp.ones(sh), u=jnp.zeros(sh), v=jnp.zeros(sh))
+            NonlinearSW2DState(thickness=H0 * jnp.ones(sh), zonal_velocity=jnp.zeros(sh), meridional_velocity=jnp.zeros(sh))
         )
         inv = model.diagnose(state).invariants()
         assert set(inv) == {
@@ -111,12 +111,12 @@ def test_all_ocean_mask():
     model = NonlinearShallowWater2D.create(nx=14, ny=14, mask=mask)
     h0 = jnp.ones((model.grid.Ny, model.grid.Nx))
     u0 = jnp.zeros_like(h0)
-    state = NonlinearSW2DState(h=h0, u=u0, v=u0)
+    state = NonlinearSW2DState(thickness=h0, zonal_velocity=u0, meridional_velocity=u0)
     state = model.apply_boundary_conditions(state)
     tend = model.vector_field(0.0, state)
-    assert jnp.all(jnp.isfinite(tend.h))
-    assert jnp.all(jnp.isfinite(tend.u))
-    assert jnp.all(jnp.isfinite(tend.v))
+    assert jnp.all(jnp.isfinite(tend.thickness))
+    assert jnp.all(jnp.isfinite(tend.zonal_velocity))
+    assert jnp.all(jnp.isfinite(tend.meridional_velocity))
 
 
 class TestCoastalMaskNonlinearSWM2D:
@@ -138,7 +138,7 @@ class TestCoastalMaskNonlinearSWM2D:
         h0 = h0 * mask.wet(at="T")
         u0 = u0 * mask.wet(at="U")
         v0 = v0 * mask.wet(at="V")
-        state = NonlinearSW2DState(h=h0, u=u0, v=v0)
+        state = NonlinearSW2DState(thickness=h0, zonal_velocity=u0, meridional_velocity=v0)
         state = model.apply_boundary_conditions(state)
         return model, state, mask
 
@@ -148,7 +148,7 @@ class TestCoastalMaskNonlinearSWM2D:
         tend = model.vector_field(0.0, state)
         # dh/dt comes through advection → T-point output → mask.wet(at="T") applies
         dry_T = ~mask.wet(at="T")
-        assert float(jnp.max(jnp.abs(tend.h[dry_T]))) == 0.0
+        assert float(jnp.max(jnp.abs(tend.thickness[dry_T]))) == 0.0
 
     def test_integrate_short_finite(self, model_and_state):
         """A few Euler steps remain finite with the coastal mask threaded."""
@@ -159,9 +159,9 @@ class TestCoastalMaskNonlinearSWM2D:
         def step(s):
             tend = model.vector_field(0.0, s)
             new = NonlinearSW2DState(
-                h=s.h + dt * tend.h,
-                u=s.u + dt * tend.u,
-                v=s.v + dt * tend.v,
+                thickness=s.thickness + dt * tend.thickness,
+                zonal_velocity=s.zonal_velocity + dt * tend.zonal_velocity,
+                meridional_velocity=s.meridional_velocity + dt * tend.meridional_velocity,
             )
             return model.apply_boundary_conditions(new)
 
@@ -169,6 +169,6 @@ class TestCoastalMaskNonlinearSWM2D:
         for _ in range(3):
             s = step(s)
 
-        assert jnp.all(jnp.isfinite(s.h))
-        assert jnp.all(jnp.isfinite(s.u))
-        assert jnp.all(jnp.isfinite(s.v))
+        assert jnp.all(jnp.isfinite(s.thickness))
+        assert jnp.all(jnp.isfinite(s.zonal_velocity))
+        assert jnp.all(jnp.isfinite(s.meridional_velocity))

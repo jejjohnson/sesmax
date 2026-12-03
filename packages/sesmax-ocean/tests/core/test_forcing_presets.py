@@ -135,10 +135,10 @@ class TestVectorDivFreeForcing:
         term = ForcingTerm(vf, place=add_vector_to(("u", "v")))
         tendency = term(0.0, state)
         field = vf(0.0)
-        np.testing.assert_allclose(tendency.u, field[0], atol=1e-6)
-        np.testing.assert_allclose(tendency.v, field[1], atol=1e-6)
+        np.testing.assert_allclose(tendency.zonal_velocity, field[0], atol=1e-6)
+        np.testing.assert_allclose(tendency.meridional_velocity, field[1], atol=1e-6)
         # the untargeted component stays zero
-        assert bool((tendency.h == 0).all())
+        assert bool((tendency.thickness == 0).all())
 
     def test_field_is_divergence_free(self):
         # The forcing the bank builds is incompressible *analytically*: the

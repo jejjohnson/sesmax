@@ -105,7 +105,7 @@ def test_a_refused_pair_is_a_configuration_error() -> None:
 def test_dimensionless_numbers_make_a_dimensionless_run() -> None:
     run = build_ocean_run(_spec(forcing={"wind_profile": "single"}))
     assert run.coordinates == "nondimensional"
-    assert run.model.consts.f0 == pytest.approx(50.0)
+    assert run.model.consts.coriolis_parameter == pytest.approx(50.0)
     assert float(run.model.params.lateral_viscosity) == pytest.approx(0.05**3 * 50.0)
     assert build_ocean_run(_spec(nondim={})).coordinates == "si"
 

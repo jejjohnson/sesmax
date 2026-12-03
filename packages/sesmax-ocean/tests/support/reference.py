@@ -30,6 +30,18 @@ SIZE = {"nx": 16, "ny": 12}
 N_STEPS = 20
 #: The band of the models on the sphere (degrees).
 LAT_RANGE = (-60.0, 60.0)
+#: The names the arrays were stored under before the fields were renamed (#408).
+#: The ``eval`` family holds a sesmax-testing state, which keeps its names.
+RENAMED_FIELDS = {
+    "q": "potential_vorticity",
+    "h": "thickness",
+    "u": "zonal_velocity",
+    "v": "meridional_velocity",
+    "psi": "streamfunction",
+    "casimir_q3": "cubic_casimir",
+    "u_ageostrophic": "ageostrophic_zonal_velocity",
+    "v_ageostrophic": "ageostrophic_meridional_velocity",
+}
 #: ``family -> (arguments of create, time step)``.
 CASES: dict[str, tuple[dict[str, Any], float]] = {
     "eval": ({"Lx": 1e6, "Ly": 8e5, "beta": 1e-11, "bc": "wall"}, 0.0),
@@ -57,7 +69,7 @@ CASES: dict[str, tuple[dict[str, Any], float]] = {
         {
             "Lx": 1e6,
             "Ly": 8e5,
-            "beta": 1e-11,
+            "coriolis_gradient": 1e-11,
             "lateral_viscosity": 500.0,
             "bottom_drag": 1e-6,
             "wind_amplitude": 1e-6,
@@ -171,6 +183,8 @@ def load(family: str) -> dict[str, dict[str, dict[str, np.ndarray]]]:
     with np.load(REFERENCE / f"{family}.npz") as arrays:
         for key in arrays.files:
             case, kind, field = key.split("|")
+            if family != "eval":
+                field = RENAMED_FIELDS.get(field, field)
             tree.setdefault(case, {}).setdefault(kind, {})[field] = arrays[key]
     return tree
 

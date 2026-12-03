@@ -73,14 +73,14 @@ class Constants:
 
     Examples:
         >>> from sesmax_ocean.scenarios import Constants
-        >>> Constants(f0=7e-5).f0, Constants().g
+        >>> Constants(f0=7e-5).coriolis_parameter, Constants().g
         (7e-05, 9.81)
     """
 
-    f0: float = 1.0e-4
-    beta: float = 1.6e-11
-    rho0: float = 1025.0
-    g: float = 9.81
+    coriolis_parameter: float = 1.0e-4
+    coriolis_gradient: float = 1.6e-11
+    reference_density: float = 1025.0
+    gravity: float = 9.81
 
 
 @dataclass(frozen=True)

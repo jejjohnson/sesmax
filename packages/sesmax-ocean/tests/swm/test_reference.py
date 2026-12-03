@@ -84,9 +84,9 @@ def test_a_velocity_at_the_wrong_point_is_rejected(family: str) -> None:
     model = model_class.create(**SIZE)
     shape = (*((3,) if len(dims) == 3 else ()), model.grid.Ny, model.grid.Nx)
     state = state_class(
-        h=CField(jnp.ones(shape), dims, loc="T"),
-        u=CField(jnp.zeros(shape), dims, loc="V"),
-        v=CField(jnp.zeros(shape), dims, loc="V"),
+        thickness=CField(jnp.ones(shape), dims, loc="T"),
+        zonal_velocity=CField(jnp.zeros(shape), dims, loc="V"),
+        meridional_velocity=CField(jnp.zeros(shape), dims, loc="V"),
     )
     with pytest.raises(StaggerMismatchError):
         model.vector_field(0.0, state)

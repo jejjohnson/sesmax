@@ -119,7 +119,7 @@ def decaying_turbulence(params: Mapping[str, Any]) -> Scenario:
         >>> scenario = build_scenario(
         ...     {"name": "decaying_turbulence", "grid": {"nx": 32, "ny": 32}}
         ... )
-        >>> scenario.constants.beta, scenario.initial_condition.kind
+        >>> scenario.constants.coriolis_gradient, scenario.initial_condition.kind
         (0.0, 'random_vorticity')
     """
     where = "decaying_turbulence: scenario"
@@ -144,7 +144,7 @@ def decaying_turbulence(params: Mapping[str, Any]) -> Scenario:
     )
     if consts.setdefault("beta", 0.0) != 0.0:
         raise ConfigurationError(
-            f"{where}.consts.beta={consts['beta']!r}; this scenario has no planetary "
+            f"{where}.consts.coriolis_gradient={consts['beta']!r}; this scenario has no planetary "
             "gradient, so beta is zero (use double_gyre for a beta-plane)"
         )
     initial = params.get("initial_condition", {})

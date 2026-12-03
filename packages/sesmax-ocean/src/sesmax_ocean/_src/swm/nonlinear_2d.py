@@ -73,13 +73,13 @@ class NonlinearSW2DState(State):
         >>> from sesmax_ocean.swm import NonlinearSW2DState
         >>> ones = jnp.ones((6, 6))
         >>> state = NonlinearSW2DState(h=100.0 * ones, u=0.0 * ones, v=0.0 * ones)
-        >>> state.h.shape
+        >>> state.thickness.shape
         (6, 6)
     """
 
-    h: Float[Array, "y x"] | CField
-    u: Float[Array, "y x"] | CField
-    v: Float[Array, "y x"] | CField
+    thickness: Float[Array, "y x"] | CField
+    zonal_velocity: Float[Array, "y x"] | CField
+    meridional_velocity: Float[Array, "y x"] | CField
 
 
 class NonlinearSW2DParams(Params):
@@ -119,14 +119,14 @@ class NonlinearSW2DPhysConsts(PhysConsts):
     Examples:
         >>> from sesmax_ocean.swm import NonlinearSW2DPhysConsts
         >>> consts = NonlinearSW2DPhysConsts(H0=400.0)
-        >>> float(consts.H0), consts.gravity.shape
+        >>> float(consts.mean_depth), consts.gravity.shape
         (400.0, ())
     """
 
     gravity: Float[Array, ""] = eqx.field(converter=jnp.asarray, default=9.81)
-    f0: Float[Array, ""] = eqx.field(converter=jnp.asarray, default=1e-4)
-    beta: Float[Array, ""] = eqx.field(converter=jnp.asarray, default=0.0)
-    H0: Float[Array, ""] = eqx.field(converter=jnp.asarray, default=100.0)
+    coriolis_parameter: Float[Array, ""] = eqx.field(converter=jnp.asarray, default=1e-4)
+    coriolis_gradient: Float[Array, ""] = eqx.field(converter=jnp.asarray, default=0.0)
+    mean_depth: Float[Array, ""] = eqx.field(converter=jnp.asarray, default=100.0)
 
 
 class NonlinearSW2DDiagnostics(Diagnostics):
@@ -160,7 +160,7 @@ class NonlinearSW2DDiagnostics(Diagnostics):
     energy: Float[Array, ""]
     enstrophy: Float[Array, ""]
     mass: Float[Array, ""]
-    casimir_q3: Float[Array, ""]
+    cubic_casimir: Float[Array, ""]
     potential_vorticity: Float[Array, "y x"]
     relative_vorticity: Float[Array, "y x"]
     kinetic_energy_field: Float[Array, "y x"]
@@ -208,7 +208,7 @@ class NonlinearShallowWater2D(SumOfTerms):
         >>> tendency = model.vector_field(
         ...     0.0, model.apply_boundary_conditions(rest)
         ... )
-        >>> float(jnp.abs(tendency.u).max()), float(jnp.abs(tendency.h).max())
+        >>> float(jnp.abs(tendency.zonal_velocity).max()), float(jnp.abs(tendency.thickness).max())
         (0.0, 0.0)
 
         The wind spins up a closed basin:
@@ -217,7 +217,7 @@ class NonlinearShallowWater2D(SumOfTerms):
         ...     nx=8, ny=8, bc="wall", wind_amplitude=1e-6
         ... )
         >>> spun = basin.vector_field(0.0, basin.apply_boundary_conditions(rest))
-        >>> bool(jnp.abs(spun.u).max() > 0.0)
+        >>> bool(jnp.abs(spun.zonal_velocity).max() > 0.0)
         True
     """
 
@@ -237,7 +237,7 @@ class NonlinearShallowWater2D(SumOfTerms):
     def f_field(self) -> Float[Array, "y x"]:
         """The Coriolis parameter f = f₀ + β (y − y₀) at T-points, from ``consts``."""
         return beta_plane(
-            self.y_offset, f0=self.consts.f0, beta=self.consts.beta, y0=0.0
+            self.y_offset, f0=self.consts.coriolis_parameter, beta=self.consts.coriolis_gradient, y0=0.0
         )
 
     def _wrap(self, field: Any, at: str) -> Any:
@@ -294,7 +294,7 @@ class NonlinearShallowWater2D(SumOfTerms):
         self, t: float, state: PyTree, args: PyTree | None = None
     ) -> NonlinearSW2DState:
         """Mass, PV flux and pressure: the resolved dynamics."""
-        thickness, zonal, meridional = state.h, state.u, state.v
+        thickness, zonal, meridional = state.thickness, state.zonal_velocity, state.meridional_velocity
         gravity = self.consts.gravity
 
         # --- mass ---
@@ -348,7 +348,7 @@ class NonlinearShallowWater2D(SumOfTerms):
             slope_y,
         )
         return NonlinearSW2DState(
-            h=thickness_tendency, u=zonal_tendency, v=meridional_tendency
+            thickness=thickness_tendency, zonal_velocity=zonal_tendency, meridional_velocity=meridional_tendency
         )
 
     @property
@@ -383,9 +383,9 @@ class NonlinearShallowWater2D(SumOfTerms):
         """The tendency: the sum :attr:`terms`, held on the walls."""
         tendency = self.terms(t, state, args)
         return NonlinearSW2DState(
-            h=tendency.h,
-            u=self._hold_walls(tendency.u, "U"),
-            v=self._hold_walls(tendency.v, "V"),
+            thickness=tendency.thickness,
+            zonal_velocity=self._hold_walls(tendency.zonal_velocity, "U"),
+            meridional_velocity=self._hold_walls(tendency.meridional_velocity, "V"),
         )
 
     def apply_boundary_conditions(self, state: PyTree) -> NonlinearSW2DState:
@@ -404,9 +404,9 @@ class NonlinearShallowWater2D(SumOfTerms):
     def diagnose(self, state: PyTree) -> NonlinearSW2DDiagnostics:
         """The energy, the enstrophy, the PV, the vorticity and the kinetic energy."""
         thickness, zonal, meridional = (
-            values(state.h),
-            values(state.u),
-            values(state.v),
+            values(state.thickness),
+            values(state.zonal_velocity),
+            values(state.meridional_velocity),
         )
         grid = self.grid
         # K = ½ (u² + v²), at T
@@ -432,7 +432,7 @@ class NonlinearShallowWater2D(SumOfTerms):
             energy=energy,
             enstrophy=enstrophy,
             mass=mass,
-            casimir_q3=casimir,
+            cubic_casimir=casimir,
             potential_vorticity=potential_vorticity,
             relative_vorticity=relative_vorticity,
             kinetic_energy_field=kinetic,
@@ -548,9 +548,9 @@ class NonlinearShallowWater2D(SumOfTerms):
             Lx=1.0,
             Ly=aspect,
             g=bu,
-            f0=1.0,
-            beta=beta_hat,
-            H0=1.0,
+            coriolis_parameter=1.0,
+            coriolis_gradient=beta_hat,
+            mean_depth=1.0,
             lateral_viscosity=ekman_lateral,
             bottom_drag=ekman,
             wind_amplitude=wind_amplitude,
@@ -588,7 +588,7 @@ class NonlinearShallowWater2D(SumOfTerms):
 
         Returns:
             The model with ``consts.gravity == g_prime`` and
-            ``consts.H0 == H``.
+            ``consts.mean_depth == H``.
 
         Raises:
             ValueError: If ``g_prime`` or ``H`` is not finite and positive, or
@@ -599,7 +599,7 @@ class NonlinearShallowWater2D(SumOfTerms):
             >>> model = NonlinearShallowWater2D.from_reduced_gravity(
             ...     g_prime=0.025, H=400.0, nx=8, ny=8
             ... )
-            >>> c = math.sqrt(model.consts.gravity * model.consts.H0)
+            >>> c = math.sqrt(model.consts.gravity * model.consts.mean_depth)
             >>> print(f"{c:.2f} m/s")
             3.16 m/s
         """
@@ -611,7 +611,7 @@ class NonlinearShallowWater2D(SumOfTerms):
                 f"passed through to create(); drop it, or call create() directly."
             )
         require_positive(context, g_prime=g_prime, H=H)
-        return NonlinearShallowWater2D.create(g=g_prime, H0=H, **create_kw)
+        return NonlinearShallowWater2D.create(g=g_prime, mean_depth=H, **create_kw)
 
     @staticmethod
     def create(
@@ -620,9 +620,9 @@ class NonlinearShallowWater2D(SumOfTerms):
         Lx: float = 1e6,
         Ly: float = 1e6,
         g: float = 9.81,
-        f0: float = 1e-4,
-        beta: float = 0.0,
-        H0: float = 100.0,
+        coriolis_parameter: float = 1e-4,
+        coriolis_gradient: float = 0.0,
+        mean_depth: float = 100.0,
         lateral_viscosity: float = 0.0,
         bottom_drag: float = 0.0,
         wind_amplitude: float = 0.0,
@@ -666,7 +666,7 @@ class NonlinearShallowWater2D(SumOfTerms):
             bottom_drag=as_parameter(bottom_drag),
             wind_amplitude=as_parameter(wind_amplitude),
         )
-        consts = NonlinearSW2DPhysConsts(gravity=g, f0=f0, beta=beta, H0=H0)
+        consts = NonlinearSW2DPhysConsts(gravity=g, coriolis_parameter=coriolis_parameter, coriolis_gradient=coriolis_gradient, mean_depth=mean_depth)
 
         # y = j Δy
         northward = jnp.arange(grid.Ny) * grid.spacing("y")
@@ -674,7 +674,7 @@ class NonlinearShallowWater2D(SumOfTerms):
         # y − y₀, from the middle of the domain
         y_offset = y_points - Ly / 2.0
         # f = f₀ + β (y − y₀)
-        coriolis = beta_plane(y_offset, f0=f0, beta=beta, y0=0.0)
+        coriolis = beta_plane(y_offset, f0=coriolis_parameter, beta=coriolis_gradient, y0=0.0)
 
         # The normalised pattern of the wind stress
         if wind_profile == "single":

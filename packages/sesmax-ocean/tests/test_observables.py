@@ -55,19 +55,19 @@ def test_the_barotropic_qg_height_is_f0_psi_over_g() -> None:
     with jax.enable_x64(True):
         model = BarotropicQG.create(**_BOX)
         state = model.apply_boundary_conditions(
-            BarotropicQGState(q=1.0e-5 * _field(model.grid.shape))
+            BarotropicQGState(potential_vorticity=1.0e-5 * _field(model.grid.shape))
         )
         ssh = ocean_observables(model)["ssh"].read(state)
         expected = (
-            model.consts.f0 * model.diagnose(state).psi / STANDARD.standard_gravity
+            model.consts.coriolis_parameter * model.diagnose(state).streamfunction / STANDARD.standard_gravity
         )
         np.testing.assert_allclose(ssh.data, expected, rtol=1e-12, atol=0.0)
         observables = ocean_observables(model)
         np.testing.assert_array_equal(
-            observables["u"].read(state).data, model.diagnose(state).u
+            observables["u"].read(state).data, model.diagnose(state).zonal_velocity
         )
         np.testing.assert_array_equal(
-            observables["v"].read(state).data, model.diagnose(state).v
+            observables["v"].read(state).data, model.diagnose(state).meridional_velocity
         )
 
 
@@ -76,33 +76,33 @@ def test_the_layered_qg_height_reads_the_top_layer_and_its_gravity() -> None:
     with jax.enable_x64(True):
         model = BaroclinicQG.create(**_BOX, **_LAYERS)
         q = 1.0e-5 * _field((2, *model.grid.shape))
-        state = model.apply_boundary_conditions(BaroclinicQGState(q=q))
+        state = model.apply_boundary_conditions(BaroclinicQGState(potential_vorticity=q))
         ssh = ocean_observables(model)["ssh"].read(state)
-        psi = model.diagnose(state).psi[0]
-        expected = model.consts.f0 * psi / model.strat.g_prime[0]
+        psi = model.diagnose(state).streamfunction[0]
+        expected = model.consts.coriolis_parameter * psi / model.strat.g_prime[0]
         np.testing.assert_allclose(ssh.data, expected, rtol=1e-12, atol=0.0)
 
 
 def test_the_shallow_water_height_is_h_minus_its_rest() -> None:
-    model = NonlinearShallowWater2D.create(**_BOX, H0=100.0)
+    model = NonlinearShallowWater2D.create(**_BOX, mean_depth=100.0)
     h = 100.0 + _field(model.grid.shape)
-    state = NonlinearSW2DState(h=h, u=_field(h.shape, 1), v=_field(h.shape, 2))
+    state = NonlinearSW2DState(thickness=h, zonal_velocity=_field(h.shape, 1), meridional_velocity=_field(h.shape, 2))
     observables = ocean_observables(model)
     np.testing.assert_allclose(observables["ssh"].read(state).data, h - 100.0)
-    np.testing.assert_array_equal(observables["u"].read(state).data, state.u)
-    np.testing.assert_array_equal(observables["v"].read(state).data, state.v)
+    np.testing.assert_array_equal(observables["u"].read(state).data, state.zonal_velocity)
+    np.testing.assert_array_equal(observables["v"].read(state).data, state.meridional_velocity)
 
 
 def test_the_layered_shallow_water_height_sums_the_layers() -> None:
     model = MultilayerShallowWater2D.create(**_BOX, **_LAYERS)
     shape = (2, *model.grid.shape)
     h = jnp.asarray([400.0, 600.0])[:, None, None] + _field(shape)
-    state = MultilayerSW2DState(h=h, u=_field(shape, 1), v=_field(shape, 2))
+    state = MultilayerSW2DState(thickness=h, zonal_velocity=_field(shape, 1), meridional_velocity=_field(shape, 2))
     observables = ocean_observables(model)
     np.testing.assert_allclose(
         observables["ssh"].read(state).data, h.sum(axis=0) - 1000.0, rtol=1e-6
     )
-    np.testing.assert_array_equal(observables["u"].read(state).data, state.u[0])
+    np.testing.assert_array_equal(observables["u"].read(state).data, state.zonal_velocity[0])
 
 
 #: The point of each observable: the height at T, the shallow-water velocities
@@ -151,14 +151,14 @@ def test_each_field_carries_its_point_and_the_models_mask(build, kind) -> None:
 def _zero_state(model):
     shape = model.grid.shape
     if isinstance(model, BarotropicQG):
-        return BarotropicQGState(q=jnp.zeros(shape))
+        return BarotropicQGState(potential_vorticity=jnp.zeros(shape))
     if isinstance(model, BaroclinicQG):
-        return BaroclinicQGState(q=jnp.zeros((2, *shape)))
+        return BaroclinicQGState(potential_vorticity=jnp.zeros((2, *shape)))
     if isinstance(model, NonlinearShallowWater2D):
         zeros = jnp.zeros(shape)
-        return NonlinearSW2DState(h=zeros + 100.0, u=zeros, v=zeros)
+        return NonlinearSW2DState(thickness=zeros + 100.0, zonal_velocity=zeros, meridional_velocity=zeros)
     zeros = jnp.zeros((2, *shape))
-    return MultilayerSW2DState(h=zeros + 500.0, u=zeros, v=zeros)
+    return MultilayerSW2DState(thickness=zeros + 500.0, zonal_velocity=zeros, meridional_velocity=zeros)
 
 
 @pytest.mark.slow
@@ -179,7 +179,7 @@ def test_an_altimeter_point_on_land_reads_nothing() -> None:
     with jax.enable_x64(True):
         grid = gridax.CartesianCGrid2D.from_interior(8, 8, 8.0e5, 8.0e5)
         mask = _island(grid)
-        model = NonlinearShallowWater2D.create(**_BOX, H0=100.0, mask=mask)
+        model = NonlinearShallowWater2D.create(**_BOX, mean_depth=100.0, mask=mask)
         x, y = grid.coords("x", at="T"), grid.coords("y", at="T")
         # (y, x): open sea, and the middle of the island (cells 4 and 5)
         places = jnp.array(
@@ -199,7 +199,7 @@ def test_an_altimeter_point_on_land_reads_nothing() -> None:
         window = problem.Window(dt=1.0, n_steps=2)
         reading = problem.observation_operator(observations, model, window)
         h = 100.0 + _field(grid.shape)
-        state = NonlinearSW2DState(h=h, u=jnp.zeros_like(h), v=jnp.zeros_like(h))
+        state = NonlinearSW2DState(thickness=h, zonal_velocity=jnp.zeros_like(h), meridional_velocity=jnp.zeros_like(h))
         stacked = jax.tree_util.tree_map(lambda a: jnp.stack([a, a]), state)
         weight = reading.weight(state)
         assert weight.tolist() == [True, False]
@@ -214,7 +214,7 @@ def test_the_adjoint_of_the_qg_height_passes_the_dot_product_test() -> None:
         read = ocean_observables(model)["ssh"].read
 
         def ssh(q: jax.Array) -> jax.Array:
-            return read(BarotropicQGState(q=q)).data
+            return read(BarotropicQGState(potential_vorticity=q)).data
 
         q = 1.0e-5 * _field(model.grid.shape)
         dq = _field(q.shape, 1)
@@ -234,24 +234,24 @@ def test_a_prior_on_f0_or_h0_reads_as_the_plain_model() -> None:
 
     qg = BarotropicQG.create(**_BOX)
     state = qg.apply_boundary_conditions(
-        BarotropicQGState(q=1.0e-5 * _field(qg.grid.shape))
+        BarotropicQGState(potential_vorticity=1.0e-5 * _field(qg.grid.shape))
     )
-    f0 = qg.consts.f0
+    f0 = qg.consts.coriolis_parameter
     wrapped = eqx.tree_at(
-        lambda m: m.consts.f0, qg, with_prior(f0, Gaussian(f0, 0.1 * f0))
+        lambda m: m.consts.coriolis_parameter, qg, with_prior(f0, Gaussian(f0, 0.1 * f0))
     )
     np.testing.assert_array_equal(
         ocean_observables(wrapped)["ssh"].read(state).data,
         ocean_observables(qg)["ssh"].read(state).data,
     )
 
-    swm = NonlinearShallowWater2D.create(**_BOX, H0=100.0)
+    swm = NonlinearShallowWater2D.create(**_BOX, mean_depth=100.0)
     shape = swm.grid.shape
     sw_state = NonlinearSW2DState(
-        h=101.0 + _field(shape), u=_field(shape, 1), v=_field(shape, 2)
+        thickness=101.0 + _field(shape), zonal_velocity=_field(shape, 1), meridional_velocity=_field(shape, 2)
     )
     wrapped = eqx.tree_at(
-        lambda m: m.consts.H0, swm, with_prior(100.0, Gaussian(100.0, 10.0))
+        lambda m: m.consts.mean_depth, swm, with_prior(100.0, Gaussian(100.0, 10.0))
     )
     np.testing.assert_array_equal(
         ocean_observables(wrapped)["ssh"].read(sw_state).data,

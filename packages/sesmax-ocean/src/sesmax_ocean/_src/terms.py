@@ -108,7 +108,7 @@ class LateralViscosity(Parameterization):
         >>> type(model.viscosity).__name__
         'LateralViscosity'
         >>> state = BarotropicQGState(q=jnp.zeros(model.grid.shape))
-        >>> float(jnp.abs(model.viscosity(0.0, state).q).max())
+        >>> float(jnp.abs(model.viscosity(0.0, state).potential_vorticity).max())
         0.0
     """
 
@@ -151,7 +151,7 @@ class BottomDrag(Parameterization):
         >>> ones = jnp.ones((2, 3, 3))
         >>> state = MultilayerSW2DState(h=ones, u=ones, v=ones)
         >>> drag = BottomDrag(0.5, fields=("u", "v"), layer=-1)
-        >>> drag(0.0, state).u[:, 1, 1].tolist()
+        >>> drag(0.0, state).zonal_velocity[:, 1, 1].tolist()
         [0.0, -0.5]
     """
 
@@ -193,7 +193,7 @@ class VorticityDrag(Parameterization):
         >>> from sesmax_ocean.qg import BarotropicQG, BarotropicQGState
         >>> model = BarotropicQG.create(nx=4, ny=4, bottom_drag=1e-7)
         >>> state = BarotropicQGState(q=jnp.zeros(model.grid.shape))
-        >>> float(jnp.abs(model.drag(0.0, state).q).max())
+        >>> float(jnp.abs(model.drag(0.0, state).potential_vorticity).max())
         0.0
     """
 

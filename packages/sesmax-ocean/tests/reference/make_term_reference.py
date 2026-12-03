@@ -104,7 +104,7 @@ def create_cases() -> dict[str, Callable[[], Any]]:
             if mask and bc == "periodic":
                 continue
             cases[f"nonlinear_sw-{bc}-{name}"] = lambda kw=kw, bc=bc: (
-                NonlinearShallowWater2D.create(**kw(), **SHALLOW, bc=bc, beta=1e-11)
+                NonlinearShallowWater2D.create(**kw(), **SHALLOW, bc=bc, coriolis_gradient=1e-11)
             )
             cases[f"multilayer_sw-{bc}-{name}"] = lambda kw=kw, bc=bc: (
                 MultilayerShallowWater2D.create(**kw(), **LAYERED, bc=bc)

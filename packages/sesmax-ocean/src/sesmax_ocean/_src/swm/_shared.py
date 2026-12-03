@@ -212,9 +212,9 @@ def fill_box(state: Any, grid: CartesianCGrid2D, bc_type: str) -> Any:
         >>> filled = fill_box(
         ...     NonlinearSW2DState(h=ones, u=ones, v=ones), grid, "wall"
         ... )
-        >>> filled.u[:, 0]
+        >>> filled.zonal_velocity[:, 0]
         Array([0., 0., 0., 0., 0., 0.], dtype=float32)
-        >>> filled.h[0]
+        >>> filled.thickness[0]
         Array([1., 1., 1., 1., 1., 1.], dtype=float32)
     """
     filled = fill_ghosts(

@@ -106,8 +106,8 @@ def _box(name: str, scenario: Scenario) -> dict[str, Any]:
         "ny": geometry.ny,
         "Lx": geometry.Lx,
         "Ly": geometry.Ly,
-        "f0": scenario.constants.f0,
-        "beta": scenario.constants.beta,
+        "f0": scenario.constants.coriolis_parameter,
+        "beta": scenario.constants.coriolis_gradient,
     }
     if "tau_x" in names or "tau_y" in names:
         box["wind_amplitude"] = 1.0
@@ -208,7 +208,7 @@ def _nonlinear_swm(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, 
     params = model_params(name, spec, {"H0": float, **_SHALLOW_WATER})
     H0 = params.setdefault("H0", 1000.0)
     box = _box(name, scenario)
-    model = NonlinearShallowWater2D.create(**box, g=scenario.constants.g, **params)
+    model = NonlinearShallowWater2D.create(**box, g=scenario.constants.gravity, **params)
     model = _closed(name, model)
     model = _with_wind(name, model, scenario, _FACE_WIND)
     rest = jnp.zeros((model.grid.Ny, model.grid.Nx))
@@ -233,13 +233,13 @@ def _nonlinear_swm(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, 
                 width=number["sigma"],
             )
             u, v = rest, rest
-    return model, NonlinearSW2DState(h=h, u=u, v=v)
+    return model, NonlinearSW2DState(thickness=h, zonal_velocity=u, meridional_velocity=v)
 
 
 def _resting_layers(model: Any) -> MultilayerSW2DState:
     grid = model.grid
     h = einx.id("layer -> layer y x", model.strat.H, y=grid.Ny, x=grid.Nx)
-    return MultilayerSW2DState(h=h, u=jnp.zeros_like(h), v=jnp.zeros_like(h))
+    return MultilayerSW2DState(thickness=h, zonal_velocity=jnp.zeros_like(h), meridional_velocity=jnp.zeros_like(h))
 
 
 def _multilayer_nonlinear_swm(
@@ -250,8 +250,8 @@ def _multilayer_nonlinear_swm(
     box = _box(name, scenario)
     model = MultilayerShallowWater2D.create(
         **box,
-        g=scenario.constants.g,
-        n_layers=len(H),
+        g=scenario.constants.gravity,
+        num_layers=len(H),
         H=H,
         g_prime=g_prime,
         **model_params(name, spec, _SHALLOW_WATER),
@@ -265,7 +265,7 @@ def _multilayer_nonlinear_swm(
         signs = jnp.asarray([1.0, -1.0])[jnp.arange(len(H)) % 2]
         u = einx.multiply("layer, y x -> layer y x", signs, jet)
         v = einx.id("y x -> layer y x", wave, layer=len(H))
-        state = MultilayerSW2DState(h=state.h, u=u, v=v)
+        state = MultilayerSW2DState(thickness=state.thickness, zonal_velocity=u, meridional_velocity=v)
     return model, state
 
 
@@ -275,14 +275,14 @@ def _multilayer_qg(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, 
     starts_from(name, scenario, "at_rest")
     model = BaroclinicQG.create(
         **_box(name, scenario),
-        n_layers=len(H),
+        num_layers=len(H),
         H=H,
         g_prime=g_prime,
         **model_params(name, spec, {**_FRICTION, "poisson_bc": str}),
     )
     model = _with_wind(name, model, scenario, _CURL_WIND)
     q = jnp.zeros((len(H), model.grid.Ny, model.grid.Nx))
-    return model, BaroclinicQGState(q=q)
+    return model, BaroclinicQGState(potential_vorticity=q)
 
 
 def _reparam_multilayer_qg(
@@ -293,8 +293,8 @@ def _reparam_multilayer_qg(
     starts_from(name, scenario, "at_rest")
     model = ReparameterizedQG.create(
         **_box(name, scenario),
-        g=scenario.constants.g,
-        n_layers=len(H),
+        g=scenario.constants.gravity,
+        num_layers=len(H),
         H=H,
         g_prime=g_prime,
         **model_params(name, spec, {**_SHALLOW_WATER, "poisson_bc": str}),
@@ -315,7 +315,7 @@ def _barotropic_qg(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, 
     )
     model = _with_wind(name, model, scenario, _CURL_WIND)
     if kind == "random_vorticity":
-        return model, BarotropicQGState(q=_random_vorticity(name, scenario, model))
+        return model, BarotropicQGState(potential_vorticity=_random_vorticity(name, scenario, model))
     return model, _no_vorticity(model)
 
 
@@ -346,7 +346,7 @@ def _random_vorticity(
 
 
 def _no_vorticity(model: BarotropicQG) -> BarotropicQGState:
-    return BarotropicQGState(q=jnp.zeros((model.grid.Ny, model.grid.Nx)))
+    return BarotropicQGState(potential_vorticity=jnp.zeros((model.grid.Ny, model.grid.Nx)))
 
 
 #: The keys of ``scenario.nondim``, and the arguments they are. ``munk`` and

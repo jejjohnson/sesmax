@@ -56,7 +56,7 @@ def _quasi_geostrophic(model: Model) -> dict[str, Callable[[PyTree], CField]]:
     if isinstance(model, SphericalQG):
         coriolis = unwrapped.f_field
     else:
-        coriolis = unwrapped.consts.f0
+        coriolis = unwrapped.consts.coriolis_parameter
 
     def top(field: Float[Array, "*layer y x"]) -> Float[Array, "y x"]:
         return field[0] if layered else field
@@ -65,7 +65,7 @@ def _quasi_geostrophic(model: Model) -> dict[str, Callable[[PyTree], CField]]:
 
         def streamfunction(state: PyTree) -> Float[Array, "y x"]:
             # ψ from q, by the inversion of the PV
-            return unwrapped.invert_pv(values(state.q))
+            return unwrapped.invert_pv(values(state.potential_vorticity))
 
         def ssh(state: PyTree) -> Float[Array, "y x"]:
             # η = f ψ / g
@@ -89,17 +89,17 @@ def _quasi_geostrophic(model: Model) -> dict[str, Callable[[PyTree], CField]]:
 
     def ssh(state: PyTree) -> Float[Array, "y x"]:
         # ψ from q, by the inversion of the PV
-        streamfunction = unwrapped._invert_pv(values(state.q))
+        streamfunction = unwrapped._invert_pv(values(state.potential_vorticity))
         # η = f ψ₁ / g
         return coriolis * top(streamfunction) / gravity
 
     def zonal_velocity(state: PyTree) -> Float[Array, "y x"]:
         # u₁ = −∂ᵧψ₁
-        return top(unwrapped.diagnose(state).u)
+        return top(unwrapped.diagnose(state).zonal_velocity)
 
     def meridional_velocity(state: PyTree) -> Float[Array, "y x"]:
         # v₁ = ∂ₓψ₁
-        return top(unwrapped.diagnose(state).v)
+        return top(unwrapped.diagnose(state).meridional_velocity)
 
     # diagnose takes u = -∂ᵧψ with a y-difference from T to V, and v = ∂ₓψ with an
     # x-difference from T to U, so those are their points.
@@ -120,10 +120,10 @@ def _shallow_water(model: Model) -> dict[str, Callable[[PyTree], CField]]:
         # Σₖ Hₖ
         rest_depth = einx.sum("[layer]", swm.strat.H)
     else:
-        rest_depth = unwrapped.consts.H0
+        rest_depth = unwrapped.consts.mean_depth
 
     def ssh(state: PyTree) -> Float[Array, "y x"]:
-        thickness = values(state.h)
+        thickness = values(state.thickness)
         # Σₖ hₖ
         depth = einx.sum("[layer] y x", thickness) if layered else thickness
         # η = Σₖ hₖ − Σₖ Hₖ

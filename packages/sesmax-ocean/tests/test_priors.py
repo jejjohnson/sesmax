@@ -68,7 +68,7 @@ CASES = {
     ),
     "multilayer_qg": lambda: (
         BaroclinicQG.create(
-            **_BOX, n_layers=2, H=(400.0, 600.0), g_prime=(9.81, 0.025)
+            **_BOX, num_layers=2, H=(400.0, 600.0), g_prime=(9.81, 0.025)
         ),
         BaroclinicQGState,
         2,
@@ -76,7 +76,7 @@ CASES = {
     ),
     "reparam_multilayer_qg": lambda: (
         ReparameterizedQG.create(
-            **_BOX, n_layers=2, H=(400.0, 600.0), g_prime=(9.81, 0.025)
+            **_BOX, num_layers=2, H=(400.0, 600.0), g_prime=(9.81, 0.025)
         ),
         MultilayerSW2DState,
         2,
@@ -90,7 +90,7 @@ CASES = {
     ),
     "multilayer_nonlinear_swm": lambda: (
         MultilayerShallowWater2D.create(
-            **_BOX, n_layers=2, H=(400.0, 600.0), g_prime=(9.81, 0.025)
+            **_BOX, num_layers=2, H=(400.0, 600.0), g_prime=(9.81, 0.025)
         ),
         MultilayerSW2DState,
         2,
@@ -151,7 +151,7 @@ def _at_rest() -> tuple[NonlinearShallowWater2D, NonlinearSW2DState]:
     model = NonlinearShallowWater2D.create(**_BOX)
     rest = jnp.zeros((model.grid.Ny, model.grid.Nx))
     h = 100.0 + jax.random.normal(jax.random.key(0), rest.shape)
-    return model, NonlinearSW2DState(h=h, u=rest, v=rest)
+    return model, NonlinearSW2DState(thickness=h, zonal_velocity=rest, meridional_velocity=rest)
 
 
 def test_a_field_at_rest_is_refused() -> None:
@@ -163,11 +163,11 @@ def test_a_field_at_rest_is_refused() -> None:
 def test_a_given_scale_replaces_the_derived_one() -> None:
     model, background = _at_rest()
     std = ocean_priors(model, background, scales={"u": 0.1, "v": 0.2})["state"].std
-    assert std.u.shape == std.h.shape == (1, 1)
-    assert std.u.item() == pytest.approx(0.1)
-    assert std.v.item() == pytest.approx(0.2)
-    interior = np.asarray(background.h)[1:-1, 1:-1]
-    assert std.h.item() == pytest.approx(interior.std(), rel=1e-6)
+    assert std.zonal_velocity.shape == std.thickness.shape == (1, 1)
+    assert std.zonal_velocity.item() == pytest.approx(0.1)
+    assert std.meridional_velocity.item() == pytest.approx(0.2)
+    interior = np.asarray(background.thickness)[1:-1, 1:-1]
+    assert std.thickness.item() == pytest.approx(interior.std(), rel=1e-6)
 
 
 def test_a_scale_for_a_field_the_state_lacks_is_refused() -> None:
@@ -181,7 +181,7 @@ def test_inside_a_trace_the_check_is_left_to_the_concrete_call() -> None:
     # not known there, so the refusal is made where the values are concrete.
     model, background = _at_rest()
     std = jax.jit(lambda b: ocean_priors(model, b)["state"].std)(background)
-    assert std.u.item() == 0.0
+    assert std.zonal_velocity.item() == 0.0
 
 
 def test_with_a_mask_the_spread_is_over_the_wet_cells() -> None:
@@ -193,11 +193,11 @@ def test_with_a_mask_the_spread_is_over_the_wet_cells() -> None:
     noise = jax.random.normal(jax.random.key(0), wet.shape)
     # Land holds a value far from the ocean's, which would dominate the spread.
     h = jnp.where(wet, 100.0 + noise, 1.0e4)
-    background = NonlinearSW2DState(h=h, u=noise, v=noise)
+    background = NonlinearSW2DState(thickness=h, zonal_velocity=noise, meridional_velocity=noise)
     std = ocean_priors(model, background)["state"].std
     interior = np.asarray(h)[1:-1, 1:-1][wet[1:-1, 1:-1]]
-    assert std.h.item() == pytest.approx(interior.std(), rel=1e-6)
-    np.testing.assert_array_less(std.h, 10.0)
+    assert std.thickness.item() == pytest.approx(interior.std(), rel=1e-6)
+    np.testing.assert_array_less(std.thickness, 10.0)
 
 
 def test_a_model_of_another_component_gets_none() -> None:
@@ -212,16 +212,16 @@ def test_the_prior_is_the_default_of_a_problem_and_a_fit_improves_on_it() -> Non
         model = BarotropicQG.create(**_BOX, lateral_viscosity=0.0, bottom_drag=0.0)
         truth = _random(BarotropicQGState, model, None, ("q",))
         truth = model.apply_boundary_conditions(
-            dataclasses.replace(truth, q=1.0e-5 * (truth.q - 1.0))
+            dataclasses.replace(truth, potential_vorticity=1.0e-5 * (truth.potential_vorticity - 1.0))
         )
-        noise = 2.0e-6 * jax.random.normal(jax.random.key(1), truth.q.shape)
+        noise = 2.0e-6 * jax.random.normal(jax.random.key(1), truth.potential_vorticity.shape)
         background = model.apply_boundary_conditions(
-            BarotropicQGState(q=truth.q + noise)
+            BarotropicQGState(potential_vorticity=truth.potential_vorticity + noise)
         )
         window = problem.Window(dt=3600.0, n_steps=4)
 
         def operator(state: BarotropicQGState) -> jax.Array:
-            return state.q[1:-1, 1:-1].ravel()
+            return state.potential_vorticity[1:-1, 1:-1].ravel()
 
         truths = rollout(model, truth, dt=window.dt, n_steps=window.n_steps)
         trajectory = jax.vmap(operator)(truths)
@@ -232,12 +232,12 @@ def test_the_prior_is_the_default_of_a_problem_and_a_fit_improves_on_it() -> Non
             model=model, state=background, window=window, observations=observations
         )
         unknowns = built.resolved_unknowns()
-        assert unknowns["state"].mean.q is background.q
+        assert unknowns["state"].mean.potential_vorticity is background.potential_vorticity
         result = problem.estimate(
             built,
             method=problem.Minimise(optx.BFGS(rtol=1e-8, atol=1e-8), posterior=False),
         )
-        analysis = result.estimate["state"].q
-        assert float(jnp.linalg.norm(analysis - truth.q)) < float(
-            jnp.linalg.norm(background.q - truth.q)
+        analysis = result.estimate["state"].potential_vorticity
+        assert float(jnp.linalg.norm(analysis - truth.potential_vorticity)) < float(
+            jnp.linalg.norm(background.potential_vorticity - truth.potential_vorticity)
         )

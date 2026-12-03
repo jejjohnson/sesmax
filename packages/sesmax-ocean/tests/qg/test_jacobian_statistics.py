@@ -52,13 +52,13 @@ def test_the_pv_fluctuation_at_a_monitor_point_is_the_stored_one() -> None:
             ny=16,
             Lx=1.0e6,
             Ly=1.0e6,
-            beta=0.0,
+            coriolis_gradient=0.0,
             lateral_viscosity=0.0,
             bottom_drag=0.0,
             wind_amplitude=0.0,
         )
         q = 1.0e-5 * jax.random.normal(jax.random.key(0), model.grid.shape)
-        state = model.apply_boundary_conditions(BarotropicQGState(q=q))
+        state = model.apply_boundary_conditions(BarotropicQGState(potential_vorticity=q))
         run = jax.jit(
             lambda s: rollout(
                 model,
@@ -69,7 +69,7 @@ def test_the_pv_fluctuation_at_a_monitor_point_is_the_stored_one() -> None:
                 include_initial=True,
             )
         )
-        trajectory = run(state).q
+        trajectory = run(state).potential_vorticity
         psi = jax.vmap(model._invert_pv)(trajectory)
         interior = (slice(None), slice(1, -1), slice(1, -1))
         energy = np.asarray(

@@ -124,7 +124,7 @@ def _boundary_layer_inputs(model: Any, check: str) -> tuple[Any, float, float]:
     if beta is None:
         raise AssertionFailedError(
             f"{check}: model {type(model).__name__!r} does not expose "
-            f"consts.beta; the boundary-layer width is undefined without it."
+            f"consts.coriolis_gradient; the boundary-layer width is undefined without it."
         )
     # ``abs`` is right for beta, unlike for the dissipative
     # coefficients: its sign is a hemisphere convention, and the layer
@@ -134,13 +134,13 @@ def _boundary_layer_inputs(model: Any, check: str) -> tuple[Any, float, float]:
     # their thresholds, so every guard would silently pass.
     if not math.isfinite(float(beta)):
         raise AssertionFailedError(
-            f"{check}: consts.beta is {float(beta)}; the boundary-layer "
+            f"{check}: consts.coriolis_gradient is {float(beta)}; the boundary-layer "
             f"width is undefined for a non-finite planetary gradient."
         )
     beta = abs(float(beta))
     if beta == 0.0:
         raise AssertionFailedError(
-            f"{check}: consts.beta is zero. There is no western boundary "
+            f"{check}: consts.coriolis_gradient is zero. There is no western boundary "
             f"layer on an f-plane, so this check does not apply."
         )
     # The zonal spacing, not the finer of the two. Both layers are
@@ -352,7 +352,7 @@ def check_deformation_radius(
     isotropic and must be spanned in both directions.
 
     Requires a stratified model exposing ``model.strat.g_prime`` /
-    ``model.strat.H`` and ``model.consts.f0`` (multilayer SWM, baroclinic /
+    ``model.strat.H`` and ``model.consts.coriolis_parameter`` (multilayer SWM, baroclinic /
     reparameterized QG). Raises for models without that structure so a typo'd
     config doesn't silently skip the check.
 
@@ -405,12 +405,12 @@ def check_deformation_radius(
     if g_prime is None or H is None or f0 is None:
         raise AssertionFailedError(
             f"deformation_radius: model {type(model).__name__!r} does not "
-            f"expose strat.g_prime / strat.H / consts.f0; cannot compute L_d."
+            f"expose strat.g_prime / strat.H / consts.coriolis_parameter; cannot compute L_d."
         )
     f0_abs = abs(float(f0))
     if f0_abs == 0.0:
         raise AssertionFailedError(
-            "deformation_radius: consts.f0 is zero; L_d is undefined on an "
+            "deformation_radius: consts.coriolis_parameter is zero; L_d is undefined on an "
             "f-plane with no rotation."
         )
     # Prefer the model's vertical-mode deformation radii when available: the
@@ -497,8 +497,8 @@ def check_equatorial_deformation_radius(
     to resolve it.
 
     Requires a spherical shallow-water-shaped model exposing
-    ``consts.gravity``, ``consts.H0``, ``consts.omega``,
-    ``consts.radius`` and a spherical ``grid``. Raises for models
+    ``consts.gravity``, ``consts.mean_depth``, ``consts.rotation_rate``,
+    ``consts.planet_radius`` and a spherical ``grid``. Raises for models
     without that structure so a typo'd config doesn't silently skip the
     check. Barotropic spherical QG is rigid-lid and has no gravity
     wave, so it is rejected rather than checked.
@@ -554,9 +554,9 @@ def check_equatorial_deformation_radius(
             f"gravity-wave deformation radius — drop this check for it."
         )
     g = float(consts.gravity)
-    depth = float(consts.H0)
-    omega = abs(float(consts.omega))
-    radius = float(consts.radius)
+    depth = float(consts.mean_depth)
+    omega = abs(float(consts.rotation_rate))
+    radius = float(consts.planet_radius)
     for name, value in (("gravity", g), ("H0", depth), ("omega", omega)):
         if value <= 0.0:
             raise AssertionFailedError(

@@ -45,7 +45,7 @@ def _scenario(
             lat_bounds=(-70.0, -40.0),
             mask=mask,
         ),
-        constants=Constants(g=g),
+        constants=Constants(gravity=g),
         forcing=ForcingFields(**fields),
         initial_condition=InitialCondition(kind),
         forcing_params={k: v for k, v in forcing.items() if k not in fields},
@@ -79,8 +79,8 @@ def test_the_gravity_is_the_scenario_s() -> None:
 @pytest.mark.parametrize("block", ["params", "stratification"])
 def test_the_depth_is_in_either_block(block: str) -> None:
     model, state = _build("spherical_swm", **{block: {"H0": 250.0}})
-    assert float(model.consts.H0) == pytest.approx(250.0)
-    assert float(jnp.max(state.h)) == pytest.approx(250.0)
+    assert float(model.consts.mean_depth) == pytest.approx(250.0)
+    assert float(jnp.max(state.thickness)) == pytest.approx(250.0)
 
 
 @pytest.mark.parametrize(("key", "value"), [("cg_tol", 1e-8), ("cg_max_steps", 123)])
@@ -97,7 +97,7 @@ def test_the_mask_of_a_scenario_gets_its_ghosts(name: str) -> None:
     assert wet.shape == WITH_GHOSTS
     np.testing.assert_array_equal(wet[1:-1, 1:-1], _wet() > 0.5)
     tendency = model.vector_field(0.0, state)
-    field = tendency.q if name == "spherical_qg" else tendency.h
+    field = tendency.potential_vorticity if name == "spherical_qg" else tendency.thickness
     assert np.isfinite(np.asarray(field)).all()
 
 
@@ -106,9 +106,9 @@ def test_a_resting_layer_is_dry_on_land() -> None:
     model, state = _build("spherical_swm", _scenario(mask=_wet()))
     wet = np.asarray(model.mask.wet(at="T"))
     assert not wet.all()
-    h = np.asarray(state.h)
+    h = np.asarray(state.thickness)
     np.testing.assert_array_equal(h[~wet], 0.0)
-    np.testing.assert_allclose(h[wet], model.consts.H0)
+    np.testing.assert_allclose(h[wet], model.consts.mean_depth)
     open_model, open_state = _build("spherical_swm")
     mass = float(model.diagnose(state).mass)
     assert mass < float(open_model.diagnose(open_state).mass)
@@ -182,10 +182,10 @@ def test_dimensionless_numbers(name: str, numbers: dict[str, Any]) -> None:
     from_nondimensional = MODELS[name].from_nondimensional
     assert from_nondimensional is not None
     model, state = from_nondimensional(_scenario(mask=_wet()), numbers)
-    assert model.consts.radius == 1.0
+    assert model.consts.planet_radius == 1.0
     assert isinstance(model.mask, Mask2D)
     if name == "spherical_swm":
-        assert float(state.h.min()) == 0.0
+        assert float(state.thickness.min()) == 0.0
     with pytest.raises(ValueError, match="rosby"):
         from_nondimensional(_scenario(), {**numbers, "rosby": 1.0})
     without = {key: value for key, value in numbers.items() if key != "rossby"}

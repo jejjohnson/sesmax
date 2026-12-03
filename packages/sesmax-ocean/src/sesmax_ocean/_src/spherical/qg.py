@@ -73,11 +73,11 @@ class SphericalQGState(State):
     Examples:
         >>> import jax.numpy as jnp
         >>> from sesmax_ocean.spherical import SphericalQGState
-        >>> SphericalQGState(q=jnp.zeros((6, 10))).q.shape
+        >>> SphericalQGState(q=jnp.zeros((6, 10))).potential_vorticity.shape
         (6, 10)
     """
 
-    q: Float[Array, "y x"] | CField
+    potential_vorticity: Float[Array, "y x"] | CField
 
 
 class SphericalQGParams(Params):
@@ -118,14 +118,14 @@ class SphericalQGPhysConsts(PhysConsts):
     Examples:
         >>> from sesmax_ocean.spherical import SphericalQGPhysConsts
         >>> consts = SphericalQGPhysConsts(omega=1.0, radius=1.0)
-        >>> float(consts.omega), consts.radius
+        >>> float(consts.rotation_rate), consts.planet_radius
         (1.0, 1.0)
     """
 
-    omega: Float[Array, ""] = eqx.field(
+    rotation_rate: Float[Array, ""] = eqx.field(
         converter=jnp.asarray, default=SPHERE.rotation_rate
     )
-    radius: float = eqx.field(static=True, default=SPHERE.semi_major)
+    planet_radius: float = eqx.field(static=True, default=SPHERE.semi_major)
 
 
 class SphericalQGDiagnostics(Diagnostics):
@@ -207,14 +207,14 @@ class SphericalQG(SumOfTerms):
         >>> from sesmax_ocean.spherical import SphericalQG, SphericalQGState
         >>> model = SphericalQG.create(nx=16, ny=8)
         >>> rest = SphericalQGState(q=jnp.zeros(model.grid.shape))
-        >>> tendency = model.vector_field(0.0, rest).q
+        >>> tendency = model.vector_field(0.0, rest).potential_vorticity
         >>> tendency.shape, float(jnp.abs(tendency).max())
         ((10, 18), 0.0)
 
         The wind spins it up away from the polar walls:
 
         >>> windy = SphericalQG.create(nx=16, ny=8, wind_amplitude=1e-12)
-        >>> spun = windy.vector_field(0.0, rest).q
+        >>> spun = windy.vector_field(0.0, rest).potential_vorticity
         >>> bool(jnp.abs(spun).max() > 0.0), float(jnp.abs(spun[0]).max())
         (True, 0.0)
     """
@@ -233,7 +233,7 @@ class SphericalQG(SumOfTerms):
     @property
     def f_field(self) -> Float[Array, "y x"]:
         """The Coriolis parameter f = 2Ω sin φ at T-points, from ``consts``."""
-        return 2.0 * self.consts.omega * self.sin_lat
+        return 2.0 * self.consts.rotation_rate * self.sin_lat
 
     def _masked(self, field: Float[Array, "y x"]) -> Float[Array, "y x"]:
         """``field`` zeroed on land at T-points."""
@@ -416,7 +416,7 @@ class SphericalQG(SumOfTerms):
         self, t: float, state: PyTree, args: PyTree | None = None
     ) -> SphericalQGState:
         """The advection of the absolute vorticity, where β comes from."""
-        vorticity = values(state.q)
+        vorticity = values(state.potential_vorticity)
         # ψ from ∇²ψ = q
         streamfunction = self.invert_pv(vorticity)
         zonal, meridional = self.velocities(streamfunction)
@@ -424,7 +424,7 @@ class SphericalQG(SumOfTerms):
         absolute = vorticity + self.f_field
         # −∇·((q + f) u)
         advection = self._advection(absolute, zonal, meridional)
-        return SphericalQGState(q=placed(advection, state.q, "T"))
+        return SphericalQGState(potential_vorticity=placed(advection, state.potential_vorticity, "T"))
 
     @property
     def wind(self) -> ForcingTerm:
@@ -466,18 +466,18 @@ class SphericalQG(SumOfTerms):
             # the condition to survive a step.
             return dq_dt.at[0, :].set(0.0).at[-1, :].set(0.0)
 
-        return SphericalQGState(q=each(hold, self.terms(t, state, args).q))
+        return SphericalQGState(potential_vorticity=each(hold, self.terms(t, state, args).potential_vorticity))
 
     def apply_boundary_conditions(self, state: PyTree) -> SphericalQGState:
         """Periodic in longitude, zero vorticity on the polar edges."""
-        inside = interior(state.q, self.grid)
+        inside = interior(state.potential_vorticity, self.grid)
         vorticity = embed(inside, self.grid)
         filled = fill_ghosts(vorticity, self.grid, _WRAP, stagger="T")
-        return SphericalQGState(q=filled)
+        return SphericalQGState(potential_vorticity=filled)
 
     def diagnose(self, state: PyTree) -> SphericalQGDiagnostics:
         """The area-weighted energy, enstrophy and circulation."""
-        vorticity = values(state.q)
+        vorticity = values(state.potential_vorticity)
         streamfunction = self.invert_pv(vorticity)
         zonal, meridional = self.velocities(streamfunction)
 
@@ -586,8 +586,8 @@ class SphericalQG(SumOfTerms):
             ny=ny,
             lon_range=lon_range,
             lat_range=lat_range,
-            radius=1.0,
-            omega=1.0,
+            planet_radius=1.0,
+            rotation_rate=1.0,
             lateral_viscosity=viscosity,
             bottom_drag=drag,
             wind_amplitude=wind_amplitude,
@@ -602,8 +602,8 @@ class SphericalQG(SumOfTerms):
         ny: int = 64,
         lon_range: tuple[float, float] = (0.0, 360.0),
         lat_range: tuple[float, float] = (-80.0, 80.0),
-        radius: float = SPHERE.semi_major,
-        omega: float = SPHERE.rotation_rate,
+        planet_radius: float = SPHERE.semi_major,
+        rotation_rate: float = SPHERE.rotation_rate,
         lateral_viscosity: float = 0.0,
         bottom_drag: float = 0.0,
         wind_amplitude: float = 0.0,
@@ -664,14 +664,14 @@ class SphericalQG(SumOfTerms):
         context = "SphericalQG.create"
         require_global_longitude(context, lon_range)
         require_open_poles(context, lat_range)
-        grid = SphericalCGrid2D.from_interior(nx, ny, lon_range, lat_range, R=radius)
+        grid = SphericalCGrid2D.from_interior(nx, ny, lon_range, lat_range, R=planet_radius)
 
         params = SphericalQGParams(
             lateral_viscosity=as_parameter(lateral_viscosity),
             bottom_drag=as_parameter(bottom_drag),
             wind_amplitude=as_parameter(wind_amplitude),
         )
-        consts = SphericalQGPhysConsts(omega=omega, radius=radius)
+        consts = SphericalQGPhysConsts(rotation_rate=rotation_rate, planet_radius=planet_radius)
 
         latitude = latitudes(grid)
         sin_lat = jnp.sin(latitude)
