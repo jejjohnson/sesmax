@@ -34,7 +34,6 @@ AWAITING_RESTYLE: frozenset[str] = frozenset(
         "checks.py",
         "component.py",
         "eval.py",
-        "forcing.py",
         "initial_conditions.py",
         "observables.py",
         "priors.py",
