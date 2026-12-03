@@ -554,10 +554,10 @@ Every public name in `sesmax_core`, `sesmax_experiment`, `sesmax_ocean`, `sesmax
 |---|---|---|
 | `compute_eval_metrics` | function | Compute every applicable reference-free metric for ``(model, state)``. |
 | `geostrophic_imbalance` | function | Dimensionless ageostrophic fraction of a shallow-water-type state. |
-| `kinetic_energy` | function | Domain-integrated kinetic energy ``0.5 ∫ (u² + v²) dA``. |
+| `kinetic_energy` | function | The kinetic energy ½ ∫ (u² + v²) dA of the domain. |
 | `qg_balance_residual` | function | Dimensionless PV-inversion residual for a **barotropic** QG model. |
-| `rms_divergence` | function | Root-mean-square horizontal divergence ``sqrt(<(∇·u)²>)``. |
-| `total_enstrophy` | function | Domain-integrated enstrophy ``0.5 ∫ ζ² dA`` with ``ζ = ∂v/∂x - ∂u/∂y``. |
+| `rms_divergence` | function | The root-mean-square horizontal divergence √⟨(∇·u)²⟩. |
+| `total_enstrophy` | function | The enstrophy ½ ∫ ζ² dA of the domain, with ζ = ∂ₓv − ∂ᵧu. |
 
 ## `sesmax_ocean.forcing`
 

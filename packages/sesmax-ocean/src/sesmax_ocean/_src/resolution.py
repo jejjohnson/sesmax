@@ -160,11 +160,11 @@ def check_munk_width(
 ) -> None:
     """Pre-flight: the Munk (viscous) western boundary layer is resolved.
 
-    The Munk layer has width ``delta_M = (nu / beta)**(1/3)``. It is the
-    thinnest feature a viscous wind-driven gyre contains, so if the grid
-    cannot span it the western boundary current is wrong no matter what
-    the interior looks like. FAIL when ``delta_M/dx < n_cells_min``;
-    WARN below ``n_cells_warn``.
+    The Munk layer has the width δ_M = (ν/β)^(1/3). It is the thinnest
+    feature a viscous wind-driven gyre contains, so if the grid cannot span
+    it the western boundary current is wrong no matter what the interior
+    looks like. FAIL when δ_M/Δx < ``n_cells_min``; WARN below
+    ``n_cells_warn``.
 
     Works on dimensional and nondimensional models alike, since it
     compares two lengths taken from the same model.
@@ -174,12 +174,37 @@ def check_munk_width(
             signature symmetry, and ``None`` when called from a
             ``from_nondimensional`` factory).
         model: The constructed model instance.
-        n_cells_min: ``delta_M/dx`` below which to FAIL.
-        n_cells_warn: ``delta_M/dx`` below which to WARN.
+        n_cells_min: δ_M/Δx below which to FAIL.
+        n_cells_warn: δ_M/Δx below which to WARN.
 
     Raises:
         AssertionFailedError: If the model lacks beta / viscosity, if
             viscosity is zero, or if the layer is unresolved.
+
+    Examples:
+        A Munk layer of a fifth of the basin spans 6.4 cells of 32, so it
+        passes; asking for ten cells fails:
+
+            >>> from sesmax_ocean.qg import BaroclinicQG
+            >>> from sesmax_ocean.resolution import check_munk_width
+            >>> model, _ = BaroclinicQG.from_nondimensional(
+            ...     nx=32,
+            ...     ny=32,
+            ...     rossby=0.1,
+            ...     beta_hat=1.0,
+            ...     burger=(1.0, 0.1),
+            ...     thickness_ratio=(0.5, 0.5),
+            ...     delta_M=0.2,
+            ...     delta_S=0.1,
+            ...     check_resolution=False,
+            ... )
+            >>> check_munk_width(None, model)
+            >>> check_munk_width(  # doctest: +IGNORE_EXCEPTION_DETAIL
+            ...     None, model, n_cells_min=10.0
+            ... )
+            Traceback (most recent call last):
+            ...
+            AssertionFailedError: munk_width check FAILED: delta_M/dx = 6.40 < 10.0
     """
     del spec
     _require_finite_thresholds(
@@ -230,20 +255,44 @@ def check_stommel_width(
 ) -> None:
     """Pre-flight: the Stommel (frictional) western boundary layer is resolved.
 
-    The Stommel layer has width ``delta_S = kappa / beta``. The
-    threshold is one cell rather than two: a drag-dominated boundary
-    layer is a smoother structure than a viscous one, so a coarser
-    representation is still meaningful.
+    The Stommel layer has the width δ_S = κ/β. The threshold is one cell
+    rather than two: a drag-dominated boundary layer is a smoother
+    structure than a viscous one, so a coarser representation is still
+    meaningful.
 
     Args:
         spec: The run's spec (unused; see :func:`check_munk_width`).
         model: The constructed model instance.
-        n_cells_min: ``delta_S/dx`` below which to FAIL.
-        n_cells_warn: ``delta_S/dx`` below which to WARN.
+        n_cells_min: δ_S/Δx below which to FAIL.
+        n_cells_warn: δ_S/Δx below which to WARN.
 
     Raises:
         AssertionFailedError: If the model lacks beta / drag, if drag is
             zero, or if the layer is unresolved.
+
+    Examples:
+        A Stommel layer of a tenth of the basin spans 3.2 cells of 32:
+
+            >>> from sesmax_ocean.qg import BaroclinicQG
+            >>> from sesmax_ocean.resolution import check_stommel_width
+            >>> model, _ = BaroclinicQG.from_nondimensional(
+            ...     nx=32,
+            ...     ny=32,
+            ...     rossby=0.1,
+            ...     beta_hat=1.0,
+            ...     burger=(1.0, 0.1),
+            ...     thickness_ratio=(0.5, 0.5),
+            ...     delta_M=0.2,
+            ...     delta_S=0.1,
+            ...     check_resolution=False,
+            ... )
+            >>> check_stommel_width(None, model)
+            >>> check_stommel_width(  # doctest: +IGNORE_EXCEPTION_DETAIL
+            ...     None, model, n_cells_min=5.0
+            ... )
+            Traceback (most recent call last):
+            ...
+            AssertionFailedError: stommel_width check FAILED: delta_S/dx = 3.20 < 5.0
     """
     del spec
     _require_finite_thresholds(
@@ -294,14 +343,13 @@ def check_deformation_radius(
 ) -> None:
     """Pre-flight: the first baroclinic deformation radius is resolved.
 
-    Resolving the first internal deformation radius ``L_d = sqrt(g'H)/f0``
-    with at least ``n_cells_min`` grid cells is necessary for baroclinic
-    instability and mesoscale eddies (Hallberg 2013). FAIL when
-    ``L_d/dx < n_cells_min``; WARN when ``n_cells_min <= L_d/dx <
-    n_cells_warn``.
+    Resolving the first internal deformation radius L_d = √(g′H)/f₀ with at
+    least ``n_cells_min`` grid cells is necessary for baroclinic instability
+    and mesoscale eddies (Hallberg 2013). FAIL when L_d/Δx < ``n_cells_min``;
+    WARN when ``n_cells_min`` ≤ L_d/Δx < ``n_cells_warn``.
 
-    ``dx`` here is the coarser of the two spacings, since a deformation
-    radius is isotropic and must be spanned in both directions.
+    Δx here is the coarser of the two spacings, since a deformation radius is
+    isotropic and must be spanned in both directions.
 
     Requires a stratified model exposing ``model.strat.g_prime`` /
     ``model.strat.H`` and ``model.consts.f0`` (multilayer SWM, baroclinic /
@@ -311,12 +359,36 @@ def check_deformation_radius(
     Args:
         spec: The run's spec (unused; present for signature symmetry).
         model: The constructed model instance.
-        n_cells_min: Minimum ``L_d/dx`` below which to FAIL. Defaults to 2.0.
-        n_cells_warn: ``L_d/dx`` below which to WARN. Defaults to 4.0.
+        n_cells_min: L_d/Δx below which to FAIL. Defaults to 2.0.
+        n_cells_warn: L_d/Δx below which to WARN. Defaults to 4.0.
 
     Raises:
         AssertionFailedError: If the model lacks stratification/Coriolis, or
-            if ``L_d/dx < n_cells_min``.
+            if L_d/Δx < ``n_cells_min``.
+
+    Examples:
+        The first internal radius, 0.22 of the basin, spans 7 cells of 32:
+
+            >>> from sesmax_ocean.qg import BaroclinicQG
+            >>> from sesmax_ocean.resolution import check_deformation_radius
+            >>> model, _ = BaroclinicQG.from_nondimensional(
+            ...     nx=32,
+            ...     ny=32,
+            ...     rossby=0.1,
+            ...     beta_hat=1.0,
+            ...     burger=(1.0, 0.1),
+            ...     thickness_ratio=(0.5, 0.5),
+            ...     delta_M=0.2,
+            ...     delta_S=0.1,
+            ...     check_resolution=False,
+            ... )
+            >>> check_deformation_radius(None, model)
+            >>> check_deformation_radius(  # doctest: +IGNORE_EXCEPTION_DETAIL
+            ...     None, model, n_cells_min=10.0
+            ... )
+            Traceback (most recent call last):
+            ...
+            AssertionFailedError: deformation_radius check FAILED: L_d/dx = 7.07 < 10.0
     """
     strat = getattr(model, "strat", None)
     consts = getattr(model, "consts", None)
@@ -406,20 +478,18 @@ def check_equatorial_deformation_radius(
     """Pre-flight: the equatorial deformation radius is resolved.
 
     On a sphere the Coriolis parameter vanishes at the equator, so the
-    mid-latitude radius ``sqrt(gH)/f0`` diverges there and says nothing
-    useful. The finite scale that replaces it is the *equatorial*
-    deformation radius
+    mid-latitude radius √(gH)/f₀ diverges there and says nothing useful. The
+    finite scale that replaces it is the *equatorial* deformation radius
 
-    ``L_eq = sqrt(c / beta_eq)``,  ``c = sqrt(g H)``,
-    ``beta_eq = 2 Omega / a``,
+    L_eq = √(c/β_eq), with c = √(gH) and β_eq = 2Ω/a,
 
     which is the trapping width of the equatorial waveguide — Kelvin,
     Yanai and equatorial Rossby waves all live inside it. A grid that
     cannot span it does not have an equatorial waveguide at all.
 
-    In terms of the Burger number ``Bu = gH/(2 Omega a)**2`` this is
-    just ``L_eq/a = Bu**(1/4)``, so the check is scale-free and reads
-    the same on a nondimensional sphere as on Earth.
+    In terms of the Burger number Bu = gH/(2Ωa)² this is just
+    L_eq/a = Bu^(1/4), so the check is scale-free and reads the same on a
+    nondimensional sphere as on Earth.
 
     The comparison uses the *widest* interior cell rather than the
     narrowest. Zonal cells are widest at the equator, which is exactly
@@ -438,13 +508,28 @@ def check_equatorial_deformation_radius(
             signature symmetry, and ``None`` when called from a
             ``from_nondimensional`` factory).
         model: The constructed model instance.
-        n_cells_min: ``L_eq/dx`` below which to FAIL.
-        n_cells_warn: ``L_eq/dx`` below which to WARN.
+        n_cells_min: L_eq/Δx below which to FAIL.
+        n_cells_warn: L_eq/Δx below which to WARN.
 
     Raises:
         AssertionFailedError: If the model is not a spherical
             shallow-water model, if a required constant is
             non-positive, or if the waveguide is unresolved.
+
+    Examples:
+        An ocean 4 km deep on a grid of 128 by 64 resolves the waveguide; a
+        1 km one on 32 by 16 does not:
+
+        >>> from sesmax_ocean.resolution import check_equatorial_deformation_radius
+        >>> from sesmax_ocean.spherical import SphericalSWM
+        >>> fine = SphericalSWM.create(nx=128, ny=64, H0=4000.0)
+        >>> check_equatorial_deformation_radius(None, fine)
+        >>> coarse = SphericalSWM.create(nx=32, ny=16)
+        >>> check = check_equatorial_deformation_radius
+        >>> check(None, coarse)  # doctest: +IGNORE_EXCEPTION_DETAIL
+        Traceback (most recent call last):
+        ...
+        AssertionFailedError: equatorial_deformation_radius check FAILED
     """
     del spec
     consts = getattr(model, "consts", None)

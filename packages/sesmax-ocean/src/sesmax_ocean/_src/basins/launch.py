@@ -6,7 +6,13 @@ import sys
 
 
 def main() -> None:
-    """Entry point of ``sesmax-ocean``."""
+    """Entry point of ``sesmax-ocean``.
+
+    Examples:
+        From a shell, with the ``data`` extra installed::
+
+            $ sesmax-ocean data status
+    """
     try:
         from sesmax_ocean._src.basins.commands import main as run
     except ImportError as exc:

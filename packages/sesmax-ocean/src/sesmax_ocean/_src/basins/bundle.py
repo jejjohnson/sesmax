@@ -19,7 +19,8 @@ from sesmax_ocean._src.errors import BundleError, GeometryError, UnknownNameErro
 
 try:
     import xarray as xr
-except ImportError as exc:  # pragma: no cover - the extra is installed for tests
+# The extra is installed for tests.
+except ImportError as exc:  # pragma: no cover
     raise ImportError(
         "sesmax_ocean.basins needs xarray and zarr: pip install 'sesmax-ocean[data]'"
     ) from exc
@@ -33,16 +34,22 @@ LAYOUT_VERSION = "0.1.0"
 class Basin:
     """A basin, the grid of its bundle and the strength of its wind.
 
-    Args:
+    Attributes:
         nx: Cells in longitude.
         ny: Cells in latitude.
         lon_bounds: Longitudes (degrees).
         lat_bounds: Latitudes (degrees).
         geometry_kind: ``"real_basin"`` on a plane, ``"spherical_cap"`` on a band.
-        Lx: Length in x (m), on a plane.
-        Ly: Length in y (m), on a plane.
+        Lx: Length L_x in x (m), on a plane.
+        Ly: Length L_y in y (m), on a plane.
         ref_lat: Latitude of the projection (degrees), on a plane.
-        tau0: Amplitude of the wind stress of the placeholder (Pa).
+        tau0: Amplitude τ₀ of the wind stress of the placeholder (Pa).
+
+    Examples:
+        >>> from sesmax_ocean._src.basins.bundle import BASINS
+        >>> basin = BASINS["med_sea"]
+        >>> basin.geometry_kind, basin.lon_bounds[0] < basin.lon_bounds[1]
+        ('real_basin', True)
     """
 
     nx: int
@@ -223,8 +230,28 @@ def write_bundle(bundle: xr.Dataset, path: Path) -> Path:
         The absolute path.
 
     Raises:
-        ValueError: If the path does not end in ``.zarr``, or holds something else
+        BundleError: If the path does not end in ``.zarr``, or holds something else
             than a Zarr store, which would be lost.
+
+    Examples:
+        >>> import tempfile
+        >>> from pathlib import Path
+        >>> from sesmax_ocean.basins import placeholder_bundle
+        >>> from sesmax_ocean._src.basins.bundle import write_bundle
+        >>> bundle = placeholder_bundle("med_sea", nx=8, ny=4)
+        >>> with tempfile.TemporaryDirectory() as folder:
+        ...     path = write_bundle(bundle, Path(folder) / "med_sea.zarr")
+        ...     (path / "zarr.json").is_file()
+        True
+
+        Only a ``.zarr`` store is written:
+
+        >>> write_bundle(
+        ...     bundle, Path("med_sea.nc")
+        ... )  # doctest: +IGNORE_EXCEPTION_DETAIL
+        Traceback (most recent call last):
+        ...
+        BundleError: a bundle is a '.zarr' store, not med_sea.nc
     """
     path = Path(path)
     if path.suffix != ".zarr":

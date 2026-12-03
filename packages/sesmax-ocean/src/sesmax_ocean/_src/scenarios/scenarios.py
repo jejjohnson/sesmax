@@ -36,8 +36,22 @@ def double_gyre(params: Mapping[str, Any]) -> Scenario:
         The scenario.
 
     Raises:
-        ValueError: If a key or the initial condition is unknown, or ``nx`` or
-            ``ny`` is missing.
+        ConfigurationError: If a key or the initial condition is unknown, or ``nx``
+            or ``ny`` is missing.
+
+    Examples:
+        >>> from sesmax_ocean._src.scenarios.scenarios import double_gyre
+        >>> scenario = double_gyre({"grid": {"nx": 32, "ny": 16, "Lx": 2e6}})
+        >>> (
+        ...     scenario.geometry.Lx,
+        ...     scenario.geometry.Ly,
+        ...     scenario.initial_condition.kind,
+        ... )
+        (2000000.0, 1000000.0, 'at_rest')
+        >>> double_gyre({"grid": {"nx": 32}})  # doctest: +IGNORE_EXCEPTION_DETAIL
+        Traceback (most recent call last):
+        ...
+        ConfigurationError: double_gyre: scenario.grid missing required key(s) ['ny']
     """
     where = "double_gyre: scenario"
     grid = read(
@@ -175,7 +189,16 @@ def get_scenario(name: str) -> ScenarioEntry:
     """The scenario of a name.
 
     Raises:
-        KeyError: If there is none.
+        UnknownNameError: If there is none.
+
+    Examples:
+        >>> from sesmax_ocean.scenarios import get_scenario
+        >>> get_scenario("gulf_stream").build is None
+        True
+        >>> get_scenario("nope")  # doctest: +IGNORE_EXCEPTION_DETAIL
+        Traceback (most recent call last):
+        ...
+        UnknownNameError: unknown scenario 'nope'
     """
     if name not in SCENARIOS:
         raise UnknownNameError(
@@ -188,9 +211,18 @@ def build_scenario(params: Mapping[str, Any]) -> Scenario:
     """Build the scenario a ``scenario`` block names.
 
     Raises:
-        KeyError: If there is no such scenario.
+        UnknownNameError: If there is no such scenario.
         NotImplementedError: If it waits for data.
-        ValueError: If the block has a key or a value it does not take.
+        ConfigurationError: If the block has a key or a value it does not take.
+
+    Examples:
+        >>> from sesmax_ocean.scenarios import build_scenario
+        >>> build_scenario({"name": "double_gyre", "grid": {"nx": 8, "ny": 8}}).name
+        'double_gyre'
+        >>> build_scenario({"name": "med_sea"})  # doctest: +IGNORE_EXCEPTION_DETAIL
+        Traceback (most recent call last):
+        ...
+        NotImplementedError: the scenario 'med_sea' needs data
     """
     entry = get_scenario(params["name"])
     if entry.build is None:

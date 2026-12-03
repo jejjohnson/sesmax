@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any
 
+import einx
 import equinox as eqx
 import jax.numpy as jnp
 from gridax import Mask2D
@@ -236,9 +237,9 @@ def _nonlinear_swm(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, 
 
 
 def _resting_layers(model: Any) -> MultilayerSW2DState:
-    shape = (model.consts.n_layers, model.grid.Ny, model.grid.Nx)
-    h = jnp.broadcast_to(model.strat.H[:, None, None], shape)
-    return MultilayerSW2DState(h=h, u=jnp.zeros(shape), v=jnp.zeros(shape))
+    grid = model.grid
+    h = einx.id("layer -> layer y x", model.strat.H, y=grid.Ny, x=grid.Nx)
+    return MultilayerSW2DState(h=h, u=jnp.zeros_like(h), v=jnp.zeros_like(h))
 
 
 def _multilayer_nonlinear_swm(
@@ -262,8 +263,8 @@ def _multilayer_nonlinear_swm(
         # The jets of two layers are opposite, which makes a vertical shear.
         jet, wave = _jet(name, scenario, model, box, speed=0.5)
         signs = jnp.asarray([1.0, -1.0])[jnp.arange(len(H)) % 2]
-        u = signs[:, None, None] * jet
-        v = jnp.broadcast_to(wave, u.shape)
+        u = einx.multiply("layer, y x -> layer y x", signs, jet)
+        v = einx.id("y x -> layer y x", wave, layer=len(H))
         state = MultilayerSW2DState(h=state.h, u=u, v=v)
     return model, state
 
