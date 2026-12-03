@@ -41,8 +41,9 @@ class ScenarioSpec:
         grid: Grid block — typically ``nx``, ``ny`` (plus ``Lx``,
             ``Ly`` for Cartesian scenarios or ``lon_bounds`` /
             ``lat_bounds`` for spherical ones).
-        consts: Frozen basin constants — ``f0``, ``beta``, ``rho0``,
-            ``g``.
+        consts: Frozen basin constants, with the keys the component reads
+            (sesmax-ocean's are ``coriolis_parameter``, ``coriolis_gradient``,
+            ``reference_density`` and ``gravity``).
         forcing: Scenario-level forcing knobs (e.g. ``wind_amplitude``
             that the scenario uses to build ``ForcingFields``).
         initial_condition: ``{"type": "...", "params": {...}}`` — IC

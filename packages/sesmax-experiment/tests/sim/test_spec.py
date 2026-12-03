@@ -23,7 +23,7 @@ def _make_spec(**overrides) -> RunSpec:
         scenario=ScenarioSpec(
             name="double_gyre",
             grid={"nx": 128, "ny": 128, "Lx": 4.0e6, "Ly": 4.0e6},
-            consts={"f0": 9.375e-5, "beta": 1.754e-11},
+            consts={"coriolis_parameter": 9.375e-5, "coriolis_gradient": 1.754e-11},
             forcing={"wind_amplitude": 1.3e-10, "wind_profile": "doublegyre"},
             initial_condition={"type": "at_rest"},
         ),
@@ -164,7 +164,7 @@ class TestDebugMerge:
             scenario=ScenarioSpec(
                 name="double_gyre",
                 grid={"nx": 128, "ny": 128, "Lx": 4.0e6, "Ly": 4.0e6},
-                consts={"f0": 1.0e-4, "beta": 1.6e-11},
+                consts={"coriolis_parameter": 1.0e-4, "coriolis_gradient": 1.6e-11},
                 forcing={},
                 initial_condition={
                     "type": "jet",
