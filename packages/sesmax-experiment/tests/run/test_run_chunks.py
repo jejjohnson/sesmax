@@ -57,6 +57,7 @@ def _lorenz() -> tuple[Model, L96State]:
 TIMELINE = {"chunk": 0.1, "snapshot": 0.5}
 
 
+@pytest.mark.slow
 def test_chunks_of_an_inexact_ratio_give_one_solve() -> None:
     """0.1 / 0.01 is 10 steps in every chunk, so the answer is that of one solve."""
     model, state = _lorenz()
@@ -95,6 +96,7 @@ def test_a_shorter_last_chunk_takes_fewer_steps() -> None:
     assert run.frame.info.stats["num_steps"] == 5
 
 
+@pytest.mark.slow
 def test_linear_shallow_water_in_chunks() -> None:
     model = LinearShallowWater2D.create(nx=16, ny=12)
     shape = model.grid.shape

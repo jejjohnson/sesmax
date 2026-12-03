@@ -120,6 +120,7 @@ class TestStore:
 
 
 class TestWhileRunning:
+    @pytest.mark.slow
     def test_none_by_default(self, tmp_path: Path) -> None:
         result = simulate(_spec(), tmp_path)
         assert result.status == "finished"
@@ -163,6 +164,7 @@ class TestWhileRunning:
         warned = "could not be written" in (tmp_path / "run.log").read_text()
         assert warned == (failures == 2)
 
+    @pytest.mark.slow
     def test_a_state_that_is_not_finite_is_not_written(self, tmp_path: Path) -> None:
         spec = shallow_water(t1=48 * 2000.0, dt=2000.0, nx=64, save_interval=96e3)
         with pytest.raises(IntegrationDivergedError, match="non-finite"):
@@ -178,6 +180,7 @@ class TestWhileRunning:
 
 
 class TestRestart:
+    @pytest.mark.slow
     @pytest.mark.parametrize("per_save", [1, 3])
     def test_the_rest_of_the_run_is_the_run(
         self, tmp_path: Path, per_save: int

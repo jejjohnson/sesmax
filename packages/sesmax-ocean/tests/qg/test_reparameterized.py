@@ -9,6 +9,7 @@ from __future__ import annotations
 import diffrax as dfx
 import equinox as eqx
 import jax.numpy as jnp
+import pytest
 
 from sesmax_core import Diagnostics, Model
 from sesmax_ocean.qg import ReparameterizedQG, ReparamQGDiagnostics
@@ -137,6 +138,7 @@ class TestReparamQGPhysics:
 
 
 class TestReparamQGIntegration:
+    @pytest.mark.slow
     def test_integrate_short(self):
         model = _make_model(lateral_viscosity=100.0)
         state0 = _rest_state(model)
@@ -153,6 +155,7 @@ class TestReparamQGIntegration:
         sol = model.integrate(state0, t0=0.0, t1=1000.0, dt=10.0)
         assert jnp.all(jnp.isfinite(sol.ys.h))
 
+    @pytest.mark.slow
     def test_three_layer(self):
         model = ReparameterizedQG.create(
             nx=16,

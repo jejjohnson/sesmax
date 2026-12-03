@@ -115,12 +115,14 @@ class TestCoriolis:
 
 
 class TestRestState:
+    @pytest.mark.slow
     def test_uniform_rest_state_is_exactly_steady(self):
         model = build()
         tendency = model.vector_field(0.0, at_rest(model))
         for field in ("h", "u", "v"):
             np.testing.assert_array_equal(np.asarray(getattr(tendency, field)), 0.0)
 
+    @pytest.mark.slow
     def test_stays_at_rest_when_integrated(self):
         model = build()
         state = at_rest(model)
@@ -147,6 +149,7 @@ class TestSolidBodyRotation:
         coriolis = 2.0 * OMEGA_EARTH * JET_SPEED
         assert residual < 0.1 * coriolis
 
+    @pytest.mark.slow
     def test_meridional_residual_converges_second_order(self):
         """It is discretisation error, not a bug — so it must shrink.
 
@@ -242,6 +245,7 @@ class TestDiagnostics:
         tendency = model.vector_field(0.0, solid_body_rotation(model))
         np.testing.assert_array_equal(np.asarray(tendency.h)[1:-1, 1:-1], 0.0)
 
+    @pytest.mark.slow
     def test_mass_does_not_drift(self):
         """Six hours of solid-body rotation, whose mass somax lost 1e-3 of."""
         with jax.enable_x64(True):
@@ -260,6 +264,7 @@ class TestDiagnostics:
 
 
 class TestTransforms:
+    @pytest.mark.slow
     def test_integration_stays_finite(self):
         model = build(lateral_viscosity=1e4)
         out = model.integrate(
@@ -429,6 +434,7 @@ class TestConstrainedRowsStayConstrained:
         tendency = model.vector_field(0.0, self.sheared(model))
         assert float(jnp.abs(tendency.v[2:-2, :]).max()) > 0.0
 
+    @pytest.mark.slow
     def test_the_wall_stays_closed_through_an_integration(self):
         model = build(nx=32, ny=16)
         out = model.integrate(self.sheared(model), t0=0.0, t1=6 * 3600.0, dt=600.0).ys

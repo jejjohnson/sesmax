@@ -10,6 +10,7 @@ double-gyre per-pair factories (see #77) shifted their coverage to the
 from __future__ import annotations
 
 import jax.numpy as jnp
+import pytest
 
 from sesmax_core import Model
 from sesmax_testing import (
@@ -53,6 +54,7 @@ class TestGeostrophicAdjustment2D:
         assert isinstance(model, LinearShallowWater2D)
         assert state0.h.shape == (model.grid.Ny, model.grid.Nx)
 
+    @pytest.mark.slow
     def test_integrates_finite(self):
         model, state0 = geostrophic_adjustment_2d(nx=32, ny=32)
         sol = model.integrate(state0, t0=0.0, t1=100.0, dt=1.0)

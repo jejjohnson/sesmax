@@ -34,6 +34,7 @@ def _assert_filled(model, states) -> None:
         np.testing.assert_array_equal(got, want)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     "saveat",
     [
@@ -77,6 +78,7 @@ def test_a_save_function_sees_filled_states(model, state) -> None:
     np.testing.assert_array_equal(out, 0.0)
 
 
+@pytest.mark.slow
 def test_several_saves_and_the_dense_solution(model, state) -> None:
     saveat = dfx.SaveAt(
         subs=[dfx.SubSaveAt(t1=True), dfx.SubSaveAt(t0=True)], dense=True
@@ -91,6 +93,7 @@ def test_several_saves_and_the_dense_solution(model, state) -> None:
     assert dense.ys is None
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("adjoint", [dfx.BacksolveAdjoint(), dfx.DirectAdjoint()])
 def test_the_other_adjoints(model, state, adjoint) -> None:
     out = model.integrate(
@@ -99,6 +102,7 @@ def test_the_other_adjoints(model, state, adjoint) -> None:
     _assert_filled(model, out.ys)
 
 
+@pytest.mark.slow
 def test_a_scaled_model_fills_in_its_own_coordinates(model, state) -> None:
     scales = Scales.inertial(L=1e6, f0=1e-4, H=100.0, rossby=0.1)
     scaled = ScaledModel.from_scales(model, scales, LinearSW2DState)
@@ -108,6 +112,7 @@ def test_a_scaled_model_fills_in_its_own_coordinates(model, state) -> None:
         np.testing.assert_allclose(got, want, rtol=1e-5, atol=1e-6)
 
 
+@pytest.mark.slow
 def test_a_gradient_flows_through_the_saved_state(model, state) -> None:
     def loss(m):
         return jnp.sum(m.integrate(state, t0=0.0, t1=60.0, dt=30.0).ys.u ** 2)

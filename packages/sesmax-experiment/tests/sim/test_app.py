@@ -26,6 +26,7 @@ def _run(*args: object) -> None:
     app([str(a) for a in args], result_action="return_value")
 
 
+@pytest.mark.slow
 def test_simulate_and_restart(config: Path, tmp_path: Path) -> None:
     _run("spinup", "--config", config, "--output-dir", tmp_path / "spinup")
     state = tmp_path / "spinup" / "final_state.zarr"
@@ -44,6 +45,7 @@ def test_simulate_and_restart(config: Path, tmp_path: Path) -> None:
     assert resolved.scenario.grid["nx"] == 8
 
 
+@pytest.mark.slow
 def test_diagnostics_per_save_reaches_the_run(config: Path, tmp_path: Path) -> None:
     _run(
         "simulate",
@@ -112,6 +114,7 @@ def test_a_signal_stops_the_command(
     assert signal.getsignal(signal.SIGTERM) == before
 
 
+@pytest.mark.slow
 def test_checkpoints_are_written_and_kept(config: Path, tmp_path: Path) -> None:
     _run(
         "simulate",

@@ -198,6 +198,7 @@ def test_trajectories_are_identical(model, state_cls, points):
         np.testing.assert_allclose(b.data, a, rtol=1e-5, atol=1e-6)
 
 
+@pytest.mark.slow
 def test_integrate_and_flatten_a_located_state():
     model = linear_2d.LinearShallowWater2D.create(nx=8, ny=6, Lx=8.0, Ly=6.0, g=1.0)
     plain, located = _states(model, linear_2d.LinearSW2DState, "TUV")

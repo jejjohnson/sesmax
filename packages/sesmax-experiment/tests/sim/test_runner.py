@@ -95,6 +95,7 @@ def _toy_spec(**nondim) -> RunSpec:
 
 
 class TestSimulate:
+    @pytest.mark.slow
     def test_a_stable_run_writes_every_artifact(self, tmp_path: Path) -> None:
         result = simulate(shallow_water(save_interval=200.0), tmp_path)
         assert {p.name for p in tmp_path.iterdir()} == {
@@ -121,6 +122,7 @@ class TestSimulate:
         np.testing.assert_array_equal(ds["h"][-1], last["h"][0])
         np.testing.assert_array_equal(last["h"][0], np.asarray(result.state.h))
 
+    @pytest.mark.slow
     def test_the_run_is_the_model_s_own(self, tmp_path: Path) -> None:
         result = simulate(lorenz96(), tmp_path)
         model = Lorenz96.create(F=8.0)
@@ -131,6 +133,7 @@ class TestSimulate:
         np.testing.assert_allclose(result.state.x, state.x, rtol=1e-5)
         assert result.n_steps == 40
 
+    @pytest.mark.slow
     def test_metrics_hold_diagnostics_and_the_component_s(self, tmp_path: Path) -> None:
         result = simulate(shallow_water(), tmp_path)
         metrics = _json(tmp_path / "metrics.json")
@@ -170,6 +173,7 @@ class TestSimulate:
         assert not (tmp_path / "snapshots.zarr").exists()
         assert not (tmp_path / "metrics.json").exists()
 
+    @pytest.mark.slow
     def test_the_artifacts_of_an_earlier_run_are_replaced(self, tmp_path: Path) -> None:
         simulate(shallow_water(t1=600.0, save_interval=200.0), tmp_path)
         simulate(shallow_water(t1=300.0), tmp_path)
@@ -188,6 +192,7 @@ class TestSimulate:
 
 
 class TestDivergence:
+    @pytest.mark.slow
     def test_a_step_too_large_raises_and_writes_nothing(self, tmp_path: Path) -> None:
         """The Courant number is about 4, which blows up within the run."""
         spec = shallow_water(t1=48 * 2000.0, dt=2000.0, nx=64, save_interval=9600.0)
@@ -250,6 +255,7 @@ class TestRunLog:
         assert "h=" in line[0] or "h[" in line[0]
         assert "m/s" in line[0]
 
+    @pytest.mark.slow
     def test_more_chunks_between_saves_give_more_lines(self, tmp_path: Path) -> None:
         simulate(shallow_water(), tmp_path / "one")
         simulate(shallow_water(), tmp_path / "four", diagnostics_per_save=4)
@@ -331,6 +337,7 @@ class TestRestart:
         ds = io.load_dataset(tmp_path / "next" / "snapshots.zarr")
         np.testing.assert_array_equal(ds["time"], [200.0, 400.0, 600.0])
 
+    @pytest.mark.slow
     def test_a_stop_before_the_first_save_writes_no_snapshots(
         self, tmp_path: Path
     ) -> None:
@@ -370,6 +377,7 @@ class TestRestart:
             restart(shallow_water(), tmp_path, restart_from=spun.final_state_path)
         assert spun.final_state_path.is_dir()
 
+    @pytest.mark.slow
     def test_another_grid_s_state_raises(self, tmp_path: Path) -> None:
         spun = spinup(shallow_water(nx=8), tmp_path / "spinup")
         with pytest.raises(ValueError, match="shape"):

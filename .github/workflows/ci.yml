@@ -126,8 +126,11 @@ jobs:
           echo "Selected: $matrix; workspace checks: $root"
 
   # One job per package and Python version, in parallel: the package's tests
-  # and the doctests of its sources, fast tier only (the slow tier runs in
-  # full-tests.yml). Each job measures and gates the coverage of its own
+  # and the doctests of its sources, fast tier only (the slow and integration
+  # tiers run in full-tests.yml). pytest-xdist spreads the files over the
+  # runner's cores; --dist loadfile keeps a file on one worker, so its tests
+  # share JAX's compile cache and its module fixtures. The log lists every
+  # test over a second, which belongs in the slow tier. Each job measures and gates the coverage of its own
   # package, at the workspace's fail_under.
   test:
     name: test (${{ matrix.package }}, ${{ matrix.python }})
@@ -146,13 +149,29 @@ jobs:
       - name: Install dependencies
         # The dev group installs every workspace package (as editable members).
         run: uv sync --group dev
+      # Most of a fast test's time is JAX compiling a model. JAX's persistent
+      # compilation cache keeps the compiled programs between runs; an entry is
+      # keyed by the program and the JAX version, so a stale one is never used.
+      - name: Restore the JAX compilation cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/jax-cache
+          key: jax-${{ matrix.package }}-${{ matrix.python }}-${{ hashFiles('uv.lock') }}-${{ github.sha }}
+          restore-keys: |
+            jax-${{ matrix.package }}-${{ matrix.python }}-${{ hashFiles('uv.lock') }}-
+            jax-${{ matrix.package }}-${{ matrix.python }}-
       - name: Run tests with coverage
         env:
           PACKAGE: ${{ matrix.package }}
+          JAX_COMPILATION_CACHE_DIR: ${{ runner.temp }}/jax-cache
+          JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS: "0"
+          JAX_PERSISTENT_CACHE_MIN_ENTRY_SIZE_BYTES: "0"
         run: |
           module="${PACKAGE//-/_}"
-          uv run pytest -v -m "not slow" \
+          uv run pytest -m "not slow and not integration" \
             -o addopts="--import-mode=importlib --doctest-modules" \
+            -n auto --dist loadfile \
+            --durations=0 --durations-min=1.0 \
             --cov="$module" \
             --cov-report=term-missing \
             --cov-report=xml:coverage.xml \
@@ -188,8 +207,9 @@ jobs:
         run: uv sync --group dev
       - name: Run the workspace checks
         run: |
-          uv run pytest -v -m "not slow" \
-            -o addopts="--import-mode=importlib --doctest-modules" tests
+          uv run pytest -m "not slow and not integration" \
+            -o addopts="--import-mode=importlib --doctest-modules" \
+            -n auto --dist loadfile tests
 
   # One stable check that summarises the matrix: it passes when every selected
   # test job passed, or when the change needed no tests.

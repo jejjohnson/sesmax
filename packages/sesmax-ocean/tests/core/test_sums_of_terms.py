@@ -139,6 +139,7 @@ def test_a_law_is_replaced_by_one_property() -> None:
         )
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("case", ["barotropic_qg-open", "baroclinic_qg-open"])
 def test_vector_field_inverts_once(case: str) -> None:
     """The dynamics and the drag share one inversion of ``q``.

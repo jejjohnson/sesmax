@@ -238,6 +238,7 @@ def test_the_laplacian_of_an_all_water_mask(at, bc) -> None:
             )
 
 
+@pytest.mark.slow
 def test_the_gradient_is_finite_with_no_thickness_on_land() -> None:
     wet = _island()
     model = _box("nonlinear", F0, wet)

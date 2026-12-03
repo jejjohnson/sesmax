@@ -100,6 +100,7 @@ def _held_out_loss(problem: Problem, log_std: float) -> float:
     return float(_outer(inner, result.white))
 
 
+@pytest.mark.slow
 def test_with_prior_std_changes_only_the_named_path():
     """sigma of "state" is replaced; its mean, the model and the rest stay."""
     problem = dataclasses.replace(
@@ -180,6 +181,7 @@ def test_misfit_reads_an_unknown_placed_in_the_observations():
     assert float(jnp.abs(grad[2])) > 1e-3
 
 
+@pytest.mark.slow
 def test_misfit_ignores_a_nan_outside_the_mask_and_checks_the_mask():
     problem = _problem()
     white = 0.1 * jnp.ones(problem.size)
@@ -199,6 +201,7 @@ def test_misfit_ignores_a_nan_outside_the_mask_and_checks_the_mask():
         misfit(problem, white, jnp.zeros_like(held))
 
 
+@pytest.mark.slow
 def test_misfit_is_the_squared_rmse_over_the_mask():
     problem = _problem()
     white = 0.1 * jnp.ones(problem.size)
@@ -253,6 +256,7 @@ def test_grad_bilevel_lowers_the_held_out_misfit():
     )
 
 
+@pytest.mark.slow
 def test_the_default_adjoint_is_refused_with_a_clear_error():
     """RecursiveCheckpointAdjoint is reverse-only: argminax refuses it by name."""
     problem = _problem(adjoint=dfx.RecursiveCheckpointAdjoint())

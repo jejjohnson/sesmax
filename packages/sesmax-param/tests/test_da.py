@@ -318,6 +318,7 @@ def _window_gap(dt: float, *, scale: float = 1.0) -> float:
     return float(jnp.max(jnp.abs(inside.x - after.x)))
 
 
+@pytest.mark.slow
 def test_increments_after_the_step_match_the_tendency_to_second_order():
     # one step differs by ½ Δt² J η + O(Δt³), so four steps by O(Δt²): the gap
     # falls by about 4 per halving; a fold off by a constant factor leaves an

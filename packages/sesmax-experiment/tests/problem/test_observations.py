@@ -79,6 +79,7 @@ def _read(observable, field, **kw):
 
 
 class TestTheReading:
+    @pytest.mark.slow
     def test_a_centre_field_at_three_places(self):
         read, weight = _read(_observable("T"), _plane("T"))
         np.testing.assert_allclose(read, [8.0, 13.8, 18.0], rtol=1e-14)

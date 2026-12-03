@@ -106,6 +106,7 @@ def test_the_somax_numerics_fail_the_mass_check(name, bc) -> None:
     assert max(report.value for report in reports) > 1e-4
 
 
+@pytest.mark.slow
 def test_mass_is_conserved_through_a_run() -> None:
     """A bump that crosses the edge of a periodic box keeps its mass."""
     with float64():

@@ -108,6 +108,7 @@ def test_tendency_matches_monolithic():
     assert jnp.allclose(mono.v, got.v, atol=1e-10)
 
 
+@pytest.mark.slow
 def test_explicit_trajectory_matches_monolithic():
     base, term = _matched_models()
     state0 = _gaussian_bump(base)
@@ -119,6 +120,7 @@ def test_explicit_trajectory_matches_monolithic():
     assert jnp.allclose(mono_sol.ys.u, term_sol.ys.u, atol=1e-6)
 
 
+@pytest.mark.slow
 def test_step_conforms_to_forward_model():
     model = LinearSWM2DTermModel.create(nx=8, ny=8, lateral_viscosity=50.0)
     state0 = _gaussian_bump(model)

@@ -67,6 +67,7 @@ def test_a_member_seeded_with_a_nan_fails_alone() -> None:
     np.testing.assert_array_equal(result.survived, np.arange(B) != 3)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(("dt", "survivors"), [(60.0, B), (6000.0, 0)])
 def test_linear_shallow_water_at_a_stable_and_an_unstable_dt(
     dt: float, survivors: int
