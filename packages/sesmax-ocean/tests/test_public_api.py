@@ -20,6 +20,7 @@ import sesmax_ocean
 SUBMODULES: list[str] = [
     "basins",
     "checks",
+    "errors",
     "eval",
     "forcing",
     "initial_conditions",

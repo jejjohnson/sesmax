@@ -14,6 +14,7 @@ from jaxtyping import Bool, Float
 
 from sesmax_core import Covariates
 from sesmax_ocean import __version__
+from sesmax_ocean._src.errors import BundleError, GeometryError, UnknownNameError
 
 
 try:
@@ -129,12 +130,12 @@ def placeholder_bundle(
         ((8, 16), ['bathymetry', 'heat', 'mask', 'tau_x', 'tau_y'])
     """
     if name not in BASINS:
-        raise ValueError(f"unknown basin {name!r}; known: {sorted(BASINS)}")
+        raise UnknownNameError(f"unknown basin {name!r}; known: {sorted(BASINS)}")
     basin = BASINS[name]
     nx = basin.nx if nx is None else nx
     ny = basin.ny if ny is None else ny
     if nx <= 0 or ny <= 0:
-        raise ValueError(f"nx and ny must be > 0, got {nx} and {ny}")
+        raise GeometryError(f"nx and ny must be > 0, got {nx} and {ny}")
     lon, lat = np.meshgrid(
         _centres(*basin.lon_bounds, nx), _centres(*basin.lat_bounds, ny)
     )
@@ -207,7 +208,7 @@ def bundle_covariates(bundle: xr.Dataset) -> Covariates:
         (8, 16)
     """
     if missing := sorted(set(_FIELDS) - set(bundle.data_vars)):
-        raise ValueError(f"the bundle has no {missing}")
+        raise BundleError(f"the bundle has no {missing}")
     return Covariates({name: np.asarray(bundle[name].values) for name in _FIELDS})
 
 
@@ -227,9 +228,9 @@ def write_bundle(bundle: xr.Dataset, path: Path) -> Path:
     """
     path = Path(path)
     if path.suffix != ".zarr":
-        raise ValueError(f"a bundle is a '.zarr' store, not {path}")
+        raise BundleError(f"a bundle is a '.zarr' store, not {path}")
     if path.exists() and not (path / "zarr.json").is_file():
-        raise ValueError(f"not a Zarr store, so it is not replaced: {path}")
+        raise BundleError(f"not a Zarr store, so it is not replaced: {path}")
     path.parent.mkdir(parents=True, exist_ok=True)
     # Consolidated metadata is no part of Zarr 3.
     bundle.to_zarr(path, mode="w", zarr_format=3, consolidated=False)

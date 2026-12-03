@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from sesmax_core.component import BuiltRun
+from sesmax_ocean._src.errors import ConfigurationError, UnknownNameError
 from sesmax_ocean._src.scenarios.cartesian import CARTESIAN
 from sesmax_ocean._src.scenarios.scenarios import (
     build_scenario,
@@ -51,7 +52,7 @@ def get_model(name: str) -> ModelEntry:
         KeyError: If there is none.
     """
     if name not in MODELS:
-        raise KeyError(f"unknown model {name!r}; available: {sorted(MODELS)}")
+        raise UnknownNameError(f"unknown model {name!r}; available: {sorted(MODELS)}")
     return MODELS[name]
 
 
@@ -152,7 +153,7 @@ def build_ocean_run(spec: Mapping[str, Any]) -> BuiltRun:
     entry, scenario = get_model(model["name"]), build_scenario(block)
     if nondim := block.get("nondim"):
         if entry.from_nondimensional is None:
-            raise ValueError(
+            raise ConfigurationError(
                 f"the model {entry.name!r} is not built from dimensionless numbers; "
                 "replace scenario.nondim by scenario.consts"
             )
@@ -181,7 +182,7 @@ def _refuse_dimensional(model: Mapping[str, Any], scenario: Scenario) -> None:
     if "wind_amplitude" in scenario.forcing_params:
         given.append("scenario.forcing.wind_amplitude")
     if given:
-        raise ValueError(
+        raise ConfigurationError(
             f"{model['name']}: {given} cannot be combined with scenario.nondim, whose "
             "numbers determine the model"
         )

@@ -14,6 +14,7 @@ from gridax import Mask2D
 from jaxtyping import Array, Float
 
 from sesmax_core import Model, State
+from sesmax_ocean._src.errors import ConfigurationError, GeometryError
 from sesmax_ocean._src.initial_conditions import (
     gaussian_blob,
     random_vorticity,
@@ -71,7 +72,7 @@ def _with_ghosts(
     if array.shape == (ny + 2, nx + 2):
         return array
     if array.shape != (ny, nx):
-        raise ValueError(
+        raise GeometryError(
             f"{name}: {key} has shape {array.shape}; expected the interior "
             f"{(ny, nx)} or the grid with its ghost ring {(ny + 2, nx + 2)}"
         )
@@ -92,7 +93,7 @@ def _box(name: str, scenario: Scenario) -> dict[str, Any]:
     """
     geometry = scenario.geometry
     if geometry.Lx is None or geometry.Ly is None:
-        raise ValueError(
+        raise GeometryError(
             f"{name} requires a Cartesian geometry, with Lx and Ly; got "
             f"kind={geometry.kind!r}"
         )
@@ -140,7 +141,7 @@ def _with_wind(
     if not given:
         return model
     if extra := sorted(given - set(names)):
-        raise ValueError(
+        raise ConfigurationError(
             f"{name} is forced by the curl of the wind stress, one field, which a "
             f"scenario gives as 'tau_x'; it has no use for {extra}"
         )
@@ -171,7 +172,7 @@ def _closed(name: str, model: Any) -> Any:
             mask's ghost ring would close.
     """
     if model.mask is not None and model.bc_type == "periodic":
-        raise ValueError(
+        raise ConfigurationError(
             f"{name}: a scenario's mask needs walls, model.params.bc='wall'; with "
             "bc='periodic' its ring of land would close the periodic faces"
         )
@@ -366,7 +367,9 @@ def _barotropic_qg_nondimensional(
     name = "barotropic_qg"
     known(f"{name}: scenario.nondim", nondim, _NONDIM)
     if missing := sorted({"rossby", "beta_hat", "munk"} - set(nondim)):
-        raise ValueError(f"{name}: scenario.nondim missing required key(s) {missing}")
+        raise ConfigurationError(
+            f"{name}: scenario.nondim missing required key(s) {missing}"
+        )
     starts_from(name, scenario, "at_rest")
     if {"tau_x", "tau_y"} & set(scenario.covariates().names):
         raise NotImplementedError(
@@ -377,7 +380,7 @@ def _barotropic_qg_nondimensional(
     # The shape of the basin is the geometry's; a second one has to agree.
     aspect = box["Ly"] / box["Lx"]
     if abs(numbers.setdefault("aspect", aspect) - aspect) > 1e-9 * max(1.0, aspect):
-        raise ValueError(
+        raise ConfigurationError(
             f"{name}: scenario.nondim.aspect={numbers['aspect']!r} contradicts the "
             f"geometry, whose Ly / Lx is {aspect!r}"
         )

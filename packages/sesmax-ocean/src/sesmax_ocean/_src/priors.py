@@ -15,6 +15,7 @@ from jaxtyping import Array, PyTree
 
 from sesmax_core import Model
 from sesmax_core.fields import each, is_field, values
+from sesmax_ocean._src.errors import PriorError
 from sesmax_ocean._src.qg.baroclinic import BaroclinicQG
 from sesmax_ocean._src.qg.barotropic import BarotropicQG
 from sesmax_ocean._src.qg.reparameterized import ReparameterizedQG
@@ -64,7 +65,7 @@ def _check_spread(name: str, spread: Array) -> None:
     if isinstance(spread, jax.core.Tracer):
         return
     if np.any(np.asarray(spread) <= 0.0):
-        raise ValueError(
+        raise PriorError(
             f"The background field {name!r} has no spread (a field at rest), so "
             "it says nothing about its scale: give one with "
             f"ocean_priors(..., scales={{{name!r}: ...}}), in the field's units."
@@ -125,7 +126,7 @@ def ocean_priors(
     scales = dict(scales or {})
     unknown = sorted(set(scales) - set(names))
     if unknown:
-        raise ValueError(f"scales names {unknown}, not fields of {names}.")
+        raise PriorError(f"scales names {unknown}, not fields of {names}.")
     mask = model.mask
     spreads = {}
     for name in names:

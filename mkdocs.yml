@@ -118,6 +118,7 @@ nav:
   - Ocean basin data: ocean_basins.md
   - Ocean resolution checks: ocean_resolution.md
   - Ocean model checks: ocean_checks.md
+  - Ocean errors: ocean_errors.md
   - Ocean metrics: ocean_eval.md
   - Ocean observables: ocean_observables.md
   - Ocean priors: ocean_priors.md
