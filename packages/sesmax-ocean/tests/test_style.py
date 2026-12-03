@@ -44,7 +44,6 @@ AWAITING_RESTYLE: frozenset[str] = frozenset(
         "spherical/_geometry.py",
         "spherical/qg.py",
         "spherical/swm.py",
-        "swm/multilayer.py",
     }
 )
 
@@ -65,11 +64,15 @@ def _faults_in_code(tree: ast.Module) -> list[str]:
     faults = []
     # gridax's stencils move a field between points, so a call with ``src=`` or
     # ``dst=`` names its axis, even through a variable.
+    # einx has no cumulative sum, so ``cumsum`` keeps its ``axis=``.
     staggered = {
         id(keyword)
         for node in ast.walk(tree)
         if isinstance(node, ast.Call)
-        and {"src", "dst"} & {keyword.arg for keyword in node.keywords}
+        and (
+            {"src", "dst"} & {keyword.arg for keyword in node.keywords}
+            or (isinstance(node.func, ast.Attribute) and node.func.attr == "cumsum")
+        )
         for keyword in node.keywords
     }
     for node in ast.walk(tree):
@@ -190,6 +193,12 @@ def test_each_rule_finds_its_fault() -> None:
 def test_a_named_axis_is_not_a_fault() -> None:
     tree = ast.parse('ops.difference(h, axis="y", src="T", dst="V")\n')
     assert _faults_in_code(tree) == []
+
+
+def test_a_cumulative_sum_keeps_its_axis() -> None:
+    source = "jnp.cumsum(a, axis=0)\njnp.sum(a, axis=0)\n"
+    faults = _faults_in_code(ast.parse(source))
+    assert faults == ["line 2: axis= (use einx)"]
 
 
 def test_a_stencil_axis_in_a_variable_is_not_a_fault() -> None:
