@@ -48,7 +48,7 @@ solution = run.model.integrate(run.state0, t0=0.0, t1=28800.0, dt=3600.0)
 # today (sesmax-ocean)
 # q_T
 # q: → (Ny, Nx)
-final = BarotropicQGState(q=solution.ys.q[-1])
+final = BarotropicQGState(potential_vorticity=solution.ys.potential_vorticity[-1])
 # today (sesmax-ocean)
 # E, Z and ‖∇²ψ − q‖ / ‖q‖
 metrics = compute_eval_metrics(run.model, final)
@@ -159,7 +159,7 @@ solution = run.model.integrate(run.state0, t0=0.0, t1=28800.0, dt=3600.0)
 # today (sesmax-ocean)
 # q_T
 # q: → (Ny, Nx)
-final = BarotropicQGState(q=solution.ys.q[-1])
+final = BarotropicQGState(potential_vorticity=solution.ys.potential_vorticity[-1])
 
 # today (sesmax-ocean)
 # E = ½ ∑ |∇ψ|², Z = ½ ∑ q², and ‖∇²ψ − q‖ / ‖q‖
@@ -167,7 +167,7 @@ metrics = compute_eval_metrics(run.model, final)
 print({name: f"{value:.3g}" for name, value in metrics.items()})
 ```
 
-This prints `{'invariant_kinetic_energy': '3.1e+08', 'invariant_enstrophy': '0.0201', 'qg_balance_residual': '1.08e-14'}`: after eight hours the wind has put energy and vorticity into the basin, and the streamfunction inverts the vorticity to rounding error, since the residual is of the order of $`10^{-14}`$ in float64. The block runs in about twenty seconds on a CPU, most of it compiling. The run is not tied to this model: another model of the same scenario is another `model` block (`multilayer_nonlinear_swm` also needs a `stratification` block with `H` and `g_prime`, and its state is `h`, `u` and `v` rather than `q`), `check_compatible` tells us beforehand whether a pair goes together, and `jax.grad` reaches the viscosity, the drag and the wind amplitude through the run, as the [QG double-gyre notebook](https://jejjohnson.github.io/sesmax/step18-barotropic-qg/) shows.
+This prints `{'invariant_kinetic_energy': '3.1e+08', 'invariant_enstrophy': '0.0201', 'qg_balance_residual': '1.08e-14'}`: after eight hours the wind has put energy and vorticity into the basin, and the streamfunction inverts the vorticity to rounding error, since the residual is of the order of $`10^{-14}`$ in float64. The block runs in about twenty seconds on a CPU, most of it compiling. The run is not tied to this model: another model of the same scenario is another `model` block (`multilayer_nonlinear_swm` also needs a `stratification` block with `H` and `g_prime`, and its state is `thickness`, `zonal_velocity` and `meridional_velocity` rather than `potential_vorticity`), `check_compatible` tells us beforehand whether a pair goes together, and `jax.grad` reaches the viscosity, the drag and the wind amplitude through the run, as the [QG double-gyre notebook](https://jejjohnson.github.io/sesmax/step18-barotropic-qg/) shows.
 
 ## 🔬 What else is in the box
 
