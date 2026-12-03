@@ -607,7 +607,7 @@ Every public name in `sesmax_core`, `sesmax_experiment`, `sesmax_ocean`, `sesmax
 | `BaroclinicQGPhysConsts` | class | Physical constants for the multilayer QG model. |
 | `BaroclinicQGState` | class | State for the multilayer quasi-geostrophic model. |
 
-### Barotropic quasi-geostrophic model. (`sesmax_ocean._src.qg.barotropic`)
+### The barotropic quasi-geostrophic model, its state, parameters and diagnostics. (`sesmax_ocean._src.qg.barotropic`)
 
 | Name | Kind | What it does |
 |---|---|---|

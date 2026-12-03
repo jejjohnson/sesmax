@@ -1,9 +1,16 @@
-"""Barotropic quasi-geostrophic model."""
+"""The barotropic quasi-geostrophic model, its state, parameters and diagnostics.
+
+∂ₜq + J(ψ, q + βy) = τ₀ F − κ ∇²ψ + ν ∇²q, with ∇²ψ = q, on a closed basin of an
+Arakawa C-grid. q is the relative vorticity, ψ the streamfunction, β the
+meridional gradient of the Coriolis parameter, F the normalised curl of the wind
+stress with amplitude τ₀, κ the bottom drag and ν the lateral viscosity.
+"""
 
 from __future__ import annotations
 
 from typing import Any, ClassVar
 
+import einx
 import equinox as eqx
 import jax.numpy as jnp
 from gridax import (
@@ -49,61 +56,103 @@ def _is_none(x: object) -> bool:
 class BarotropicQGState(State):
     """State for the barotropic quasi-geostrophic model.
 
-    Args:
-        q: PV anomaly (relative vorticity, zeta = nabla^2 psi)
-            on T-points, shape ``(Ny, Nx)``. The total PV is
-            ``q + beta * y``; the inversion solves ``nabla^2 psi = q``.
+    Attributes:
+        q: The PV anomaly q = ζ = ∇²ψ, the relative vorticity, at T-points with
+            the ghost ring. The total PV is q + βy, and the inversion solves
+            ∇²ψ = q.
+
+    Examples:
+        An array, or a `gridax.CField` that knows its point:
+
+        >>> import jax.numpy as jnp
+        >>> from gridax import CField
+        >>> from sesmax_ocean.qg import BarotropicQGState
+        >>> BarotropicQGState(q=jnp.zeros((6, 6))).q.shape
+        (6, 6)
+        >>> BarotropicQGState(
+        ...     q=CField(jnp.zeros((6, 6)), ("y", "x"), loc="T")
+        ... ).q.loc
+        'T'
     """
 
-    q: Float[Array, "Ny Nx"] | CField
+    q: Float[Array, "y x"] | CField
 
 
 class BarotropicQGParams(Params):
     """Differentiable parameters for the barotropic QG model.
 
-    Args:
-        lateral_viscosity: Harmonic viscosity coefficient nu.
-        bottom_drag: Linear bottom drag coefficient kappa.
-        wind_amplitude: Wind forcing amplitude tau0.
+    Attributes:
+        lateral_viscosity: The harmonic viscosity ν (m²/s).
+        bottom_drag: The linear bottom drag κ (1/s).
+        wind_amplitude: The amplitude τ₀ of the wind forcing.
+
+    Examples:
+        ``create`` builds them as leaves that ``jax.grad`` reaches:
+
+        >>> import jax.numpy as jnp
+        >>> from sesmax_ocean.qg import BarotropicQG
+        >>> params = BarotropicQG.create(nx=4, ny=4, bottom_drag=1e-7).params
+        >>> bool(jnp.isclose(params.bottom_drag, 1e-7)), params.bottom_drag.shape
+        (True, ())
     """
 
-    lateral_viscosity: Array
-    bottom_drag: Array
-    wind_amplitude: Array
+    lateral_viscosity: Float[Array, ""]
+    bottom_drag: Float[Array, ""]
+    wind_amplitude: Float[Array, ""]
 
 
 class BarotropicQGPhysConsts(PhysConsts):
     """Physical constants for the barotropic QG model.
 
-    Args:
-        f0: Reference Coriolis parameter.
-        beta: Meridional gradient of f.
+    Attributes:
+        f0: The reference Coriolis parameter f₀ (1/s).
+        beta: β = ∂ᵧf, the meridional gradient of f (1/(m s)).
+
+    Examples:
+        >>> import jax.numpy as jnp
+        >>> from sesmax_ocean.qg import BarotropicQGPhysConsts
+        >>> consts = BarotropicQGPhysConsts()
+        >>> bool(jnp.isclose(consts.f0, 1e-4)), consts.beta.shape
+        (True, ())
     """
 
-    f0: Array = eqx.field(converter=jnp.asarray, default=1e-4)
-    beta: Array = eqx.field(converter=jnp.asarray, default=1.6e-11)
+    f0: Float[Array, ""] = eqx.field(converter=jnp.asarray, default=1e-4)
+    beta: Float[Array, ""] = eqx.field(converter=jnp.asarray, default=1.6e-11)
 
 
 class BarotropicQGDiagnostics(Diagnostics):
     """Diagnostics for the barotropic QG model.
 
-    Args:
-        psi: Streamfunction.
-        u: x-velocity (geostrophic).
-        v: y-velocity (geostrophic).
-        kinetic_energy: Domain-integrated kinetic energy.
-        enstrophy: Domain-integrated enstrophy.
-        relative_vorticity: ζ = ∇²ψ.
+    Attributes:
+        psi: The streamfunction ψ, at T.
+        u: The geostrophic velocity u = −∂ᵧψ, at V.
+        v: The geostrophic velocity v = ∂ₓψ, at U.
+        kinetic_energy: ∫ ½ (u² + v²) dA, with the velocities averaged to T.
+        enstrophy: ∫ ½ q² dA.
+        relative_vorticity: ζ = ∇²ψ, at T.
+
+    Examples:
+        A basin at rest has no energy and no enstrophy:
+
+        >>> import jax.numpy as jnp
+        >>> from sesmax_ocean.qg import BarotropicQG, BarotropicQGState
+        >>> model = BarotropicQG.create(nx=4, ny=4)
+        >>> rest = BarotropicQGState(q=jnp.zeros(model.grid.shape))
+        >>> diagnostics = model.diagnose(rest)
+        >>> float(diagnostics.kinetic_energy), float(diagnostics.enstrophy)
+        (0.0, 0.0)
+        >>> sorted(diagnostics.invariants())
+        ['enstrophy', 'kinetic_energy']
     """
 
-    psi: Float[Array, "Ny Nx"]
-    u: Float[Array, "Ny Nx"]
-    v: Float[Array, "Ny Nx"]
-    kinetic_energy: Array
-    enstrophy: Array
-    relative_vorticity: Float[Array, "Ny Nx"]
+    psi: Float[Array, "y x"]
+    u: Float[Array, "y x"]
+    v: Float[Array, "y x"]
+    kinetic_energy: Float[Array, ""]
+    enstrophy: Float[Array, ""]
+    relative_vorticity: Float[Array, "y x"]
 
-    def invariants(self) -> dict[str, Array]:
+    def invariants(self) -> dict[str, Float[Array, ""]]:
         """Energy and enstrophy — the barotropic QG quadratic invariants.
 
         The Arakawa Jacobian used for advection conserves both energy and
@@ -118,20 +167,19 @@ class BarotropicQGDiagnostics(Diagnostics):
 
 
 class BarotropicQG(SumOfTerms):
-    r"""Barotropic quasi-geostrophic model on an Arakawa C-grid.
+    """Barotropic quasi-geostrophic model on an Arakawa C-grid.
 
-    Solves the barotropic QG PV equation::
+    ∂ₜq = −J(ψ, q + βy) + τ₀ F − κ ∇²ψ + ν ∇²q, with ∇²ψ = q, where q is the PV
+    anomaly (the relative vorticity), q + βy the total PV, J the Arakawa Jacobian
+    (which conserves energy and enstrophy), and u = −∂ᵧψ, v = ∂ₓψ the geostrophic
+    velocity.
 
-        dq/dt = -J(ψ, q) + tau0*F_wind - kappa*laplacian(psi) + nu*laplacian(q)
+    Algorithm:
+        1. Invert the PV once: ψ = (∇²)⁻¹ q, with ψ = 0 on the walls.
+        2. Sum the terms: the advection −J(ψ, q + βy), the wind τ₀ F, the drag
+           −κ ∇²ψ and the viscosity ν ∇²q, the drag reading the same ψ.
 
-    where:
-        - q is the PV anomaly (relative vorticity, nabla^2 psi)
-        - total PV is q + beta*y
-        - psi is the streamfunction from inversion: nabla^2 psi = q
-        - J(psi, q + beta*y) is the Arakawa Jacobian (energy+enstrophy conserving)
-        - u = -dpsi/dy, v = dpsi/dx (geostrophic velocity)
-
-    Args:
+    Attributes:
         params: Differentiable parameters.
         consts: Physical constants, array leaves that ``jax.grad`` reaches.
         grid: 2D Arakawa C-grid.
@@ -140,6 +188,25 @@ class BarotropicQG(SumOfTerms):
         y_offset: ``y - y0`` at the T-points, from the middle of the domain.
         wind_forcing: Precomputed wind stress curl pattern (normalised).
         poisson_bc: Spectral solver BC type for PV inversion.
+
+    Examples:
+        A double gyre spun by the wind from rest:
+
+        >>> import jax.numpy as jnp
+        >>> from sesmax_ocean.qg import BarotropicQG, BarotropicQGState
+        >>> model = BarotropicQG.create(nx=8, ny=8, wind_amplitude=1e-12)
+        >>> rest = BarotropicQGState(q=jnp.zeros(model.grid.shape))
+        >>> tendency = model.vector_field(0.0, rest)
+        >>> tendency.q.shape, bool(jnp.abs(tendency.q).max() > 0.0)
+        ((10, 10), True)
+
+        The walls, on the corners 0 and N, hold q at zero:
+
+        >>> filled = model.apply_boundary_conditions(
+        ...     BarotropicQGState(q=jnp.ones(model.grid.shape))
+        ... )
+        >>> filled.q[3].tolist()
+        [0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0, -1.0]
     """
 
     params: BarotropicQGParams
@@ -147,46 +214,44 @@ class BarotropicQG(SumOfTerms):
     grid: CartesianCGrid2D
     ops: GridOps
     mask: Mask2D | None
-    y_offset: Float[Array, "Ny Nx"]
-    wind_forcing: Float[Array, "Ny Nx"]
+    y_offset: Float[Array, "y x"]
+    wind_forcing: Float[Array, "y x"]
     poisson_bc: str = eqx.field(static=True, default="dst")
     #: The streamfunction of the state that :meth:`vector_field` is summing
     #: the terms of, so that the dynamics and the drag share one inversion
     #: (``jax.grad`` does not merge two). ``None`` everywhere else.
-    _psi: Float[Array, "Ny Nx"] | None = eqx.field(default=None, repr=False)
-    #: The discretisation of the advection J(psi, q), which a manifest records:
+    _psi: Float[Array, "y x"] | None = eqx.field(default=None, repr=False)
+    #: The discretisation of the advection J(ψ, q), which a manifest records:
     #: Arakawa's (1966) average of three forms, which conserves energy and
     #: enstrophy in the discrete sum (``gridax.arakawa_jacobian``). The energy
-    #: it conserves is -1/2 sum(psi q), not ``diagnose().kinetic_energy``,
-    #: which interpolates the velocities to T and so damps the grid-scale
-    #: energy. With beta and free-slip walls the enstrophy sum(q**2) of the
-    #: relative PV is not an invariant (beta exchanges it with the planetary
-    #: part), and the walls make the total PV's enstrophy non-conservative;
-    #: with beta = 0 both energy and enstrophy are conserved.
+    #: it conserves is −½ Σ ψ q, not ``diagnose().kinetic_energy``, which
+    #: interpolates the velocities to T and so damps the grid-scale energy. With
+    #: β and free-slip walls the enstrophy Σ q² of the relative PV is not an
+    #: invariant (β exchanges it with the planetary part), and the walls make the
+    #: total PV's enstrophy non-conservative; with β = 0 both energy and
+    #: enstrophy are conserved.
     jacobian: ClassVar[str] = "arakawa_three_term"
 
     @property
-    def beta_y(self) -> Float[Array, "Ny Nx"]:
-        """The planetary vorticity ``beta (y - y0)``, read from ``consts.beta``."""
+    def beta_y(self) -> Float[Array, "y x"]:
+        """The planetary vorticity β (y − y₀), read from ``consts.beta``."""
         return self.consts.beta * self.y_offset
 
-    def _invert_pv(self, q: Float[Array, "Ny Nx"]) -> Float[Array, "Ny Nx"]:
-        r"""Recover streamfunction from PV anomaly via Poisson inversion.
-
-        The state q is the PV anomaly (relative vorticity zeta = nabla^2 psi).
-        Solves nabla^2 psi = q with Dirichlet BCs (psi=0 at walls).
-        """
+    def _invert_pv(self, q: Float[Array, "y x"]) -> Float[Array, "y x"]:
+        """The streamfunction of a PV anomaly: ψ = (∇²)⁻¹ q, with ψ = 0 on the walls."""
+        spacing_x = self.grid.spacing("x")
+        spacing_y = self.grid.spacing("y")
         return streamfunction_from_vorticity(
-            q, self.grid.spacing("x"), self.grid.spacing("y"), bc=self.poisson_bc
+            q, spacing_x, spacing_y, bc=self.poisson_bc
         )
 
     def _streamfunction(self, q: Any) -> Any:
-        """``ψ`` of ``q``: the one :meth:`vector_field` shares, or a new inversion."""
+        """ψ of q: the one :meth:`vector_field` shares, or a new inversion."""
         return self._invert_pv(q) if self._psi is None else self._psi
 
     @property
     def terms(self) -> Term:
-        """The right-hand side as a sum: ``dynamics + wind + drag + viscosity``.
+        """The right-hand side as a sum: dynamics + wind + drag + viscosity.
 
         Each piece is a property that reads the model's leaves, so a subclass
         replaces one law by overriding one property. The leaves are read as
@@ -203,35 +268,43 @@ class BarotropicQG(SumOfTerms):
     def dynamics(
         self, t: float, state: PyTree, args: PyTree | None = None
     ) -> BarotropicQGState:
-        """The advection of the total PV, ``-J(ψ, q + βy)``."""
-        q = values(state.q)
-        # 1. PV inversion: nabla^2 psi = q (anomaly)
-        psi = self._streamfunction(q)
-        # 2. Advection: -J(psi, q + beta*y)  (advect total PV)
-        jacobian = arakawa_jacobian(psi, q + self.beta_y, self.grid)
-        return BarotropicQGState(q=placed(-jacobian, state.q, "T"))
+        """The advection of the total PV, −J(ψ, q + βy)."""
+        potential_vorticity = values(state.q)
+        # ψ = (∇²)⁻¹ q
+        streamfunction = self._streamfunction(potential_vorticity)
+        # q + βy, the total PV
+        total_vorticity = potential_vorticity + self.beta_y
+        # J(ψ, q + βy)
+        jacobian = arakawa_jacobian(streamfunction, total_vorticity, self.grid)
+        # ∂ₜq = −J(ψ, q + βy)
+        advection = placed(-jacobian, state.q, "T")
+        return BarotropicQGState(q=advection)
 
     @property
     def wind(self) -> ForcingTerm:
-        """The wind, ``τ₀ F`` with ``F`` the normalised curl of the stress."""
-        forcing = ConstantForcing(self.params.wind_amplitude * self.wind_forcing)
+        """The wind, τ₀ F with F the normalised curl of the stress."""
+        # τ₀ F
+        curl = self.params.wind_amplitude * self.wind_forcing
+        forcing = ConstantForcing(curl)
         return ForcingTerm(forcing, place=add_to("q"))
 
     @property
     def drag(self) -> VorticityDrag:
-        """The bottom drag, ``-κ ∇²ψ``, on the relative vorticity."""
+        """The bottom drag, −κ ∇²ψ, on the relative vorticity."""
         return VorticityDrag(self.params.bottom_drag, self._relative_vorticity)
 
     @property
     def viscosity(self) -> LateralViscosity:
-        """The lateral viscosity, ``nu ∇²q``."""
+        """The lateral viscosity, ν ∇²q."""
         return LateralViscosity(
             self.params.lateral_viscosity, self._laplacian, fields=(("q", "T"),)
         )
 
-    def _relative_vorticity(self, q: Float[Array, "Ny Nx"]) -> Float[Array, "Ny Nx"]:
-        """``ζ = ∇²ψ`` of the streamfunction that ``q`` inverts to."""
-        return self.ops.laplacian(self._streamfunction(q), at="T")
+    def _relative_vorticity(self, q: Float[Array, "y x"]) -> Float[Array, "y x"]:
+        """ζ = ∇²ψ of the streamfunction that q inverts to."""
+        streamfunction = self._streamfunction(q)
+        # ζ = ∇²ψ
+        return self.ops.laplacian(streamfunction, at="T")
 
     def _laplacian(self, field: Any, at: str) -> Any:
         """The Laplacian of the viscosity, gridax's at ``at``."""
@@ -244,8 +317,11 @@ class BarotropicQG(SumOfTerms):
 
         ψ is inverted once here and shared by the dynamics and the drag.
         """
-        psi = self._invert_pv(values(state.q))
-        shared = eqx.tree_at(lambda m: m._psi, self, psi, is_leaf=_is_none)
+        # ψ = (∇²)⁻¹ q, once
+        streamfunction = self._invert_pv(values(state.q))
+        shared = eqx.tree_at(
+            lambda model: model._psi, self, streamfunction, is_leaf=_is_none
+        )
         return shared.terms(t, state, args)
 
     def apply_boundary_conditions(self, state: PyTree) -> BarotropicQGState:
@@ -259,29 +335,37 @@ class BarotropicQG(SumOfTerms):
         of zeros, as for a field of cells, would leave the northern and eastern walls
         free.
         """
-        return each(lambda a: fill_ghosts(a, self.grid, _WALLS, stagger="X"), q)
+        return each(lambda array: fill_ghosts(array, self.grid, _WALLS, stagger="X"), q)
 
     def diagnose(self, state: PyTree) -> BarotropicQGDiagnostics:
-        """Compute streamfunction, velocity, KE, and enstrophy."""
-        q = values(state.q)
-        psi = self._invert_pv(q)
-        # Geostrophic velocity: u = -dpsi/dy, v = dpsi/dx
-        u = -self.ops.difference(psi, axis="y", src="T", dst="V")
-        v = self.ops.difference(psi, axis="x", src="T", dst="U")
-        u_T = self.ops.interpolate(u, src="V", dst="T")
-        v_T = self.ops.interpolate(v, src="U", dst="T")
-        # Sums over the interior, times dx dy
-        ke = area_sum(0.5 * (u_T**2 + v_T**2), self.grid)
-        zeta = self.ops.laplacian(psi, at="T")
-        enstrophy = area_sum(0.5 * q**2, self.grid)
+        """The streamfunction, the velocity, the energy and the enstrophy."""
+        potential_vorticity = values(state.q)
+        # ψ = (∇²)⁻¹ q
+        streamfunction = self._invert_pv(potential_vorticity)
+        # u = −∂ᵧψ, at V
+        slope_y = self.ops.difference(streamfunction, axis="y", src="T", dst="V")
+        zonal_velocity = -slope_y
+        # v = ∂ₓψ, at U
+        meridional_velocity = self.ops.difference(
+            streamfunction, axis="x", src="T", dst="U"
+        )
+        zonal_at_t = self.ops.interpolate(zonal_velocity, src="V", dst="T")
+        meridional_at_t = self.ops.interpolate(meridional_velocity, src="U", dst="T")
+        # ∫ ½ (u² + v²) dA, a sum over the interior times Δx Δy
+        energy_density = 0.5 * (zonal_at_t**2 + meridional_at_t**2)
+        kinetic_energy = area_sum(energy_density, self.grid)
+        # ζ = ∇²ψ
+        relative_vorticity = self.ops.laplacian(streamfunction, at="T")
+        # ∫ ½ q² dA
+        enstrophy = area_sum(0.5 * potential_vorticity**2, self.grid)
 
         return BarotropicQGDiagnostics(
-            psi=psi,
-            u=u,
-            v=v,
-            kinetic_energy=ke,
+            psi=streamfunction,
+            u=zonal_velocity,
+            v=meridional_velocity,
+            kinetic_energy=kinetic_energy,
             enstrophy=enstrophy,
-            relative_vorticity=zeta,
+            relative_vorticity=relative_vorticity,
         )
 
     @staticmethod
@@ -299,32 +383,21 @@ class BarotropicQG(SumOfTerms):
         mask: Mask2D | None = None,
         check_resolution: bool = True,
     ) -> tuple[BarotropicQG, Scales]:
-        r"""Build the model from dimensionless numbers instead of SI coefficients.
+        """Build the model from dimensionless numbers instead of SI coefficients.
 
-        Non-dimensional form
-        --------------------
-        Scale set: **advective** (:meth:`sesmax_core.Scales.advective`), with
-        ``L = U = H = 1`` so that ``T = L/U = 1`` and ``f0 = 1/Ro``.
-        In these units the barotropic QG equation reads
+        The scale set is advective (:meth:`sesmax_core.Scales.advective`), with
+        L = U = H = 1, so that T = L/U = 1 and f₀ = 1/Ro. In these units the
+        barotropic QG equation reads
 
-        .. math::
+        ∂ₜq + J(ψ, q + β̂y) = δ_M³ β̂ ∇²q − δ_S β̂ ∇²ψ + τ̂ curl τ.
 
-            \partial_t q + J(\psi,\, q + \hat\beta y)
-                = \delta_M^3 \hat\beta\, \nabla^2 q
-                - \delta_S \hat\beta\, \nabla^2 \psi
-                + \hat\tau\, \mathrm{curl}\,\tau .
+        The dimensionless numbers and what each sets in ``create``:
 
-        The dimensionless numbers and what each sets:
-
-        ==============  ==========================  =========================
-        Input           Definition                  ``create()`` kwarg
-        ==============  ==========================  =========================
-        ``rossby``      :math:`Ro = U/(f_0 L)`      ``f0 = 1/Ro``
-        ``beta_hat``    :math:`\hat\beta = \beta L^2/U`  ``beta``
-        ``delta_M``     :math:`(\nu/\beta)^{1/3}/L`   ``lateral_viscosity``
-        ``delta_S``     :math:`\kappa/(\beta L)`      ``bottom_drag``
-        ``delta_I``     :math:`(U/\beta)^{1/2}/L`     ``wind_amplitude``
-        ==============  ==========================  =========================
+        - ``rossby``: Ro = U/(f₀ L), which sets ``f0 = 1/Ro``.
+        - ``beta_hat``: β̂ = β L²/U, which sets ``beta``.
+        - ``delta_M``: δ_M = (ν/β)^(1/3)/L, which sets ``lateral_viscosity``.
+        - ``delta_S``: δ_S = κ/(β L), which sets ``bottom_drag``.
+        - ``delta_I``: δ_I = (U/β)^(1/2)/L, which sets ``wind_amplitude``.
 
         Choosing ``delta_M`` and ``delta_S`` rather than ``nu`` and
         ``kappa`` is the point of this factory: the western-boundary-layer
@@ -335,18 +408,17 @@ class BarotropicQG(SumOfTerms):
         Args:
             nx: Interior cells in x.
             ny: Interior cells in y.
-            rossby: Rossby number ``Ro = U / (f0 L)``. Sets ``f0 = 1/Ro``.
-            beta_hat: Planetary vorticity gradient ``beta L^2 / U``.
-            delta_M: Munk-layer width as a fraction of ``L``.
-            delta_S: Stommel-layer width as a fraction of ``L``. Zero
-                (the default) means no bottom drag.
-            delta_I: Inertial-layer width as a fraction of ``L``. This
+            rossby: The Rossby number Ro = U / (f₀ L), which sets f₀ = 1/Ro.
+            beta_hat: The planetary vorticity gradient β̂ = β L² / U.
+            delta_M: δ_M, the Munk-layer width as a fraction of L.
+            delta_S: δ_S, the Stommel-layer width as a fraction of L. Zero (the
+                default) means no bottom drag.
+            delta_I: δ_I, the inertial-layer width as a fraction of L. This
                 fixes the wind amplitude through the Sverdrup balance
-                ``tau0 = delta_I**2 * beta_hat**2``. Left at ``None``,
-                the wind is set to ``beta_hat``, the amplitude whose
-                Sverdrup interior velocity is exactly the velocity scale
-                ``U`` — equivalent to ``delta_I = beta_hat**-0.5``.
-            aspect: ``Ly / Lx``. The domain is ``Lx = 1`` by construction.
+                τ₀ = δ_I² β̂². Left at ``None``, the wind is set to β̂, the
+                amplitude whose Sverdrup interior velocity is exactly the
+                velocity scale U, as with δ_I = β̂^(−1/2).
+            aspect: L_y / L_x. The domain is L_x = 1 by construction.
             wind_profile: Passed through to :meth:`create`.
             mask: Passed through to :meth:`create`.
             check_resolution: Run the Munk and Stommel resolution guards
@@ -356,10 +428,10 @@ class BarotropicQG(SumOfTerms):
 
         Returns:
             ``(model, scales)``. The ``Scales`` records the unit scale
-            set the model *runs in* — ``L = U = H = 1``.
+            set the model *runs in*, L = U = H = 1.
 
             It is therefore not enough on its own to convert a
-            dimensional state: with ``L = U = 1`` the vorticity scale
+            dimensional state: with L = U = 1 the vorticity scale
             is 1 and the time scale is 1, so
             :meth:`sesmax_core.StateAffine.from_scales` built from it leaves
             a dimensional ``q`` unchanged. Converting needs the
@@ -379,7 +451,9 @@ class BarotropicQG(SumOfTerms):
             AssertionFailedError: If ``check_resolution`` is set and a
                 boundary layer is unresolved on this grid.
 
-        Example:
+        Examples:
+            A resolved double gyre, and the unit scale set it runs in:
+
             >>> model, scales = BarotropicQG.from_nondimensional(
             ...     nx=128,
             ...     ny=128,
@@ -390,6 +464,20 @@ class BarotropicQG(SumOfTerms):
             ... )
             >>> scales.kind
             'advective'
+
+            The viscosity is δ_M³ β̂:
+
+            >>> round(float(model.params.lateral_viscosity), 6)
+            0.0032
+
+            A negative Rossby number is refused:
+
+            >>> BarotropicQG.from_nondimensional(  # doctest: +IGNORE_EXCEPTION_DETAIL
+            ...     rossby=-1.0, beta_hat=50.0, delta_M=0.04
+            ... )
+            Traceback (most recent call last):
+            ...
+            ValueError: rossby must be positive
         """
         # Every check is stated as "must be finite and in range" rather
         # than as a one-sided comparison: every comparison with NaN is
@@ -404,9 +492,14 @@ class BarotropicQG(SumOfTerms):
         if delta_I is not None:
             require_positive(context, delta_I=delta_I)
 
-        # Unit scales: L = U = H = 1, so f0 = 1/Ro and every coefficient
+        # Unit scales: L = U = H = 1, so f₀ = 1/Ro and every coefficient
         # below is already the nondimensional group itself.
+        # τ₀ = δ_I² β̂², or β̂
         wind_amplitude = beta_hat if delta_I is None else delta_I**2 * beta_hat**2
+        # ν = δ_M³ β̂
+        viscosity = delta_M**3 * beta_hat
+        # κ = δ_S β̂
+        drag = delta_S * beta_hat
         model = BarotropicQG.create(
             nx=nx,
             ny=ny,
@@ -414,8 +507,8 @@ class BarotropicQG(SumOfTerms):
             Ly=aspect,
             f0=1.0 / rossby,
             beta=beta_hat,
-            lateral_viscosity=delta_M**3 * beta_hat,
-            bottom_drag=delta_S * beta_hat,
+            lateral_viscosity=viscosity,
+            bottom_drag=drag,
             wind_amplitude=wind_amplitude,
             wind_profile=wind_profile,
             mask=mask,
@@ -450,17 +543,28 @@ class BarotropicQG(SumOfTerms):
             ny: Number of interior cells in y.
             Lx: Domain length in x (m).
             Ly: Domain length in y (m).
-            f0: Reference Coriolis parameter (1/s).
-            beta: Meridional gradient of f (1/(m·s)).
-            lateral_viscosity: Harmonic viscosity (m²/s).
-            bottom_drag: Linear bottom drag (1/s).
-            wind_amplitude: Wind forcing amplitude.
-            wind_profile: Wind stress curl profile. ``"doublegyre"``
-                gives sin(2πy/Ly), ``"single"`` gives sin(πy/Ly).
+            f0: The reference Coriolis parameter f₀ (1/s).
+            beta: β, the meridional gradient of f (1/(m s)).
+            lateral_viscosity: The harmonic viscosity ν (m²/s).
+            bottom_drag: The linear bottom drag κ (1/s).
+            wind_amplitude: The amplitude τ₀ of the wind forcing.
+            wind_profile: The profile F of the curl of the wind stress.
+                ``"doublegyre"`` gives −sin(2πy/L_y), ``"single"`` sin(πy/L_y).
             mask: Optional Arakawa C-grid mask (``None`` = all-ocean).
 
         Returns:
             A ``BarotropicQG`` model instance.
+
+        Examples:
+            >>> from sesmax_ocean.qg import BarotropicQG
+            >>> model = BarotropicQG.create(nx=8, ny=4)
+            >>> model.grid.shape
+            (6, 10)
+
+            The double gyre's wind turns sign across the middle of the basin:
+
+            >>> bool(model.wind_forcing[1, 0] < 0.0 < model.wind_forcing[3, 0])
+            True
         """
         grid = CartesianCGrid2D.from_interior(nx, ny, Lx, Ly)
         params = BarotropicQGParams(
@@ -470,18 +574,19 @@ class BarotropicQG(SumOfTerms):
         )
         consts = BarotropicQGPhysConsts(f0=f0, beta=beta)
 
-        # y - y0, which consts.beta multiplies
-        y = jnp.arange(grid.Ny) * grid.spacing("y")
-        y0 = Ly / 2.0
-        Y = jnp.broadcast_to(y[:, None], (grid.Ny, grid.Nx))
-        y_offset = Y - y0
+        # y = j Δy
+        northward = jnp.arange(grid.Ny) * grid.spacing("y")
+        y_points = einx.id("y -> y x", northward, x=grid.Nx)
+        # y − y₀, which consts.beta multiplies
+        y_offset = y_points - Ly / 2.0
 
-        # Wind forcing profile (normalised curl of wind stress)
+        # F, the normalised curl of the wind stress
         if wind_profile == "single":
-            wind_forcing = jnp.sin(jnp.pi * Y / Ly)
+            # F = sin(πy / L_y)
+            wind_forcing = jnp.sin(jnp.pi * y_points / Ly)
         else:
-            # Double gyre: curl(tau) ~ -sin(2*pi*y/Ly)
-            wind_forcing = -jnp.sin(2.0 * jnp.pi * Y / Ly)
+            # F = −sin(2πy / L_y), the double gyre
+            wind_forcing = -jnp.sin(2.0 * jnp.pi * y_points / Ly)
 
         return BarotropicQG(
             params=params,
