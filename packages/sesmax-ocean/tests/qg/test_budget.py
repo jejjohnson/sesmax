@@ -70,7 +70,7 @@ def test_the_residual_is_round_off(params) -> None:
 
 def test_advection_moves_energy_between_scales_and_conserves_it() -> None:
     _, _, budget = _budget()
-    advective = ("ke_flux_div", "ape_flux_div", "coriolis_gradient")
+    advective = ("ke_flux_div", "ape_flux_div", "beta")
     for name in advective:
         assert float(jnp.abs(budget.terms[name]).max()) > 0.0
     total = sum(float(budget.terms[name].sum()) for name in advective)

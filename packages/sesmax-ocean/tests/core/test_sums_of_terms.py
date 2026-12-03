@@ -29,6 +29,7 @@ from sesmax_ocean.spherical import SphericalQG
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "reference"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "support"))
 
 from make_term_reference import (
     OUT,
@@ -36,6 +37,7 @@ from make_term_reference import (
     scenario_cases,
     state_class,
 )
+from reference import RENAMED_FIELDS
 
 
 def _reference() -> dict[str, dict[str, dict[str, np.ndarray]]]:
@@ -43,6 +45,7 @@ def _reference() -> dict[str, dict[str, dict[str, np.ndarray]]]:
     with np.load(OUT) as arrays:
         for key in arrays.files:
             case, kind, field = key.split("|")
+            field = RENAMED_FIELDS.get(field, field)
             tree.setdefault(case, {}).setdefault(kind, {})[field] = arrays[key]
     return tree
 

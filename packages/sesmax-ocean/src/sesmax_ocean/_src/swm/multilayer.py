@@ -207,7 +207,7 @@ class MultilayerSW2DDiagnostics(Diagnostics):
         # Σₖ Mₖ
         mass = einx.sum("[layer]", self.mass)
         # Σₖ ∫ qₖ³ hₖ dA
-        casimir = einx.sum("[layer]", self.casimir_q3)
+        casimir = einx.sum("[layer]", self.cubic_casimir)
         return {
             "mass": mass,
             "total_energy": self.total_energy,

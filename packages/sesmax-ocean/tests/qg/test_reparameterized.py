@@ -20,7 +20,7 @@ def _make_model(**kw):
     defaults = dict(
         nx=16,
         ny=16,
-        n_layers=2,
+        num_layers=2,
         H=(500.0, 500.0),
         g_prime=(9.81, 0.02),
     )

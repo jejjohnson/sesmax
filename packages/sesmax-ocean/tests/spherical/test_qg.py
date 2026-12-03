@@ -136,8 +136,8 @@ class TestPVInversion:
 
     def test_scales_with_the_planet_radius(self):
         """psi ~ q R^2, so a bigger planet gives a bigger streamfunction."""
-        small = build(radius=1.0e6)
-        large = build(radius=4.0e6)
+        small = build(planet_radius=1.0e6)
+        large = build(planet_radius=4.0e6)
         rng = np.random.RandomState(1)
         q = jnp.asarray(1e-5 * rng.randn(small.grid.Ny, small.grid.Nx))
         q = small._expand(q[INTERIOR])

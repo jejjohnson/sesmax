@@ -38,7 +38,7 @@ RENAMED_FIELDS = {
     "u": "zonal_velocity",
     "v": "meridional_velocity",
     "psi": "streamfunction",
-    "cubic_casimir": "cubic_casimir",
+    "casimir_q3": "cubic_casimir",
     "u_ageostrophic": "ageostrophic_zonal_velocity",
     "v_ageostrophic": "ageostrophic_meridional_velocity",
 }

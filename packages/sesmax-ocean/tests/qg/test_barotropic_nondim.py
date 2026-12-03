@@ -262,7 +262,9 @@ class TestGuardsOnDimensionalModels:
         model = BarotropicQG.create(
             nx=64, ny=64, coriolis_gradient=0.0, lateral_viscosity=1e3
         )
-        with pytest.raises(AssertionFailedError, match=r"consts\.beta is zero"):
+        with pytest.raises(
+            AssertionFailedError, match=r"consts\.coriolis_gradient is zero"
+        ):
             check_munk_width(None, model)
 
     def test_guards_reject_a_model_without_the_needed_structure(self):

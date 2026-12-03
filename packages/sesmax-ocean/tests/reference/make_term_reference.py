@@ -70,7 +70,12 @@ SPHERE_FRICTION = {
     "wind_amplitude": 1e-5,
 }
 #: The size of the noise of each field, when the field it is added to is at rest.
-NOISE = {"q": 1e-5, "u": 0.1, "v": 0.1, "h": 1.0}
+NOISE = {
+    "potential_vorticity": 1e-5,
+    "zonal_velocity": 0.1,
+    "meridional_velocity": 0.1,
+    "thickness": 1.0,
+}
 
 
 def _mask() -> Mask2D:
@@ -160,11 +165,13 @@ def _random_state(model: Any, state: Any, key: jax.Array) -> Any:
         scale = float(jnp.abs(value).max()) or NOISE[field.name]
         noise = jax.random.normal(sub, value.shape, dtype=value.dtype)
         fields[field.name] = value + 0.05 * scale * noise
-    if "q" in fields and getattr(model, "mask", None) is not None:
+    if "potential_vorticity" in fields and getattr(model, "mask", None) is not None:
         # a vorticity is zero on land: noise there has no streamfunction, and
         # `SphericalQG`'s inversion (before it masked its right-hand side)
         # diverged on it to a tendency of 1e107 that no two machines agree on
-        fields["q"] = apply_mask(fields["q"], model.mask, at="T")
+        fields["potential_vorticity"] = apply_mask(
+            fields["potential_vorticity"], model.mask, at="T"
+        )
     return model.apply_boundary_conditions(type(state)(**fields))
 
 
@@ -191,7 +198,7 @@ def _template(model: Any) -> Any:
     inner = model.swm if isinstance(model, ReparameterizedQG) else model
     layers = (len(inner.strat.H),) if hasattr(inner, "strat") else ()
     shape = layers + model.grid.shape
-    if "q" in cls.__dataclass_fields__:
+    if "potential_vorticity" in cls.__dataclass_fields__:
         return cls(q=jnp.zeros(shape))
     if layers:
         depth = jnp.asarray(inner.strat.H)[:, None, None] * jnp.ones(shape)

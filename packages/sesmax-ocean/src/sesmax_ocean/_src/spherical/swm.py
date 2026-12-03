@@ -209,7 +209,7 @@ class SphericalSWMDiagnostics(Diagnostics):
             "mass": self.mass,
             "total_energy": self.energy,
             "potential_enstrophy": self.enstrophy,
-            "cubic_casimir": self.casimir_q3,
+            "cubic_casimir": self.cubic_casimir,
         }
 
 

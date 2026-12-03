@@ -166,9 +166,11 @@ def _spherical_swm(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, 
     name = "spherical_swm"
     starts_from(name, scenario, "at_rest")
     # One layer: its depth is a parameter, or the stratification block's.
-    params = model_params(name, spec, {"H0": float, **_FRICTION})
+    params = model_params(name, spec, {"mean_depth": float, **_FRICTION})
     depth = read(
-        f"{name}: model.stratification", spec.get("stratification", {}), {"H0": float}
+        f"{name}: model.stratification",
+        spec.get("stratification", {}),
+        {"mean_depth": float},
     )
     model = SphericalSWM.create(
         **_band(name, scenario),

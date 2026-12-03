@@ -537,9 +537,9 @@ class BaroclinicQG(SumOfTerms):
             (
                 "Lx",
                 "Ly",
-                "f0",
-                "beta",
-                "n_layers",
+                "coriolis_parameter",
+                "coriolis_gradient",
+                "num_layers",
                 "H",
                 "g_prime",
                 "stratification",

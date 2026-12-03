@@ -36,7 +36,7 @@ from sesmax_testing import Lorenz96
 
 
 _BOX = {"nx": 8, "ny": 8, "Lx": 8.0e5, "Ly": 8.0e5}
-_LAYERS = {"n_layers": 2, "H": (400.0, 600.0), "g_prime": (9.81, 0.025)}
+_LAYERS = {"num_layers": 2, "H": (400.0, 600.0), "g_prime": (9.81, 0.025)}
 
 
 def _field(shape, seed: int = 0) -> jax.Array:
