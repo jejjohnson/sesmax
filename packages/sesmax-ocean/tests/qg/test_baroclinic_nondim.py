@@ -365,7 +365,15 @@ class TestForwardedKwargsCannotOverrideDerivedValues:
 
     @pytest.mark.parametrize("cls", [BaroclinicQG, ReparameterizedQG])
     @pytest.mark.parametrize(
-        "name", ["stratification", "H", "g_prime", "n_layers", "f0", "beta"]
+        "name",
+        [
+            "stratification",
+            "H",
+            "g_prime",
+            "num_layers",
+            "coriolis_parameter",
+            "coriolis_gradient",
+        ],
     )
     def test_a_derived_argument_is_rejected(self, cls, name):
         with pytest.raises(ValueError, match="derived from the dimensionless"):

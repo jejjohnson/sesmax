@@ -57,7 +57,7 @@ def test_it_runs_on_the_barotropic_model_only() -> None:
     ("blocks", "match"),
     [
         ({"grid": {"nx": 8, "ny": 8, "Lz": 1.0}}, "Lz"),
-        ({"consts": {"beta": 1.6e-11}}, "beta"),
+        ({"consts": {"coriolis_gradient": 1.6e-11}}, "coriolis_gradient"),
         ({"forcing": {"wind_amplitude": 1.0e-12}}, "forcing"),
         ({"nondim": {"rossby": 0.1}}, "beta_hat"),
         ({"initial_condition": {"type": "vortex"}}, "vortex"),

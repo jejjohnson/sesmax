@@ -19,7 +19,7 @@ import pytest
 from sesmax_ocean.qg import BaroclinicQG, BaroclinicQGState, spectral_energy_budget
 
 
-_LAYERS = {"n_layers": 2, "H": (400.0, 600.0), "g_prime": (9.81, 0.025)}
+_LAYERS = {"num_layers": 2, "H": (400.0, 600.0), "g_prime": (9.81, 0.025)}
 #: Forced and dissipative, with a wind of the order of the others' effect.
 _FORCED = {"lateral_viscosity": 100.0, "bottom_drag": 1.0e-7, "wind_amplitude": 1.0e-12}
 #: The bound on round-off: the measured 5e-16, with room for another order of
@@ -70,7 +70,7 @@ def test_the_residual_is_round_off(params) -> None:
 
 def test_advection_moves_energy_between_scales_and_conserves_it() -> None:
     _, _, budget = _budget()
-    advective = ("ke_flux_div", "ape_flux_div", "beta")
+    advective = ("ke_flux_div", "ape_flux_div", "coriolis_gradient")
     for name in advective:
         assert float(jnp.abs(budget.terms[name]).max()) > 0.0
     total = sum(float(budget.terms[name].sum()) for name in advective)

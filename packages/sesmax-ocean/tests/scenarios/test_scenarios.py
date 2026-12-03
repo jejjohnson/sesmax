@@ -38,7 +38,7 @@ def test_the_scenarios_are_somax_s() -> None:
 
 def test_the_double_gyre_is_the_block() -> None:
     built = _double_gyre(
-        consts={"f0": 9.0e-5, "beta": 2.0e-11},
+        consts={"coriolis_parameter": 9.0e-5, "coriolis_gradient": 2.0e-11},
         forcing={"wind_amplitude": "1e-12", "wind_profile": "single"},
         initial_condition={"type": "jet", "params": {"jet_speed": 0.5}},
     )

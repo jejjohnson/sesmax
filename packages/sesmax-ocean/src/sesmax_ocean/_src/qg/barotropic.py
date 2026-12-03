@@ -57,9 +57,9 @@ class BarotropicQGState(State):
     """State for the barotropic quasi-geostrophic model.
 
     Attributes:
-        potential_vorticity: The PV anomaly q = ζ = ∇²ψ, the relative vorticity, at T-points with
-            the ghost ring. The total PV is q + βy, and the inversion solves
-            ∇²ψ = q.
+        potential_vorticity: The PV anomaly q = ζ = ∇²ψ, the relative vorticity, at
+            T-points with the ghost ring. The total PV is q + βy, and the inversion
+            solves ∇²ψ = q.
 
     Examples:
         An array, or a `gridax.CField` that knows its point:
@@ -253,7 +253,7 @@ class BarotropicQG(SumOfTerms):
 
     @property
     def beta_y(self) -> Float[Array, "y x"]:
-        """The planetary vorticity β (y − y₀), read from ``consts.coriolis_gradient``."""
+        """The planetary vorticity β (y − y₀), with β = ``consts.coriolis_gradient``."""
         return self.consts.coriolis_gradient * self.y_offset
 
     def _invert_pv(self, q: Float[Array, "y x"]) -> Float[Array, "y x"]:

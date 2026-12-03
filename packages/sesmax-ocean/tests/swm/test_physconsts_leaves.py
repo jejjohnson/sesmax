@@ -56,7 +56,7 @@ def _check_gradient(loss, model, where, scale: float) -> None:
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("name", ["gravity", "f0"])
+@pytest.mark.parametrize("name", ["gravity", "coriolis_parameter"])
 def test_swm_gradient_matches_finite_difference(name: str) -> None:
     with jax.enable_x64(True):
         model, state = _swm_and_state()

@@ -124,7 +124,8 @@ def _boundary_layer_inputs(model: Any, check: str) -> tuple[Any, float, float]:
     if beta is None:
         raise AssertionFailedError(
             f"{check}: model {type(model).__name__!r} does not expose "
-            f"consts.coriolis_gradient; the boundary-layer width is undefined without it."
+            "consts.coriolis_gradient; the boundary-layer width is undefined "
+            "without it."
         )
     # ``abs`` is right for beta, unlike for the dissipative
     # coefficients: its sign is a hemisphere convention, and the layer
@@ -352,9 +353,9 @@ def check_deformation_radius(
     isotropic and must be spanned in both directions.
 
     Requires a stratified model exposing ``model.strat.g_prime`` /
-    ``model.strat.H`` and ``model.consts.coriolis_parameter`` (multilayer SWM, baroclinic /
-    reparameterized QG). Raises for models without that structure so a typo'd
-    config doesn't silently skip the check.
+    ``model.strat.H`` and ``model.consts.coriolis_parameter`` (multilayer SWM,
+    baroclinic / reparameterized QG). Raises for models without that structure so
+    a typo'd config doesn't silently skip the check.
 
     Args:
         spec: The run's spec (unused; present for signature symmetry).
@@ -405,13 +406,14 @@ def check_deformation_radius(
     if g_prime is None or H is None or f0 is None:
         raise AssertionFailedError(
             f"deformation_radius: model {type(model).__name__!r} does not "
-            f"expose strat.g_prime / strat.H / consts.coriolis_parameter; cannot compute L_d."
+            "expose strat.g_prime / strat.H / consts.coriolis_parameter; "
+            "cannot compute L_d."
         )
     f0_abs = abs(float(f0))
     if f0_abs == 0.0:
         raise AssertionFailedError(
-            "deformation_radius: consts.coriolis_parameter is zero; L_d is undefined on an "
-            "f-plane with no rotation."
+            "deformation_radius: consts.coriolis_parameter is zero; L_d is "
+            "undefined on an f-plane with no rotation."
         )
     # Prefer the model's vertical-mode deformation radii when available: the
     # first internal radius comes from the vertical-mode eigenproblem, not
@@ -548,8 +550,9 @@ def check_equatorial_deformation_radius(
     if missing or not isinstance(grid, SphericalCGrid2D):
         raise AssertionFailedError(
             f"equatorial_deformation_radius: model {type(model).__name__!r} "
-            f"does not expose consts.gravity / mean_depth / rotation_rate / planet_radius on a "
-            f"spherical grid (missing {missing or ['a spherical grid']}); "
+            "does not expose consts.gravity / mean_depth / rotation_rate / "
+            "planet_radius on a spherical grid "
+            f"(missing {missing or ['a spherical grid']}); "
             f"cannot compute L_eq. Barotropic QG is rigid-lid and has no "
             f"gravity-wave deformation radius — drop this check for it."
         )

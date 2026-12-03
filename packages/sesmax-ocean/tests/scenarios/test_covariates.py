@@ -158,7 +158,7 @@ def test_the_wind_drives_no_flow_on_land(name: str) -> None:
     pairs = (
         [("zonal_velocity", "U"), ("meridional_velocity", "V")]
         if name in FACE_WIND
-        else [("q", "T")]
+        else [("potential_vorticity", "T")]
     )
     for field, point in pairs:
         value = np.asarray(getattr(tendency, field))

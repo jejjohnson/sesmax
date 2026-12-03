@@ -27,8 +27,8 @@ from sesmax_ocean._src.scenarios.pairs import (
 from sesmax_ocean._src.scenarios.scenarios import SCENARIOS
 
 
-_VELOCITY = {"h": "m", "u": "m/s", "v": "m/s"}
-_VORTICITY = {"q": "1/s"}
+_VELOCITY = {"thickness": "m", "zonal_velocity": "m/s", "meridional_velocity": "m/s"}
+_VORTICITY = {"potential_vorticity": "1/s"}
 #: The models that step a potential vorticity; the others step a velocity.
 _QG = ("barotropic_qg", "multilayer_qg", "spherical_qg")
 

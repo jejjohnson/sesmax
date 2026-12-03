@@ -34,13 +34,13 @@ MODELS = {
     "spherical_sw": (
         SphericalSWM,
         SphericalSWMState,
-        {"h": "T", "u": "U", "v": "V"},
+        {"thickness": "T", "zonal_velocity": "U", "meridional_velocity": "V"},
         RTOL,
     ),
     "spherical_qg": (
         SphericalQG,
         SphericalQGState,
-        {"q": "T"},
+        {"potential_vorticity": "T"},
         1e-9,
     ),
 }

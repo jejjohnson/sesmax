@@ -66,8 +66,8 @@ class SphericalQGState(State):
     """State for the spherical barotropic QG model.
 
     Attributes:
-        potential_vorticity: The relative vorticity q at T-points, with the ghost ring. The
-            streamfunction ψ is recovered on the fly by inverting the
+        potential_vorticity: The relative vorticity q at T-points, with the ghost
+            ring. The streamfunction ψ is recovered on the fly by inverting the
             spherical Laplacian, so it is not carried.
 
     Examples:

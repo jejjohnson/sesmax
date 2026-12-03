@@ -45,7 +45,7 @@ def test_matches_reference(family: str, case: str, located: bool) -> None:
                 state_class,
                 family,
                 case,
-                {"q": "T"},
+                {"potential_vorticity": "T"},
                 dims if located else None,
                 kind=kind,
             )

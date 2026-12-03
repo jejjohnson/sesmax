@@ -260,14 +260,16 @@ class TestEquivalenceWithTheDimensionalModel:
         f0 = 2.0 * OMEGA_EARTH
         assert scales.burger == pytest.approx(GRAVITY * DEPTH / (f0 * RADIUS) ** 2)
 
-    @pytest.mark.parametrize("field", ["h", "u", "v"])
+    @pytest.mark.parametrize(
+        "field", ["thickness", "zonal_velocity", "meridional_velocity"]
+    )
     def test_tendencies_agree_after_rescaling(self, field):
         dimensional, nondimensional, _ = self.dimensional_and_nondimensional()
         state_d, state_n = self.states(dimensional)
         state_d = dimensional.apply_boundary_conditions(state_d)
         state_n = nondimensional.apply_boundary_conditions(state_n)
 
-        unit = DEPTH if field == "h" else RADIUS * OMEGA_EARTH
+        unit = DEPTH if field == "thickness" else RADIUS * OMEGA_EARTH
         rescaled = getattr(dimensional.vector_field(0.0, state_d), field) / (
             unit * OMEGA_EARTH
         )

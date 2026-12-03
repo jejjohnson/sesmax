@@ -124,7 +124,8 @@ class NonlinearSW2DPhysConsts(PhysConsts):
     Attributes:
         gravity: The gravitational acceleration g (m/s²).
         coriolis_parameter: The reference Coriolis parameter f₀ (1/s).
-        coriolis_gradient: β = ∂ᵧf, the meridional gradient of f on the β-plane (1/(m s)).
+        coriolis_gradient: β = ∂ᵧf, the meridional gradient of f on the β-plane
+            (1/(m s)).
         mean_depth: The mean depth H₀ of the layer (m).
 
     Examples:

@@ -27,8 +27,8 @@ def build(nx=48, ny=24, **kw):
     defaults = {
         "lon_range": (0.0, 360.0),
         "lat_range": (-80.0, 80.0),
-        "radius": RADIUS,
-        "omega": OMEGA_EARTH,
+        "planet_radius": RADIUS,
+        "rotation_rate": OMEGA_EARTH,
         "wind_profile": "none",
     }
     return SphericalQG.create(nx=nx, ny=ny, **{**defaults, **kw})

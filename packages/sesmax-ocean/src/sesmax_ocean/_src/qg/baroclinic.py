@@ -72,8 +72,8 @@ class BaroclinicQGState(State):
     """State for the multilayer quasi-geostrophic model.
 
     Attributes:
-        potential_vorticity: The PV anomaly qₖ of each layer at T-points, with the ghost ring. The
-            total PV of layer k is qₖ + β (y − y₀). The inversion solves
+        potential_vorticity: The PV anomaly qₖ of each layer at T-points, with the
+            ghost ring. The total PV of layer k is qₖ + β (y − y₀). The inversion solves
             (∇² − f₀² A) ψ = q across the layers, which decouples into one
             Helmholtz problem per vertical mode.
 
@@ -272,7 +272,7 @@ class BaroclinicQG(SumOfTerms):
 
     @property
     def beta_y(self) -> Float[Array, "y x"]:
-        """The planetary vorticity β (y − y₀), read from ``consts.coriolis_gradient``."""
+        """The planetary vorticity β (y − y₀), with β = ``consts.coriolis_gradient``."""
         return self.consts.coriolis_gradient * self.y_offset
 
     @property
@@ -345,7 +345,7 @@ class BaroclinicQG(SumOfTerms):
         # τ₀ F / H₁
         curl = self.params.wind_amplitude * self.wind_forcing / self.strat.H[0]
         forcing = ConstantForcing(curl)
-        return ForcingTerm(forcing, place=add_to("q", layer=0))
+        return ForcingTerm(forcing, place=add_to("potential_vorticity", layer=0))
 
     @property
     def drag(self) -> VorticityDrag:

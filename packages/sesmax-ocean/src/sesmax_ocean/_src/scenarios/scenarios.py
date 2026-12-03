@@ -110,10 +110,11 @@ def decaying_turbulence(params: Mapping[str, Any]) -> Scenario:
     Args:
         params: The ``scenario`` block of a run spec: ``grid`` with ``nx`` and
             ``ny``, and ``Lx`` and ``Ly`` (10⁶ m each unless given); ``consts``
-            with any of ``coriolis_parameter``, ``reference_density`` and ``gravity``, and ``coriolis_gradient`` only as zero;
-            and ``initial_condition`` with a ``type`` (``"random_vorticity"``
-            unless given) and its ``params`` (``amplitude``, ``k_peak``,
-            ``k_width``, ``seed``).
+            with any of ``coriolis_parameter``, ``reference_density`` and
+            ``gravity``, and ``coriolis_gradient`` only as zero; and
+            ``initial_condition`` with a ``type`` (``"random_vorticity"`` unless
+            given) and its ``params`` (``amplitude``, ``k_peak``, ``k_width``,
+            ``seed``).
 
     Returns:
         The scenario, with β = 0 and no forcing.

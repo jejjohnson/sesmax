@@ -268,9 +268,9 @@ class TestShallowWaterDimensionalEquivalence:
         got = nd.vector_field(0.0, state_nd)
         expected = dim.vector_field(0.0, state_dim)
         for field, unit in (
-            ("h", thickness_rate_unit),
-            ("u", acceleration_unit),
-            ("v", acceleration_unit),
+            ("thickness", thickness_rate_unit),
+            ("zonal_velocity", acceleration_unit),
+            ("meridional_velocity", acceleration_unit),
         ):
             scaled = np.asarray(getattr(got, field)) * unit
             assert relative_error(scaled, getattr(expected, field)) < 1e-4, field
@@ -303,7 +303,7 @@ class TestShallowWaterDimensionalEquivalence:
             / np.abs(anomaly).max()
             < 1e-3
         )
-        for field in ("u", "v"):
+        for field in ("zonal_velocity", "meridional_velocity"):
             assert (
                 relative_error(getattr(recovered, field), getattr(sol_dim, field))
                 < 1e-3

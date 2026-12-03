@@ -41,7 +41,7 @@ MODELS: dict[str, tuple[Any, Any, tuple[int, ...], dict[str, Any], tuple[int, in
         MultilayerShallowWater2D,
         MultilayerSW2DState,
         (3,),
-        {"Lx": 1e6, "Ly": 8e5, "beta": 0.0, "lateral_viscosity": 1e4},
+        {"Lx": 1e6, "Ly": 8e5, "coriolis_gradient": 0.0, "lateral_viscosity": 1e4},
         (5, 7),
     ),
     "spherical": (
@@ -73,13 +73,13 @@ def _interiors(name: str) -> dict[str, np.ndarray]:
     _, _, layers, _, _ = MODELS[name]
     rng = np.random.default_rng(0)
     interiors = {
-        "h": 500.0 + rng.normal(size=(*layers, NY, NX)),
-        "u": 0.1 * rng.normal(size=(*layers, NY, NX)),
-        "v": 0.1 * rng.normal(size=(*layers, NY, NX)),
+        "thickness": 500.0 + rng.normal(size=(*layers, NY, NX)),
+        "zonal_velocity": 0.1 * rng.normal(size=(*layers, NY, NX)),
+        "meridional_velocity": 0.1 * rng.normal(size=(*layers, NY, NX)),
     }
     if name == "spherical":
         # The walls of the band: no flow through the northern one.
-        interiors["v"][-1] = 0.0
+        interiors["meridional_velocity"][-1] = 0.0
     return interiors
 
 
@@ -114,8 +114,8 @@ def test_a_shifted_island_has_the_shifted_tendency(name, scheme) -> None:
     wet = np.ones((NY, NX), dtype=bool)
     wet[4:7, 5:8] = False
     # No flow on the dry faces.
-    interiors["u"] *= wet & np.roll(wet, -1, axis=1)
-    interiors["v"] *= wet & np.roll(wet, -1, axis=0)
+    interiors["zonal_velocity"] *= wet & np.roll(wet, -1, axis=1)
+    interiors["meridional_velocity"] *= wet & np.roll(wet, -1, axis=0)
 
     def rolled(x: np.ndarray) -> np.ndarray:
         return np.roll(x, shift, axis=(-2, -1))
@@ -136,12 +136,12 @@ def test_a_uniform_flow_has_a_uniform_coriolis_term(name) -> None:
     _, _, layers, _, _ = MODELS[name]
     shape = (*layers, NY, NX)
     interiors = {
-        "h": np.full(shape, 500.0),
-        "u": np.full(shape, 0.1),
-        "v": np.zeros(shape),
+        "thickness": np.full(shape, 500.0),
+        "zonal_velocity": np.full(shape, 0.1),
+        "meridional_velocity": np.zeros(shape),
     }
     with float64():
-        dv_dt = _tendency(name, Upwind(1), interiors, None)["v"]
+        dv_dt = _tendency(name, Upwind(1), interiors, None)["meridional_velocity"]
     # f is 1e-4 in one model and 9.375e-5 in the other
     expected = -0.1 * (1e-4 if name == "nonlinear" else 9.375e-5)
     np.testing.assert_allclose(dv_dt, expected, rtol=1e-12)

@@ -78,7 +78,7 @@ def test_the_gravity_is_the_scenario_s() -> None:
 
 @pytest.mark.parametrize("block", ["params", "stratification"])
 def test_the_depth_is_in_either_block(block: str) -> None:
-    model, state = _build("spherical_swm", **{block: {"H0": 250.0}})
+    model, state = _build("spherical_swm", **{block: {"mean_depth": 250.0}})
     assert float(model.consts.mean_depth) == pytest.approx(250.0)
     assert float(jnp.max(state.thickness)) == pytest.approx(250.0)
 

@@ -45,7 +45,7 @@ MODELS = {
     ),
 }
 SCHEMES = {"upwind1": Upwind(1), "weno5": WENO(5)}
-POINTS = {"h": "T", "u": "U", "v": "V"}
+POINTS = {"thickness": "T", "zonal_velocity": "U", "meridional_velocity": "V"}
 
 
 @pytest.mark.parametrize("located", [False, True], ids=["arrays", "cfields"])

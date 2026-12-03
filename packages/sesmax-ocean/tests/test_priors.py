@@ -64,7 +64,7 @@ CASES = {
         BarotropicQG.create(**_BOX),
         BarotropicQGState,
         None,
-        ("q",),
+        ("potential_vorticity",),
     ),
     "multilayer_qg": lambda: (
         BaroclinicQG.create(
@@ -72,7 +72,7 @@ CASES = {
         ),
         BaroclinicQGState,
         2,
-        ("q",),
+        ("potential_vorticity",),
     ),
     "reparam_multilayer_qg": lambda: (
         ReparameterizedQG.create(
@@ -80,13 +80,13 @@ CASES = {
         ),
         MultilayerSW2DState,
         2,
-        ("h", "u", "v"),
+        ("thickness", "zonal_velocity", "meridional_velocity"),
     ),
     "nonlinear_swm": lambda: (
         NonlinearShallowWater2D.create(**_BOX),
         NonlinearSW2DState,
         None,
-        ("h", "u", "v"),
+        ("thickness", "zonal_velocity", "meridional_velocity"),
     ),
     "multilayer_nonlinear_swm": lambda: (
         MultilayerShallowWater2D.create(
@@ -94,19 +94,19 @@ CASES = {
         ),
         MultilayerSW2DState,
         2,
-        ("h", "u", "v"),
+        ("thickness", "zonal_velocity", "meridional_velocity"),
     ),
     "spherical_swm": lambda: (
         SphericalSWM.create(**_SPHERE),
         SphericalSWMState,
         None,
-        ("h", "u", "v"),
+        ("thickness", "zonal_velocity", "meridional_velocity"),
     ),
     "spherical_qg": lambda: (
         SphericalQG.create(**_SPHERE),
         SphericalQGState,
         None,
-        ("q",),
+        ("potential_vorticity",),
     ),
 }
 
@@ -158,13 +158,15 @@ def _at_rest() -> tuple[NonlinearShallowWater2D, NonlinearSW2DState]:
 
 def test_a_field_at_rest_is_refused() -> None:
     model, background = _at_rest()
-    with pytest.raises(ValueError, match=r"'u' has no spread.*scales="):
+    with pytest.raises(ValueError, match=r"'zonal_velocity' has no spread.*scales="):
         ocean_priors(model, background)
 
 
 def test_a_given_scale_replaces_the_derived_one() -> None:
     model, background = _at_rest()
-    std = ocean_priors(model, background, scales={"u": 0.1, "v": 0.2})["state"].std
+    std = ocean_priors(
+        model, background, scales={"zonal_velocity": 0.1, "meridional_velocity": 0.2}
+    )["state"].std
     assert std.zonal_velocity.shape == std.thickness.shape == (1, 1)
     assert std.zonal_velocity.item() == pytest.approx(0.1)
     assert std.meridional_velocity.item() == pytest.approx(0.2)
@@ -175,7 +177,11 @@ def test_a_given_scale_replaces_the_derived_one() -> None:
 def test_a_scale_for_a_field_the_state_lacks_is_refused() -> None:
     model, background = _at_rest()
     with pytest.raises(ValueError, match="'w'"):
-        ocean_priors(model, background, scales={"u": 0.1, "v": 0.1, "w": 1.0})
+        ocean_priors(
+            model,
+            background,
+            scales={"zonal_velocity": 0.1, "meridional_velocity": 0.1, "w": 1.0},
+        )
 
 
 def test_inside_a_trace_the_check_is_left_to_the_concrete_call() -> None:
@@ -214,7 +220,7 @@ def test_the_prior_is_the_default_of_a_problem_and_a_fit_improves_on_it() -> Non
     problem = pytest.importorskip("sesmax_experiment.problem")
     with jax.enable_x64(True):
         model = BarotropicQG.create(**_BOX, lateral_viscosity=0.0, bottom_drag=0.0)
-        truth = _random(BarotropicQGState, model, None, ("q",))
+        truth = _random(BarotropicQGState, model, None, ("potential_vorticity",))
         truth = model.apply_boundary_conditions(
             dataclasses.replace(
                 truth, potential_vorticity=1.0e-5 * (truth.potential_vorticity - 1.0)

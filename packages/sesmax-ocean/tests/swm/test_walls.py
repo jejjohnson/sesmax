@@ -33,9 +33,9 @@ def test_no_flow_through_the_walls(name: str, located: bool) -> None:
     shape = (*layers, 14, 18)
     depth = 100.0 if name == "nonlinear" else model.strat.H[:, None, None]
     fields = {
-        "h": depth + jnp.zeros(shape),
-        "u": jnp.zeros(shape),
-        "v": jnp.zeros(shape),
+        "thickness": depth + jnp.zeros(shape),
+        "zonal_velocity": jnp.zeros(shape),
+        "meridional_velocity": jnp.zeros(shape),
     }
     if located:
         dims = ("layer", "y", "x")[-len(shape) :]

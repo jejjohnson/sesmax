@@ -58,7 +58,7 @@ class TestEquivalenceShallowWater:
             state, t0=0.0, t1=t_nd * scales.T, dt=t_nd * scales.T / n
         ).ys
         recovered = model.transform.inverse(scaled)
-        for field in ("h", "u", "v"):
+        for field in ("thickness", "zonal_velocity", "meridional_velocity"):
             assert (
                 relative_error(getattr(recovered, field), getattr(direct, field)) < 1e-3
             ), field

@@ -94,7 +94,7 @@ class TestNonlinearSWInvariants:
     def test_keys_present(self) -> None:
         model = NonlinearShallowWater2D.create(nx=16, ny=16)
         sh = (model.grid.Ny, model.grid.Nx)
-        H0 = model.consts.mean_depth if hasattr(model.consts, "H0") else 1000.0
+        H0 = model.consts.mean_depth if hasattr(model.consts, "mean_depth") else 1000.0
         state = model.apply_boundary_conditions(
             NonlinearSW2DState(
                 thickness=H0 * jnp.ones(sh),

@@ -60,14 +60,18 @@ def _random_state(name: str, wet: np.ndarray | None) -> dict[str, np.ndarray]:
     rng = np.random.default_rng(0)
     shape = (*layers, NY + 2, NX + 2)
     fields = {
-        "h": 500.0 + rng.normal(size=shape),
-        "u": 0.1 * rng.normal(size=shape),
-        "v": 0.1 * rng.normal(size=shape),
+        "thickness": 500.0 + rng.normal(size=shape),
+        "zonal_velocity": 0.1 * rng.normal(size=shape),
+        "meridional_velocity": 0.1 * rng.normal(size=shape),
     }
     if wet is not None:
         mask = Mask2D.from_mask(wet)
-        fields["u"] = fields["u"] * np.asarray(mask.wet(at="U"))
-        fields["v"] = fields["v"] * np.asarray(mask.wet(at="V"))
+        fields["zonal_velocity"] = fields["zonal_velocity"] * np.asarray(
+            mask.wet(at="U")
+        )
+        fields["meridional_velocity"] = fields["meridional_velocity"] * np.asarray(
+            mask.wet(at="V")
+        )
     return fields
 
 
@@ -83,9 +87,13 @@ def _mirrored(x: np.ndarray, axis: int, on_faces: bool) -> np.ndarray:
 
 def _mirror_state(fields: dict[str, np.ndarray], axis: str) -> dict[str, np.ndarray]:
     k = -1 if axis == "x" else -2
-    normal, along = ("u", "v") if axis == "x" else ("v", "u")
+    normal, along = (
+        ("zonal_velocity", "meridional_velocity")
+        if axis == "x"
+        else ("meridional_velocity", "zonal_velocity")
+    )
     return {
-        "h": _mirrored(fields["thickness"], k, False),
+        "thickness": _mirrored(fields["thickness"], k, False),
         normal: -_mirrored(fields[normal], k, True),
         along: _mirrored(fields[along], k, False),
     }
@@ -114,15 +122,15 @@ def test_a_mirrored_state_has_the_mirrored_tendency(
 
         fields = _random_state(name, wet)
         # The walls are closed, before they are mirrored.
-        fields["u"][..., [0, -2, -1]] = 0.0
-        fields["v"][..., [0, -2, -1], :] = 0.0
+        fields["zonal_velocity"][..., [0, -2, -1]] = 0.0
+        fields["meridional_velocity"][..., [0, -2, -1], :] = 0.0
         here = tendency(model, fields)
         there = tendency(mirror, _mirror_state(fields, axis))
     here = _mirror_state(here, axis)
     inside = {
-        "h": (..., slice(1, -1), slice(1, -1)),
-        "u": (..., slice(1, -1), slice(1, -2)),
-        "v": (..., slice(1, -2), slice(1, -1)),
+        "thickness": (..., slice(1, -1), slice(1, -1)),
+        "zonal_velocity": (..., slice(1, -1), slice(1, -2)),
+        "meridional_velocity": (..., slice(1, -2), slice(1, -1)),
     }
     for field, where in inside.items():
         scale = np.abs(here[field][where]).max()
@@ -254,8 +262,8 @@ def test_the_gradient_is_finite_with_no_thickness_on_land() -> None:
     fields = _random_state("nonlinear", wet)
     state = NonlinearSW2DState(
         thickness=jnp.asarray(np.where(wet, fields["thickness"], 0.0)),
-        zonal_velocity=jnp.asarray(fields["u"]),
-        meridional_velocity=jnp.asarray(fields["v"]),
+        zonal_velocity=jnp.asarray(fields["zonal_velocity"]),
+        meridional_velocity=jnp.asarray(fields["meridional_velocity"]),
     )
 
     def loss(state: Any) -> jax.Array:
@@ -270,11 +278,11 @@ def test_the_gradient_is_finite_with_no_thickness_on_land() -> None:
 def test_the_sphere_is_symmetric_about_the_equator() -> None:
     rng = np.random.default_rng(0)
     fields = {
-        "h": 500.0 + rng.normal(size=(NY + 2, NX + 2)),
-        "u": 0.1 * rng.normal(size=(NY + 2, NX + 2)),
-        "v": 0.1 * rng.normal(size=(NY + 2, NX + 2)),
+        "thickness": 500.0 + rng.normal(size=(NY + 2, NX + 2)),
+        "zonal_velocity": 0.1 * rng.normal(size=(NY + 2, NX + 2)),
+        "meridional_velocity": 0.1 * rng.normal(size=(NY + 2, NX + 2)),
     }
-    fields["v"][[0, -2, -1]] = 0.0
+    fields["meridional_velocity"][[0, -2, -1]] = 0.0
     with float64():
         model = SphericalSWM.create(
             nx=NX, ny=NY, wind_profile="none", lateral_viscosity=1e6
@@ -288,7 +296,7 @@ def test_the_sphere_is_symmetric_about_the_equator() -> None:
         here = _mirror_state(tendency(fields), "y")
         there = tendency(_mirror_state(fields, "y"))
     for field in "huv":
-        rows = slice(1, -2) if field == "v" else slice(1, -1)
+        rows = slice(1, -2) if field == "meridional_velocity" else slice(1, -1)
         expected = here[field][rows, 1:-1]
         difference = np.abs(expected - there[field][rows, 1:-1]).max()
         assert difference <= 1e-12 * np.abs(expected).max(), field

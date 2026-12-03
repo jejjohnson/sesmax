@@ -31,10 +31,10 @@ def build(nx=48, ny=24, **kw):
     defaults = {
         "lon_range": (0.0, 360.0),
         "lat_range": (-80.0, 80.0),
-        "radius": RADIUS,
-        "omega": OMEGA_EARTH,
+        "planet_radius": RADIUS,
+        "rotation_rate": OMEGA_EARTH,
         "g": GRAVITY,
-        "H0": DEPTH,
+        "mean_depth": DEPTH,
         "wind_profile": "none",
     }
     return SphericalSWM.create(nx=nx, ny=ny, **{**defaults, **kw})
@@ -111,9 +111,9 @@ class TestCoriolis:
     def test_consts_carry_no_f0_or_beta(self):
         """On a sphere they are not free constants; the geometry sets them."""
         fields = set(build().consts.__dataclass_fields__)
-        assert "f0" not in fields
-        assert "beta" not in fields
-        assert {"omega", "radius"} <= fields
+        assert "coriolis_parameter" not in fields
+        assert "coriolis_gradient" not in fields
+        assert {"rotation_rate", "planet_radius"} <= fields
 
 
 class TestRestState:
@@ -121,7 +121,7 @@ class TestRestState:
     def test_uniform_rest_state_is_exactly_steady(self):
         model = build()
         tendency = model.vector_field(0.0, at_rest(model))
-        for field in ("h", "u", "v"):
+        for field in ("thickness", "zonal_velocity", "meridional_velocity"):
             np.testing.assert_array_equal(np.asarray(getattr(tendency, field)), 0.0)
 
     @pytest.mark.slow

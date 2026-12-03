@@ -63,9 +63,9 @@ from sesmax_ocean._src.terms import BottomDrag, LateralViscosity, SumOfTerms
 
 # Periodic in longitude, solid walls with free slip in latitude.
 _BAND = {
-    "h": BC(x=Periodic(), y=Neumann()),
-    "u": BC(x=Periodic(), y=Neumann()),
-    "v": BC(x=Periodic(), y=Dirichlet(0.0)),
+    "thickness": BC(x=Periodic(), y=Neumann()),
+    "zonal_velocity": BC(x=Periodic(), y=Neumann()),
+    "meridional_velocity": BC(x=Periodic(), y=Dirichlet(0.0)),
 }
 _WRAP = BC(x=Periodic())
 

@@ -41,7 +41,12 @@ OCEAN_MODELS = (
 )
 
 #: The point of each plain-array field of an ocean state; a field carries its own.
-_POINT = {"q": "T", "h": "T", "u": "U", "v": "V"}
+_POINT = {
+    "potential_vorticity": "T",
+    "thickness": "T",
+    "zonal_velocity": "U",
+    "meridional_velocity": "V",
+}
 
 
 def _spread(
@@ -143,7 +148,9 @@ def ocean_priors(
         Traceback (most recent call last):
         ...
         PriorError: The background field 'q' has no spread
-        >>> prior = ocean_priors(model, rest, scales={"q": 1e-6})["state"]
+        >>> prior = ocean_priors(model, rest, scales={"potential_vorticity": 1e-6})[
+        ...     "state"
+        ... ]
         >>> bool(jnp.allclose(prior.std.potential_vorticity, 1e-6))
         True
     """

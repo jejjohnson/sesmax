@@ -602,7 +602,7 @@ class TestGuardsRejectNonFiniteInputs:
 
     def model(self, **kw):
         params = {
-            "beta": 50.0,
+            "coriolis_gradient": 50.0,
             "lateral_viscosity": 0.05**3 * 50.0,
             "bottom_drag": 0.02 * 50.0,
         }
