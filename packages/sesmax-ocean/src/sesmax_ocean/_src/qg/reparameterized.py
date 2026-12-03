@@ -1,12 +1,9 @@
-"""Reparameterized quasi-geostrophic model (QG = SWM + projection).
+"""The reparameterized quasi-geostrophic model: the multilayer SWM and a projection.
 
-Based on Thiry, Li, Memin & Roullet (2024), "A Unified Formulation of
-Quasi-Geostrophic and Shallow Water Equations via Projection," JAMES 16(10).
-
-The reparameterized QG model uses the same state variables (u, v, h) as the
-multilayer shallow water model. The only difference is a geostrophic
-projection P applied after each time step, keeping the state on the
-geostrophic manifold.
+It steps the same state (u, v, h) as the multilayer shallow-water model, and
+projects it on the geostrophic manifold after each step with P = G (Q G)⁻¹ Q,
+following Thiry, Li, Mémin and Roullet (2024), "A Unified Formulation of
+Quasi-Geostrophic and Shallow Water Equations via Projection", JAMES 16(10).
 """
 
 from __future__ import annotations
@@ -15,8 +12,8 @@ import math
 from collections.abc import Sequence
 from typing import Any
 
+import einx
 import equinox as eqx
-import jax.numpy as jnp
 from gridax import CartesianCGrid2D, GridOps, Mask2D, embed, interior
 from gridax.schemes import Scheme
 from jaxtyping import Array, Float, PyTree
@@ -54,69 +51,114 @@ from sesmax_ocean._src.terms import SumOfTerms
 class ReparamQGDiagnostics(Diagnostics):
     """Diagnostics for the reparameterized QG model.
 
-    Args:
-        energy: Domain-integrated total energy per layer.
-        total_energy: Domain-integrated total energy (scalar).
-        enstrophy: Domain-integrated potential enstrophy per layer.
-        total_enstrophy: Total potential enstrophy (scalar).
-        mass: Domain-integrated mass/volume per layer (flux-form invariant).
-        casimir_q3: PV Casimir per layer.
-        potential_vorticity: PV field per layer.
-        relative_vorticity: Relative vorticity per layer.
-        kinetic_energy_field: KE at T-points per layer.
-        psi: Streamfunction (pressure) per layer.
-        u_ageostrophic: Ageostrophic x-velocity per layer.
-        v_ageostrophic: Ageostrophic y-velocity per layer.
+    Attributes:
+        energy: The total energy of each layer, integrated over the domain.
+        total_energy: The total energy, summed over the layers.
+        enstrophy: The potential enstrophy of each layer.
+        total_enstrophy: The potential enstrophy, summed over the layers.
+        mass: ∫ hₖ dA, the volume of each layer (a flux-form invariant).
+        casimir_q3: ∫ hₖ qₖ³ dA, a Casimir of the PV of each layer.
+        potential_vorticity: The PV of each layer.
+        relative_vorticity: ζₖ, the relative vorticity of each layer.
+        kinetic_energy_field: ½ (uₖ² + vₖ²) of each layer, at T.
+        psi: The streamfunction (the pressure) pₖ of each layer.
+        u_ageostrophic: uₖ − u_g,ₖ, the ageostrophic velocity at U.
+        v_ageostrophic: vₖ − v_g,ₖ, the ageostrophic velocity at V.
+
+    Examples:
+        A layered ocean at rest is geostrophic, so nothing is ageostrophic:
+
+        >>> import einx
+        >>> import jax.numpy as jnp
+        >>> from sesmax_ocean.qg import ReparameterizedQG
+        >>> from sesmax_ocean.swm import MultilayerSW2DState
+        >>> model = ReparameterizedQG.create(nx=8, ny=8)
+        >>> depths = jnp.array([400.0, 1100.0, 2600.0])
+        >>> h = einx.id("layer -> layer y x", depths, y=10, x=10)
+        >>> rest = MultilayerSW2DState(
+        ...     h=h, u=jnp.zeros_like(h), v=jnp.zeros_like(h)
+        ... )
+        >>> diagnostics = model.diagnose(rest)
+        >>> float(jnp.abs(diagnostics.u_ageostrophic).max())
+        0.0
+        >>> sorted(diagnostics.invariants())
+        ['casimir_q3', 'mass', 'potential_enstrophy', 'total_energy']
     """
 
-    energy: Array
-    total_energy: Array
-    enstrophy: Array
-    total_enstrophy: Array
-    mass: Array
-    casimir_q3: Array
-    potential_vorticity: Float[Array, "nl Ny Nx"]
-    relative_vorticity: Float[Array, "nl Ny Nx"]
-    kinetic_energy_field: Float[Array, "nl Ny Nx"]
-    psi: Float[Array, "nl Ny Nx"]
-    u_ageostrophic: Float[Array, "nl Ny Nx"]
-    v_ageostrophic: Float[Array, "nl Ny Nx"]
+    energy: Float[Array, " layer"]
+    total_energy: Float[Array, ""]
+    enstrophy: Float[Array, " layer"]
+    total_enstrophy: Float[Array, ""]
+    mass: Float[Array, " layer"]
+    casimir_q3: Float[Array, " layer"]
+    potential_vorticity: Float[Array, "layer y x"]
+    relative_vorticity: Float[Array, "layer y x"]
+    kinetic_energy_field: Float[Array, "layer y x"]
+    psi: Float[Array, "layer y x"]
+    u_ageostrophic: Float[Array, "layer y x"]
+    v_ageostrophic: Float[Array, "layer y x"]
 
-    def invariants(self) -> dict[str, Array]:
-        """Mass (tight), total energy, potential enstrophy, PV Casimir.
+    def invariants(self) -> dict[str, Float[Array, ""]]:
+        """The mass (tight), the total energy, the potential enstrophy, the Casimir.
 
-        Inherited from the underlying SWM diagnostics — the reparameterized
-        QG integrates the SWM vector field, so the same flux-form mass
-        conservation and implicit-dissipation caveats apply.
+        They are those of the shallow-water diagnostics: the reparameterized QG
+        integrates the SWM vector field, so the same flux-form conservation of
+        mass and the same implicit dissipation apply.
         """
+        # Σₖ ∫ hₖ dA
+        mass = einx.sum("[layer]", self.mass)
+        # Σₖ ∫ hₖ qₖ³ dA
+        casimir = einx.sum("[layer]", self.casimir_q3)
         return {
-            "mass": jnp.sum(self.mass),
+            "mass": mass,
             "total_energy": self.total_energy,
             "potential_enstrophy": self.total_enstrophy,
-            "casimir_q3": jnp.sum(self.casimir_q3),
+            "casimir_q3": casimir,
         }
 
 
 class ReparameterizedQG(SumOfTerms):
-    r"""Reparameterized QG model: multilayer SWM + geostrophic projection.
+    """The reparameterized QG model: the multilayer SWM and a geostrophic projection.
 
-    Wraps a ``MultilayerShallowWater2D`` and adds a geostrophic
-    projection P = G . (Q.G)^{-1} . Q applied via
-    ``apply_boundary_conditions``, keeping the state on the
-    geostrophic manifold at each time step.
+    It wraps a ``MultilayerShallowWater2D`` and applies the projection
+    P = G (Q G)⁻¹ Q in ``apply_boundary_conditions``, which keeps the state on
+    the geostrophic manifold at each step. The three operators are:
 
-    The three operators are:
+    - Q, the PV: q = ζ − f₀ η / H, with η = h − H;
+    - (Q G)⁻¹, the Helmholtz solve, by vertical modes and the DST;
+    - G, the geostrophic state of a pressure: p ↦ (u_g, v_g, h_g).
 
-    - **Q** (PV extraction): q = curl(u,v) - f0 * eta / H
-    - **(Q.G)^{-1}** (Helmholtz solve): modal decomposition + DST
-    - **G** (geostrophic reconstruction): p -> (u_g, v_g, h_g)
+    In the continuous equations P is idempotent (P P = P), so projecting before
+    each evaluation of the right-hand side is the same as projecting after each
+    step. The discrete P is not: a second projection of a random state moves
+    it again.
 
-    The projection is idempotent (P.P = P), so applying it before each
-    RHS evaluation is equivalent to projecting after each time step.
-
-    Args:
+    Attributes:
         swm: The underlying multilayer shallow water model.
         poisson_bc: Spectral solver BC type for Helmholtz.
+
+    Examples:
+        A three-layer double gyre: the state it steps is the shallow-water one,
+        put on the geostrophic manifold by ``apply_boundary_conditions``:
+
+        >>> import einx
+        >>> import jax
+        >>> import jax.numpy as jnp
+        >>> from sesmax_ocean.qg import ReparameterizedQG
+        >>> from sesmax_ocean.swm import MultilayerSW2DState
+        >>> model = ReparameterizedQG.create(nx=8, ny=8)
+        >>> keys = jax.random.split(jax.random.key(0), 3)
+        >>> shape = (3, *model.grid.shape)
+        >>> depths = jnp.array([400.0, 1100.0, 2600.0])
+        >>> h = einx.id("layer -> layer y x", depths, y=10, x=10)
+        >>> state = MultilayerSW2DState(
+        ...     h=h + jax.random.normal(keys[0], shape),
+        ...     u=0.1 * jax.random.normal(keys[1], shape),
+        ...     v=0.1 * jax.random.normal(keys[2], shape),
+        ... )
+        >>> balanced = model.apply_boundary_conditions(state)
+        >>> model.vector_field(0.0, balanced).u.shape
+        (3, 10, 10)
     """
 
     swm: MultilayerShallowWater2D
@@ -134,8 +176,8 @@ class ReparameterizedQG(SumOfTerms):
         return self.swm.consts
 
     @property
-    def helmholtz_lambdas(self) -> Array:
-        """``f0^2`` times the modal eigenvalues, read from ``consts.f0``."""
+    def helmholtz_lambdas(self) -> Float[Array, " mode"]:
+        """f₀² λₘ, the modal eigenvalues λₘ scaled by ``consts.f0``."""
         return self.consts.f0**2 * self.swm.modal.eigenvalues
 
     @property
@@ -163,113 +205,145 @@ class ReparameterizedQG(SumOfTerms):
         """The modal transform."""
         return self.swm.modal
 
-    def _solve_helmholtz(self, q: Float[Array, "nl Ny Nx"]) -> Float[Array, "nl Ny Nx"]:
-        r"""Solve (Q.G)^{-1}: PV -> pressure via modal Helmholtz.
+    def _solve_helmholtz(
+        self, q: Float[Array, "layer y x"]
+    ) -> Float[Array, "layer y x"]:
+        """(Q G)⁻¹: the pressure of a PV, by one Helmholtz solve per vertical mode.
 
-        Solves (nabla^2 - f0^2 * lambda_m) p_m = q_m per mode.
+        (∇² − f₀² λₘ) p̃ₘ = q̃ₘ, with q̃ = C_lm q and p = C_ml p̃.
         """
-        q_modal = self.modal.to_modal(q)
-        p_modal = pv_inversion(
-            q_modal,
+        # q̃ = C_lm q
+        modal_vorticity = self.modal.to_modal(q)
+        # (∇² − f₀² λₘ) p̃ₘ = q̃ₘ
+        modal_pressure = pv_inversion(
+            modal_vorticity,
             self.grid.spacing("x"),
             self.grid.spacing("y"),
             lambda_=self.helmholtz_lambdas,
             bc=self.poisson_bc,
         )
-        p = self.modal.to_layer(p_modal)
-        return embed(interior(p, self.grid), self.grid)
+        # p = C_ml p̃
+        pressure = self.modal.to_layer(modal_pressure)
+        # p = 0 on the ghost ring
+        inside = interior(pressure, self.grid)
+        return embed(inside, self.grid)
+
+    def _potential_vorticity(self, state: PyTree) -> Float[Array, "layer y x"]:
+        """Q: the PV anomaly q = ζ − f₀ η / H of a shallow-water state."""
+        thickness = values(state.h)
+        # ζ = ∂ₓv − ∂ᵧu
+        relative_vorticity = self.ops.curl(values(state.u), values(state.v))
+        # η = h − H
+        anomaly = einx.subtract(
+            "layer y x, layer -> layer y x", thickness, self.strat.H
+        )
+        # f₀ η / H
+        stretching = einx.divide(
+            "layer y x, layer -> layer y x", self.consts.f0 * anomaly, self.strat.H
+        )
+        # q = ζ − f₀ η / H
+        return relative_vorticity - stretching
 
     def project(self, state: PyTree) -> MultilayerSW2DState:
-        """Project state onto the geostrophic manifold.
+        """The geostrophic state of a shallow-water state, P = G (Q G)⁻¹ Q.
 
-        Implements P = G . (Q.G)^{-1} . Q:
-        1. Q: extract QG potential vorticity from (u, v, h)
-        2. (Q.G)^{-1}: solve Helmholtz for pressure p
-        3. G: reconstruct geostrophic (u_g, v_g, h_g) from p
+        Algorithm:
+            1. Q: the PV anomaly q = ζ − f₀ η / H of (u, v, h).
+            2. (Q G)⁻¹: the pressure p of q, by a modal Helmholtz solve.
+            3. G: the geostrophic (u_g, v_g, h_g) of p.
 
         Args:
-            state: Current state with (h, u, v).
+            state: The state (h, u, v).
 
         Returns:
-            Geostrophically balanced state.
+            The geostrophically balanced state.
+
+        Examples:
+            A state at rest is its own projection:
+
+            >>> import einx
+            >>> import jax.numpy as jnp
+            >>> from sesmax_ocean.qg import ReparameterizedQG
+            >>> from sesmax_ocean.swm import MultilayerSW2DState
+            >>> model = ReparameterizedQG.create(nx=8, ny=8)
+            >>> depths = jnp.array([400.0, 1100.0, 2600.0])
+            >>> h = einx.id("layer -> layer y x", depths, y=10, x=10)
+            >>> zeros = jnp.zeros_like(h)
+            >>> balanced = model.project(MultilayerSW2DState(h=h, u=zeros, v=zeros))
+            >>> bool(jnp.allclose(balanced.h, h)), float(jnp.abs(balanced.u).max())
+            (True, 0.0)
         """
-        h, u, v = values(state.h), values(state.u), values(state.v)
-        f0 = self.consts.f0
-        H = self.strat.H  # (nl,)
+        # --- Q ---
+        potential_vorticity = self._potential_vorticity(state)
 
-        # --- Q: extract PV anomaly ---
-        # q = curl(u, v) - f0 * eta / H  where eta = h - H
-        zeta = self.ops.curl(u, v)
-        eta = h - H[:, None, None]
-        q = zeta - f0 * eta / H[:, None, None]
+        # --- (Q G)⁻¹ ---
+        pressure = self._solve_helmholtz(potential_vorticity)
 
-        # --- (Q.G)^{-1}: PV -> streamfunction via modal Helmholtz ---
-        psi = self._solve_helmholtz(q)
-
-        # --- G: streamfunction -> geostrophic state ---
-        # grad_perp returns (u@U, v@V) = (-dpsi/dy, dpsi/dx) directly
-        u_g, v_g = self.ops.grad_perp(psi, at="T")
-        # h_g = H + f0 * H * (A @ psi)
-        # A @ psi = Cm2l @ (diag(eigenvalues) @ (Cl2m @ psi))
-        psi_modal = self.modal.to_modal(psi)
-        A_psi = self.modal.to_layer(self.modal.eigenvalues[:, None, None] * psi_modal)
-        h_g = H[:, None, None] * (1.0 + f0 * A_psi)
+        # --- G ---
+        # (u_g, v_g) = (−∂ᵧp, ∂ₓp), at U and V
+        zonal_velocity, meridional_velocity = self.ops.grad_perp(pressure, at="T")
+        # p̃ = C_lm p
+        modal_pressure = self.modal.to_modal(pressure)
+        # Λ p̃, with Λ = diag(λₘ)
+        scaled = einx.multiply(
+            "mode, mode y x -> mode y x", self.modal.eigenvalues, modal_pressure
+        )
+        # A p = C_ml Λ C_lm p
+        stretched = self.modal.to_layer(scaled)
+        # h_g = H (1 + f₀ A p)
+        thickness = einx.multiply(
+            "layer, layer y x -> layer y x",
+            self.strat.H,
+            1.0 + self.consts.f0 * stretched,
+        )
 
         return MultilayerSW2DState(
-            h=placed(h_g, state.h, "T"),
-            u=placed(u_g, state.u, "U"),
-            v=placed(v_g, state.v, "V"),
+            h=placed(thickness, state.h, "T"),
+            u=placed(zonal_velocity, state.u, "U"),
+            v=placed(meridional_velocity, state.v, "V"),
         )
 
     @property
     def terms(self) -> Term:
-        """The shallow water model's sum, ``dynamics + wind + viscosity + drag``."""
+        """The shallow water model's sum, dynamics + wind + viscosity + drag."""
         return self.swm.terms
 
     def vector_field(
         self, t: float, state: PyTree, args: PyTree | None = None
     ) -> MultilayerSW2DState:
-        """Compute tendencies using the SWM vector field."""
+        """The tendency of the shallow-water model."""
         return self.swm.vector_field(t, state, args)
 
     def apply_boundary_conditions(self, state: PyTree) -> MultilayerSW2DState:
-        """Apply SWM BCs then project onto the geostrophic manifold."""
-        state = self.swm.apply_boundary_conditions(state)
-        return self.project(state)
+        """The shallow-water boundary conditions, then the geostrophic projection."""
+        filled = self.swm.apply_boundary_conditions(state)
+        return self.project(filled)
 
     def diagnose(self, state: PyTree) -> ReparamQGDiagnostics:
-        """Compute QG diagnostics including ageostrophic velocity."""
-        swm_diag = self.swm.diagnose(state)
-
-        h, u, v = values(state.h), values(state.u), values(state.v)
-        f0 = self.consts.f0
-        H = self.strat.H
-
-        zeta = self.ops.curl(u, v)
-        eta = h - H[:, None, None]
-        q = zeta - f0 * eta / H[:, None, None]
-        psi = self._solve_helmholtz(q)
-
-        # Geostrophic velocity via grad_perp: (u@U, v@V)
-        u_g, v_g = self.ops.grad_perp(psi, at="T")
-
-        # Ageostrophic velocity = total - geostrophic
-        u_ageo = u - u_g
-        v_ageo = v - v_g
+        """The shallow-water diagnostics, the pressure and the ageostrophic velocity."""
+        shallow_water = self.swm.diagnose(state)
+        potential_vorticity = self._potential_vorticity(state)
+        pressure = self._solve_helmholtz(potential_vorticity)
+        # (u_g, v_g) = (−∂ᵧp, ∂ₓp), at U and V
+        zonal_geostrophic, meridional_geostrophic = self.ops.grad_perp(pressure, at="T")
+        # u − u_g
+        zonal_ageostrophic = values(state.u) - zonal_geostrophic
+        # v − v_g
+        meridional_ageostrophic = values(state.v) - meridional_geostrophic
 
         return ReparamQGDiagnostics(
-            energy=swm_diag.energy,
-            total_energy=swm_diag.total_energy,
-            enstrophy=swm_diag.enstrophy,
-            total_enstrophy=swm_diag.total_enstrophy,
-            mass=swm_diag.mass,
-            casimir_q3=swm_diag.casimir_q3,
-            potential_vorticity=swm_diag.potential_vorticity,
-            relative_vorticity=swm_diag.relative_vorticity,
-            kinetic_energy_field=swm_diag.kinetic_energy_field,
-            psi=psi,
-            u_ageostrophic=u_ageo,
-            v_ageostrophic=v_ageo,
+            energy=shallow_water.energy,
+            total_energy=shallow_water.total_energy,
+            enstrophy=shallow_water.enstrophy,
+            total_enstrophy=shallow_water.total_enstrophy,
+            mass=shallow_water.mass,
+            casimir_q3=shallow_water.casimir_q3,
+            potential_vorticity=shallow_water.potential_vorticity,
+            relative_vorticity=shallow_water.relative_vorticity,
+            kinetic_energy_field=shallow_water.kinetic_energy_field,
+            psi=pressure,
+            u_ageostrophic=zonal_ageostrophic,
+            v_ageostrophic=meridional_ageostrophic,
         )
 
     @staticmethod
@@ -288,51 +362,43 @@ class ReparameterizedQG(SumOfTerms):
         check_resolution: bool = True,
         **create_kw: Any,
     ) -> tuple[ReparameterizedQG, Scales]:
-        r"""Build the model from dimensionless numbers instead of SI coefficients.
+        """Build the model from dimensionless numbers instead of SI coefficients.
 
-        Non-dimensional form
-        --------------------
-        Scale set: **advective** (:meth:`sesmax_core.Scales.advective`), with
-        ``L = U = 1`` so that ``T = L/U = 1`` and ``f0 = 1/Ro`` — the
-        same set :meth:`sesmax_ocean.qg.BarotropicQG.from_nondimensional` uses,
-        plus stratification.
+        The scale set is advective (:meth:`sesmax_core.Scales.advective`), with
+        L = U = 1, so that T = L/U = 1 and f₀ = 1/Ro: the same set
+        :meth:`sesmax_ocean.qg.BarotropicQG.from_nondimensional` uses, plus the
+        stratification. The dimensionless numbers and what each sets in ``create``:
 
-        =================  ===============================  ======================
-        Input              Definition                       ``create()`` kwarg
-        =================  ===============================  ======================
-        ``rossby``         :math:`Ro = U/(f_0 L)`           ``f0 = 1/Ro``
-        ``beta_hat``       :math:`\beta L^2/U`               ``beta``
-        ``burger``         :math:`g'_k H_k/(f_0 L)^2`       ``g_prime``
-        ``delta_M``        :math:`(\nu/\beta)^{1/3}/L`       ``lateral_viscosity``
-        ``delta_S``        :math:`\kappa/(\beta L)`           ``bottom_drag``
-        =================  ===============================  ======================
+        - ``rossby``: Ro = U/(f₀ L), which sets ``f0 = 1/Ro``.
+        - ``beta_hat``: β̂ = β L²/U, which sets ``beta``.
+        - ``burger``: Buₖ = g′ₖ Hₖ/(f₀ L)², which sets ``g_prime``.
+        - ``delta_M``: δ_M = (ν/β)^(1/3)/L, which sets ``lateral_viscosity``.
+        - ``delta_S``: δ_S = κ/(β L), which sets ``bottom_drag``.
 
         ``burger`` is the **per-interface** Burger number, which inverts
         to the stratification one-to-one. It is not the per-mode value:
         the deformation radius of vertical mode ``m`` is a combination
         of the interface numbers, and the built model reports the
-        resulting radii as ``model.modal.rossby_radii`` — already in
-        units of ``L``, so directly comparable with ``dx``.
+        resulting radii as ``model.modal.rossby_radii``, already in
+        units of L, so directly comparable with Δx.
 
         Args:
             nx: Interior cells in x.
             ny: Interior cells in y.
-            rossby: Rossby number. Sets ``f0 = 1/Ro``.
-            beta_hat: Dimensionless planetary vorticity gradient.
-            burger: Per-interface Burger numbers, top to bottom.
+            rossby: The Rossby number Ro, which sets f₀ = 1/Ro.
+            beta_hat: β̂, the dimensionless planetary vorticity gradient.
+            burger: The Burger number Buₖ of each interface, top to bottom.
             thickness_ratio: Layer thicknesses relative to the depth
                 scale. Same length as ``burger``.
-            delta_M: Munk-layer width as a fraction of ``L``.
-            delta_S: Stommel-layer width as a fraction of ``L``.
-            wind_hat: Dimensionless wind amplitude
-                :math:`\\tau_0 L/(U^2 H_1)`. One power of ``L``, not two:
-                this model's right-hand side is
+            delta_M: δ_M, the Munk-layer width as a fraction of L.
+            delta_S: δ_S, the Stommel-layer width as a fraction of L.
+            wind_hat: The dimensionless wind amplitude τ̂ = τ₀ L/(U² H₁).
+                One power of L, not two: this model's right-hand side is
                 :class:`MultilayerShallowWater2D`'s *momentum* equation,
-                whose tendency scale is :math:`U^2/L`. The :math:`L^2`
-                group belongs to :class:`BaroclinicQG`, which advances a
-                PV tendency instead. Defaults to ``beta_hat``, the
-                Sverdrup-balanced value.
-            aspect: ``Ly / Lx``; the domain is ``Lx = 1``.
+                whose tendency scale is U²/L. The L² group belongs to
+                :class:`BaroclinicQG`, which advances a PV tendency
+                instead. Defaults to β̂, the Sverdrup-balanced value.
+            aspect: L_y / L_x; the domain is L_x = 1.
             check_resolution: Run the Munk, Stommel and deformation
                 radius guards.
             **create_kw: Forwarded to :meth:`create`.
@@ -345,6 +411,23 @@ class ReparameterizedQG(SumOfTerms):
             AssertionFailedError: If ``check_resolution`` is set and the
                 grid cannot resolve a boundary layer or the first
                 internal deformation radius.
+
+        Examples:
+            Two layers with one interface Burger number each:
+
+            >>> from sesmax_ocean.qg import ReparameterizedQG
+            >>> model, scales = ReparameterizedQG.from_nondimensional(
+            ...     nx=16,
+            ...     ny=16,
+            ...     rossby=0.1,
+            ...     beta_hat=1.0,
+            ...     burger=(1.0, 0.01),
+            ...     thickness_ratio=(0.5, 0.5),
+            ...     delta_M=0.0,
+            ...     check_resolution=False,
+            ... )
+            >>> model.consts.n_layers, scales.kind
+            (2, 'advective')
         """
         context = "ReparameterizedQG.from_nondimensional"
         reject_derived_kwargs(
@@ -382,19 +465,29 @@ class ReparameterizedQG(SumOfTerms):
 
         # The wind group is a *stress* here, but the default is chosen
         # for a unit Sverdrup interior velocity, which balances the
-        # stress *curl*: beta v = curl(tau) / H_1. The underlying SWM
-        # profile is tau_x = -cos(2 pi y / Ly) (or -cos(pi y / Ly)),
-        # whose curl has amplitude 2 pi / Ly (or pi / Ly), so passing
-        # beta_hat straight through overshot by that factor.
+        # stress *curl*: β v = curl τ / H₁. The underlying SWM profile
+        # is τₓ = −cos(2πy / L_y) (or −cos(πy / L_y)), whose curl has
+        # amplitude 2π / L_y (or π / L_y), so passing β̂ straight
+        # through overshot by that factor.
         # ``BaroclinicQG`` needs no such division: its stored forcing
         # is already a curl.
         if wind_hat is None:
             profile = create_kw.get("wind_profile", "doublegyre")
             wavenumber = math.pi if profile == "single" else 2.0 * math.pi
+            # τ̂ = β̂ L_y / k, with k = π for one gyre and 2π for two
             stress_hat = beta_hat * aspect / wavenumber
         else:
             stress_hat = wind_hat
 
+        # ν = δ_M³ β̂
+        viscosity = delta_M**3 * beta_hat
+        # κ = δ_S β̂
+        drag = delta_S * beta_hat
+        # The RHS applies the wind as τ₀ F / H₁, so the dimensionless group
+        # τ̂ = τ₀ L / (U² H₁) maps to a kwarg carrying the top-layer
+        # thickness. (At unit scales the two spellings of the group coincide;
+        # the power of L matters when converting a dimensional configuration.)
+        wind_amplitude = stress_hat * thickness[0]
         model = ReparameterizedQG.create(
             nx=nx,
             ny=ny,
@@ -405,14 +498,9 @@ class ReparameterizedQG(SumOfTerms):
             n_layers=len(thickness),
             H=thickness,
             g_prime=g_prime,
-            lateral_viscosity=delta_M**3 * beta_hat,
-            bottom_drag=delta_S * beta_hat,
-            # The RHS applies the wind as tau0 * F / H[0], so the
-            # dimensionless group tau_hat = tau0 L / (U**2 H_1) maps to
-            # a kwarg carrying the top-layer thickness. (At unit scales
-            # the two spellings of the group coincide; the power of L
-            # matters when converting a dimensional configuration.)
-            wind_amplitude=stress_hat * thickness[0],
+            lateral_viscosity=viscosity,
+            bottom_drag=drag,
+            wind_amplitude=wind_amplitude,
             # g is the first interface's reduced gravity here, as in
             # the returned scales. Left at the 9.81 default, the model
             # constants would disagree with its own stratification and
@@ -424,10 +512,9 @@ class ReparameterizedQG(SumOfTerms):
         )
         # g is the *first interface's* reduced gravity, not standard
         # gravity: these scales describe the nondimensional model,
-        # where the surface-mode gravity is g_prime[0]. Leaving it
-        # at 9.81 would make scales.burger disagree with burger[0]
-        # and put the thickness-anomaly scale f0 U L / g out by the
-        # ratio between them.
+        # where the surface-mode gravity is g′₁. Leaving it at 9.81
+        # would make scales.burger disagree with burger[0] and put the
+        # thickness-anomaly scale f₀ U L / g out by the ratio between them.
         scales = Scales.advective(L=1.0, U=1.0, f0=f0, H=thickness[0], g=g_prime[0])
 
         if check_resolution:
@@ -476,16 +563,16 @@ class ReparameterizedQG(SumOfTerms):
             ny: Number of interior cells in y.
             Lx: Domain length in x (m).
             Ly: Domain length in y (m).
-            g: Gravitational acceleration (m/s^2).
-            f0: Reference Coriolis parameter (1/s).
-            beta: Meridional gradient of f (1/(m*s)).
-            n_layers: Number of layers.
-            H: Layer thicknesses (m).
-            g_prime: Reduced gravities (m/s^2).
+            g: The gravitational acceleration g (m/s²).
+            f0: The reference Coriolis parameter f₀ (1/s).
+            beta: β, the meridional gradient of f (1/(m s)).
+            n_layers: The number of layers K.
+            H: The layer thicknesses Hₖ (m).
+            g_prime: The reduced gravities g′ₖ (m/s²).
             stratification: Pre-built ``StratificationProfile``.
-            lateral_viscosity: Harmonic viscosity (m^2/s).
-            bottom_drag: Linear bottom drag (1/s).
-            wind_amplitude: Wind stress amplitude (m/s^2).
+            lateral_viscosity: The harmonic viscosity ν (m²/s).
+            bottom_drag: The linear bottom drag κ (1/s).
+            wind_amplitude: The amplitude τ₀ of the wind stress (m/s²).
             wind_profile: Wind stress pattern.
             bc: Boundary condition type (must be ``"wall"``).
             scheme: Scheme of the face values in the mass equation.
@@ -496,7 +583,22 @@ class ReparameterizedQG(SumOfTerms):
             A ``ReparameterizedQG`` model instance.
 
         Raises:
-            ValueError: If ``bc`` is not ``"wall"``.
+            ConfigurationError: If ``bc`` is not ``"wall"``.
+
+        Examples:
+            >>> from sesmax_ocean.qg import ReparameterizedQG
+            >>> model = ReparameterizedQG.create(nx=8, ny=8)
+            >>> model.consts.n_layers, model.grid.shape
+            (3, (10, 10))
+
+            The projection needs walls:
+
+            >>> ReparameterizedQG.create(
+            ...     bc="periodic"
+            ... )  # doctest: +IGNORE_EXCEPTION_DETAIL
+            Traceback (most recent call last):
+            ...
+            ConfigurationError: ReparameterizedQG requires wall BCs
         """
         if bc != "wall":
             msg = (
