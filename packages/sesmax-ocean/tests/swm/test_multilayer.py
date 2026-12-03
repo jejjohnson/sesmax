@@ -131,7 +131,11 @@ class TestMultilayerSW2DPhysics:
         nl = model.consts.num_layers
         # Set uniform flow in both layers
         u_init = jnp.ones((nl, model.grid.Ny, model.grid.Nx))
-        state0 = MultilayerSW2DState(thickness=state0.thickness, zonal_velocity=u_init, meridional_velocity=state0.meridional_velocity)
+        state0 = MultilayerSW2DState(
+            thickness=state0.thickness,
+            zonal_velocity=u_init,
+            meridional_velocity=state0.meridional_velocity,
+        )
         state0 = model.apply_boundary_conditions(state0)
         tend = model.vector_field(0.0, state0)
         # Bottom layer should have drag term: -kappa * u
@@ -146,7 +150,11 @@ class TestMultilayerSW2DPhysics:
         Ny, Nx = model.grid.Ny, model.grid.Nx
         # Perturb top layer
         h_pert = state0.thickness.at[0, Ny // 2, Nx // 2].add(1.0)
-        state0 = MultilayerSW2DState(thickness=h_pert, zonal_velocity=state0.zonal_velocity, meridional_velocity=state0.meridional_velocity)
+        state0 = MultilayerSW2DState(
+            thickness=h_pert,
+            zonal_velocity=state0.zonal_velocity,
+            meridional_velocity=state0.meridional_velocity,
+        )
         state0 = model.apply_boundary_conditions(state0)
         tend = model.vector_field(0.0, state0)
         # Layer 1 should have nonzero momentum tendency from pressure coupling
@@ -157,7 +165,11 @@ class TestMultilayerSW2DPhysics:
         state0 = _rest_state(model)
         Ny, Nx = model.grid.Ny, model.grid.Nx
         h_pert = state0.thickness.at[0, Ny // 2, Nx // 2].add(1.0)
-        state0 = MultilayerSW2DState(thickness=h_pert, zonal_velocity=state0.zonal_velocity, meridional_velocity=state0.meridional_velocity)
+        state0 = MultilayerSW2DState(
+            thickness=h_pert,
+            zonal_velocity=state0.zonal_velocity,
+            meridional_velocity=state0.meridional_velocity,
+        )
         state0 = model.apply_boundary_conditions(state0)
         tend = model.vector_field(0.0, state0)
         assert jnp.all(jnp.isfinite(tend.thickness))
@@ -177,7 +189,11 @@ class TestMultilayerSW2DBCs:
         state0 = _rest_state(model)
         nl = model.consts.num_layers
         u_init = jnp.ones((nl, model.grid.Ny, model.grid.Nx))
-        state0 = MultilayerSW2DState(thickness=state0.thickness, zonal_velocity=u_init, meridional_velocity=state0.meridional_velocity)
+        state0 = MultilayerSW2DState(
+            thickness=state0.thickness,
+            zonal_velocity=u_init,
+            meridional_velocity=state0.meridional_velocity,
+        )
         state_bc = model.apply_boundary_conditions(state0)
         # u should be zero at x-boundaries. somax's assertion read the ghost
         # column -1; the east wall is the face -2, and gridax fills the ghost
@@ -200,7 +216,11 @@ class TestMultilayerSW2DIntegration:
         state0 = _rest_state(model)
         Ny, Nx = model.grid.Ny, model.grid.Nx
         h_pert = state0.thickness.at[0, Ny // 2, Nx // 2].add(1.0)
-        state0 = MultilayerSW2DState(thickness=h_pert, zonal_velocity=state0.zonal_velocity, meridional_velocity=state0.meridional_velocity)
+        state0 = MultilayerSW2DState(
+            thickness=h_pert,
+            zonal_velocity=state0.zonal_velocity,
+            meridional_velocity=state0.meridional_velocity,
+        )
         sol = model.integrate(state0, t0=0.0, t1=1000.0, dt=10.0)
         assert jnp.all(jnp.isfinite(sol.ys.thickness))
 
@@ -256,7 +276,11 @@ class TestMultilayerSW2DGrad:
         state0 = _rest_state(model)
         Ny, Nx = model.grid.Ny, model.grid.Nx
         h_pert = state0.thickness.at[0, Ny // 2, Nx // 2].add(0.1)
-        state0 = MultilayerSW2DState(thickness=h_pert, zonal_velocity=state0.zonal_velocity, meridional_velocity=state0.meridional_velocity)
+        state0 = MultilayerSW2DState(
+            thickness=h_pert,
+            zonal_velocity=state0.zonal_velocity,
+            meridional_velocity=state0.meridional_velocity,
+        )
 
         @eqx.filter_grad
         def grad_fn(m):
@@ -274,7 +298,9 @@ def _ml_model_state():
     sh = (2, model.grid.Ny, model.grid.Nx)
     h = model.strat.H[:, None, None] * jnp.ones(sh)
     state = model.apply_boundary_conditions(
-        MultilayerSW2DState(thickness=h, zonal_velocity=jnp.zeros(sh), meridional_velocity=jnp.zeros(sh))
+        MultilayerSW2DState(
+            thickness=h, zonal_velocity=jnp.zeros(sh), meridional_velocity=jnp.zeros(sh)
+        )
     )
     return model, state
 
@@ -287,7 +313,7 @@ class TestMultilayerInvariants:
             "mass",
             "total_energy",
             "potential_enstrophy",
-            "casimir_q3",
+            "cubic_casimir",
         }
 
     def test_mass_positive_and_finite(self) -> None:
@@ -332,12 +358,20 @@ def test_multilayer_mass_conserved_tightly() -> None:
     bump = 1.0 * jnp.sin(2 * jnp.pi * key)[None, None, :]
     h0 = model.strat.H[:, None, None] * jnp.ones(sh) + bump
     state0 = model.apply_boundary_conditions(
-        MultilayerSW2DState(thickness=h0, zonal_velocity=jnp.zeros(sh), meridional_velocity=jnp.zeros(sh))
+        MultilayerSW2DState(
+            thickness=h0,
+            zonal_velocity=jnp.zeros(sh),
+            meridional_velocity=jnp.zeros(sh),
+        )
     )
 
     mass0 = jnp.sum(model.diagnose(state0).invariants()["mass"])
     sol = model.integrate(state0, t0=0.0, t1=200.0, dt=10.0)
-    final = MultilayerSW2DState(thickness=sol.ys.thickness[-1], zonal_velocity=sol.ys.zonal_velocity[-1], meridional_velocity=sol.ys.meridional_velocity[-1])
+    final = MultilayerSW2DState(
+        thickness=sol.ys.thickness[-1],
+        zonal_velocity=sol.ys.zonal_velocity[-1],
+        meridional_velocity=sol.ys.meridional_velocity[-1],
+    )
     mass1 = jnp.sum(model.diagnose(final).invariants()["mass"])
 
     rel_drift = float(jnp.abs(mass1 - mass0) / jnp.abs(mass0))
@@ -363,12 +397,20 @@ def test_multilayer_energy_bounded_no_growth() -> None:
     bump = 1.0 * jnp.sin(2 * jnp.pi * key)[None, None, :]
     h0 = model.strat.H[:, None, None] * jnp.ones(sh) + bump
     state0 = model.apply_boundary_conditions(
-        MultilayerSW2DState(thickness=h0, zonal_velocity=jnp.zeros(sh), meridional_velocity=jnp.zeros(sh))
+        MultilayerSW2DState(
+            thickness=h0,
+            zonal_velocity=jnp.zeros(sh),
+            meridional_velocity=jnp.zeros(sh),
+        )
     )
 
     e0 = float(model.diagnose(state0).invariants()["total_energy"])
     sol = model.integrate(state0, t0=0.0, t1=200.0, dt=10.0)
-    final = MultilayerSW2DState(thickness=sol.ys.thickness[-1], zonal_velocity=sol.ys.zonal_velocity[-1], meridional_velocity=sol.ys.meridional_velocity[-1])
+    final = MultilayerSW2DState(
+        thickness=sol.ys.thickness[-1],
+        zonal_velocity=sol.ys.zonal_velocity[-1],
+        meridional_velocity=sol.ys.meridional_velocity[-1],
+    )
     e1 = float(model.diagnose(final).invariants()["total_energy"])
 
     # Allow a small relative tolerance for time-truncation wiggle; the point

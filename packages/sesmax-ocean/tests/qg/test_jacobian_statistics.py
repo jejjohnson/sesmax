@@ -58,7 +58,9 @@ def test_the_pv_fluctuation_at_a_monitor_point_is_the_stored_one() -> None:
             wind_amplitude=0.0,
         )
         q = 1.0e-5 * jax.random.normal(jax.random.key(0), model.grid.shape)
-        state = model.apply_boundary_conditions(BarotropicQGState(potential_vorticity=q))
+        state = model.apply_boundary_conditions(
+            BarotropicQGState(potential_vorticity=q)
+        )
         run = jax.jit(
             lambda s: rollout(
                 model,

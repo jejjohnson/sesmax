@@ -54,7 +54,9 @@ def test_the_rings_sum_to_the_energy_in_physical_space() -> None:
     psi = model.diagnose(state).streamfunction
     weights = model.strat.H / model.strat.H.sum()
     area = model.grid.spacing("x") * model.grid.spacing("y")
-    energy = -0.5 * area * jnp.sum(weights[:, None, None] * psi * state.potential_vorticity)
+    energy = (
+        -0.5 * area * jnp.sum(weights[:, None, None] * psi * state.potential_vorticity)
+    )
     assert float(budget.energy.sum()) == pytest.approx(float(energy), rel=1e-12)
     assert budget.wavenumber.shape == budget.energy.shape
 

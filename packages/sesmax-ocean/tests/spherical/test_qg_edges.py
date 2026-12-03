@@ -31,7 +31,9 @@ def _state(model: SphericalQG, q: np.ndarray) -> SphericalQGState:
 
 
 def _tendency(model: SphericalQG, q: np.ndarray) -> np.ndarray:
-    return np.asarray(model.vector_field(0.0, _state(model, q)).potential_vorticity)[1:-1, 1:-1]
+    return np.asarray(model.vector_field(0.0, _state(model, q)).potential_vorticity)[
+        1:-1, 1:-1
+    ]
 
 
 @pytest.mark.parametrize("scheme", [Upwind(1), WENO(5)], ids=["upwind1", "weno5"])

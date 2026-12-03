@@ -120,7 +120,7 @@ def _boundary_layer_inputs(model: Any, check: str) -> tuple[Any, float, float]:
             f"{check}: model {type(model).__name__!r} lacks params/consts/grid; "
             f"this check applies to beta-plane QG models."
         )
-    beta = getattr(consts, "beta", None)
+    beta = getattr(consts, "coriolis_gradient", None)
     if beta is None:
         raise AssertionFailedError(
             f"{check}: model {type(model).__name__!r} does not expose "
@@ -401,7 +401,7 @@ def check_deformation_radius(
         )
     g_prime = getattr(strat, "g_prime", None)
     H = getattr(strat, "H", None)
-    f0 = getattr(consts, "f0", None)
+    f0 = getattr(consts, "coriolis_parameter", None)
     if g_prime is None or H is None or f0 is None:
         raise AssertionFailedError(
             f"deformation_radius: model {type(model).__name__!r} does not "
@@ -522,7 +522,7 @@ def check_equatorial_deformation_radius(
 
         >>> from sesmax_ocean.resolution import check_equatorial_deformation_radius
         >>> from sesmax_ocean.spherical import SphericalSWM
-        >>> fine = SphericalSWM.create(nx=128, ny=64, H0=4000.0)
+        >>> fine = SphericalSWM.create(nx=128, ny=64, mean_depth=4000.0)
         >>> check_equatorial_deformation_radius(None, fine)
         >>> coarse = SphericalSWM.create(nx=32, ny=16)
         >>> check = check_equatorial_deformation_radius
@@ -542,13 +542,13 @@ def check_equatorial_deformation_radius(
         )
     missing = [
         name
-        for name in ("gravity", "H0", "omega", "radius")
+        for name in ("gravity", "mean_depth", "rotation_rate", "planet_radius")
         if getattr(consts, name, None) is None
     ]
     if missing or not isinstance(grid, SphericalCGrid2D):
         raise AssertionFailedError(
             f"equatorial_deformation_radius: model {type(model).__name__!r} "
-            f"does not expose consts.gravity / H0 / omega / radius on a "
+            f"does not expose consts.gravity / mean_depth / rotation_rate / planet_radius on a "
             f"spherical grid (missing {missing or ['a spherical grid']}); "
             f"cannot compute L_eq. Barotropic QG is rigid-lid and has no "
             f"gravity-wave deformation radius — drop this check for it."
@@ -557,7 +557,11 @@ def check_equatorial_deformation_radius(
     depth = float(consts.mean_depth)
     omega = abs(float(consts.rotation_rate))
     radius = float(consts.planet_radius)
-    for name, value in (("gravity", g), ("H0", depth), ("omega", omega)):
+    for name, value in (
+        ("gravity", g),
+        ("mean_depth", depth),
+        ("rotation_rate", omega),
+    ):
         if value <= 0.0:
             raise AssertionFailedError(
                 f"equatorial_deformation_radius: consts.{name} is "

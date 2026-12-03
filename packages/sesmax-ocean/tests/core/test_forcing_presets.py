@@ -132,7 +132,9 @@ class TestVectorDivFreeForcing:
 
         zeros = jnp.zeros(tuple(domain.Nx))
         state = UVH(u=zeros, v=zeros, h=zeros)
-        term = ForcingTerm(vf, place=add_vector_to(("u", "v")))
+        term = ForcingTerm(
+            vf, place=add_vector_to(("zonal_velocity", "meridional_velocity"))
+        )
         tendency = term(0.0, state)
         field = vf(0.0)
         np.testing.assert_allclose(tendency.zonal_velocity, field[0], atol=1e-6)

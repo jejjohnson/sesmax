@@ -54,6 +54,22 @@ from sesmax_core.fields import values
 
 #: The one-cell ghost halo dropped from every reduction (matches ``diagnose``).
 _INTERIOR = (slice(1, -1), slice(1, -1))
+#: A field's name in sesmax-ocean's states, then its short name in the toy states
+#: of sesmax-testing, which the metrics also serve.
+_FIELD_NAMES = {
+    "thickness": ("thickness", "h"),
+    "zonal_velocity": ("zonal_velocity", "u"),
+    "meridional_velocity": ("meridional_velocity", "v"),
+    "potential_vorticity": ("potential_vorticity", "q"),
+}
+
+
+def _field(state: State, name: str) -> Any:
+    """The field ``name`` of ``state`` under either of its names, or ``None``."""
+    for candidate in _FIELD_NAMES[name]:
+        if hasattr(state, candidate):
+            return getattr(state, candidate)
+    return None
 
 
 def _interior(
@@ -226,14 +242,18 @@ def geostrophic_imbalance(model: Any, state: State) -> Float[Array, ""]:
         >>> from sesmax_ocean.swm import NonlinearShallowWater2D, NonlinearSW2DState
         >>> model = NonlinearShallowWater2D.create(nx=8, ny=8)
         >>> h = jnp.full(model.grid.shape, 100.0)
-        >>> rest = NonlinearSW2DState(h=h, u=jnp.zeros_like(h), v=jnp.zeros_like(h))
+        >>> rest = NonlinearSW2DState(
+        ...     thickness=h,
+        ...     zonal_velocity=jnp.zeros_like(h),
+        ...     meridional_velocity=jnp.zeros_like(h),
+        ... )
         >>> float(geostrophic_imbalance(model, rest))
         0.0
     """
     thickness, zonal, meridional = (
-        values(state.thickness),
-        values(state.zonal_velocity),
-        values(state.meridional_velocity),
+        values(_field(state, "thickness")),
+        values(_field(state, "zonal_velocity")),
+        values(_field(state, "meridional_velocity")),
     )
     imbalance = skill.geostrophic_imbalance(
         zonal,
@@ -289,11 +309,13 @@ def qg_balance_residual(model: Any, state: State) -> Float[Array, ""]:
         >>> from sesmax_ocean.eval import qg_balance_residual
         >>> from sesmax_ocean.qg import BarotropicQG, BarotropicQGState
         >>> model = BarotropicQG.create(nx=8, ny=8)
-        >>> rest = BarotropicQGState(q=jnp.zeros(model.grid.shape))
+        >>> rest = BarotropicQGState(
+        ...     potential_vorticity=jnp.zeros(model.grid.shape)
+        ... )
         >>> float(qg_balance_residual(model, rest))
         0.0
     """
-    vorticity = values(state.potential_vorticity)
+    vorticity = values(_field(state, "potential_vorticity"))
     # ψ = ∇⁻² q
     streamfunction = model._invert_pv(vorticity)
     solved = pv_unknowns(model)
@@ -332,9 +354,11 @@ def pv_unknowns(model: Any) -> tuple[slice, slice]:
 
 def _is_fluid_state(state: State) -> bool:
     """A 2D C-grid velocity state we can compute field metrics for."""
-    if not (hasattr(state, "u") and hasattr(state, "v")):
+    zonal = _field(state, "zonal_velocity")
+    meridional = _field(state, "meridional_velocity")
+    if zonal is None or meridional is None:
         return False
-    return state.zonal_velocity.ndim == 2 and state.meridional_velocity.ndim == 2
+    return zonal.ndim == 2 and meridional.ndim == 2
 
 
 def _supports_qg_balance(model: Any, state: State) -> bool:
@@ -344,15 +368,17 @@ def _supports_qg_balance(model: Any, state: State) -> bool:
     residual assumes; baroclinic / reparameterized QG (3-D PV, modal-Helmholtz
     inversion with a stretching term) are excluded.
     """
-    q = getattr(state, "q", None)
-    return q is not None and q.ndim == 2 and hasattr(model, "_invert_pv")
+    vorticity = _field(state, "potential_vorticity")
+    return (
+        vorticity is not None and vorticity.ndim == 2 and hasattr(model, "_invert_pv")
+    )
 
 
 def _supports_geostrophy(model: Any, state: State) -> bool:
     """Whether the model exposes the pieces ``geostrophic_imbalance`` needs."""
     consts = getattr(model, "consts", None)
     return (
-        hasattr(state, "h")
+        _field(state, "thickness") is not None
         and hasattr(model, "f_field")
         and consts is not None
         and hasattr(consts, "gravity")
@@ -400,7 +426,11 @@ def compute_eval_metrics(model: Any, state: State) -> dict[str, float]:
         >>> from sesmax_ocean.swm import NonlinearShallowWater2D, NonlinearSW2DState
         >>> model = NonlinearShallowWater2D.create(nx=8, ny=8)
         >>> h = jnp.full(model.grid.shape, 100.0)
-        >>> rest = NonlinearSW2DState(h=h, u=jnp.zeros_like(h), v=jnp.zeros_like(h))
+        >>> rest = NonlinearSW2DState(
+        ...     thickness=h,
+        ...     zonal_velocity=jnp.zeros_like(h),
+        ...     meridional_velocity=jnp.zeros_like(h),
+        ... )
         >>> metrics = compute_eval_metrics(model, rest)
         >>> metrics["rms_divergence"], "invariant_mass" in metrics
         (0.0, True)
@@ -440,7 +470,9 @@ def compute_eval_metrics(model: Any, state: State) -> dict[str, float]:
     if not _is_fluid_state(state):
         return out
 
-    zonal, meridional, ops, grid = state.zonal_velocity, state.meridional_velocity, model.ops, model.grid
+    zonal = _field(state, "zonal_velocity")
+    meridional = _field(state, "meridional_velocity")
+    ops, grid = model.ops, model.grid
     out["rms_divergence"] = float(rms_divergence(zonal, meridional, ops))
     out["total_enstrophy"] = float(total_enstrophy(zonal, meridional, ops, grid))
     out["kinetic_energy"] = float(kinetic_energy(zonal, meridional, grid))

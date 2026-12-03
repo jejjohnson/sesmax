@@ -152,7 +152,9 @@ class TestBaroclinicQG:
         )
         # Set non-zero PV so psi is non-zero and drag acts
         q0 = 0.01 * jnp.ones((2, model.grid.Ny, model.grid.Nx))
-        state0 = model.apply_boundary_conditions(BaroclinicQGState(potential_vorticity=q0))
+        state0 = model.apply_boundary_conditions(
+            BaroclinicQGState(potential_vorticity=q0)
+        )
         tendency = model.vector_field(0.0, state0)
         # Bottom layer tendency should include drag contribution
         # (top layer has only advection, bottom has advection + drag)
@@ -222,8 +224,12 @@ class TestBaroclinicQG:
         @eqx.filter_jit
         def advance(m, q):
             def step(qf, _):
-                dq = m.vector_field(0.0, BaroclinicQGState(potential_vorticity=qf)).potential_vorticity
-                qf = m.apply_boundary_conditions(BaroclinicQGState(potential_vorticity=qf + dt * dq)).potential_vorticity
+                dq = m.vector_field(
+                    0.0, BaroclinicQGState(potential_vorticity=qf)
+                ).potential_vorticity
+                qf = m.apply_boundary_conditions(
+                    BaroclinicQGState(potential_vorticity=qf + dt * dq)
+                ).potential_vorticity
                 return qf, None
 
             qf, _ = jax.lax.scan(step, q, None, length=1000)
@@ -245,7 +251,9 @@ class TestBaroclinicQG:
             g_prime=(9.81, 0.025),
         )
         q0 = jnp.ones((2, model.grid.Ny, model.grid.Nx))
-        state = model.apply_boundary_conditions(BaroclinicQGState(potential_vorticity=q0))
+        state = model.apply_boundary_conditions(
+            BaroclinicQGState(potential_vorticity=q0)
+        )
         # The walls are zero
         assert jnp.allclose(state.potential_vorticity[:, 0, :], 0.0)
         assert jnp.allclose(state.potential_vorticity[:, -2, :], 0.0)
@@ -340,7 +348,9 @@ class TestBaroclinicQG:
             g_prime=(9.81, 0.025),
         )
         diag = model.diagnose(
-            BaroclinicQGState(potential_vorticity=jnp.zeros((2, model.grid.Ny, model.grid.Nx)))
+            BaroclinicQGState(
+                potential_vorticity=jnp.zeros((2, model.grid.Ny, model.grid.Nx))
+            )
         )
         finite_radii = diag.rossby_radii[jnp.isfinite(diag.rossby_radii)]
         assert finite_radii.size > 0

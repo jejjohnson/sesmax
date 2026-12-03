@@ -155,7 +155,11 @@ def test_the_wind_drives_no_flow_on_land(name: str) -> None:
     scenario = _with(_base(), mask=_island(), **fields)
     model, state = MODELS[name].build(scenario, _model(name))
     tendency = model.vector_field(0.0, state)
-    pairs = [("u", "U"), ("v", "V")] if name in FACE_WIND else [("q", "T")]
+    pairs = (
+        [("zonal_velocity", "U"), ("meridional_velocity", "V")]
+        if name in FACE_WIND
+        else [("q", "T")]
+    )
     for field, point in pairs:
         value = np.asarray(getattr(tendency, field))
         wet = np.asarray(model.mask.wet(at=point))

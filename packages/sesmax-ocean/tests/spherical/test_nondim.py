@@ -217,7 +217,12 @@ class TestEquivalenceWithTheDimensionalModel:
             **overrides,
         }
         dimensional = SphericalSWM.create(
-            planet_radius=RADIUS, rotation_rate=OMEGA_EARTH, g=GRAVITY, mean_depth=DEPTH, **physical, **GRID
+            planet_radius=RADIUS,
+            rotation_rate=OMEGA_EARTH,
+            g=GRAVITY,
+            mean_depth=DEPTH,
+            **physical,
+            **GRID,
         )
         velocity = f0 * RADIUS * self.rossby
         nondimensional, scales = SphericalSWM.from_nondimensional(
@@ -239,7 +244,9 @@ class TestEquivalenceWithTheDimensionalModel:
         u = velocity_unit * 0.01 * rng.randn(*shape)
         v = velocity_unit * 0.01 * rng.randn(*shape)
         dimensional = SphericalSWMState(
-            thickness=jnp.asarray(h), zonal_velocity=jnp.asarray(u), meridional_velocity=jnp.asarray(v)
+            thickness=jnp.asarray(h),
+            zonal_velocity=jnp.asarray(u),
+            meridional_velocity=jnp.asarray(v),
         )
         nondimensional = SphericalSWMState(
             thickness=jnp.asarray(h / DEPTH),
@@ -301,7 +308,9 @@ class TestQGEquivalence:
         state_n = nondimensional.apply_boundary_conditions(
             SphericalQGState(potential_vorticity=jnp.asarray(q / OMEGA_EARTH))
         )
-        rescaled = dimensional.vector_field(0.0, state_d).potential_vorticity / OMEGA_EARTH**2
+        rescaled = (
+            dimensional.vector_field(0.0, state_d).potential_vorticity / OMEGA_EARTH**2
+        )
         got = nondimensional.vector_field(0.0, state_n).potential_vorticity
         assert relative(rescaled[INTERIOR], got[INTERIOR]) < 1e-3
 

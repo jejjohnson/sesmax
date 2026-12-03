@@ -85,7 +85,7 @@ def _mirror_state(fields: dict[str, np.ndarray], axis: str) -> dict[str, np.ndar
     k = -1 if axis == "x" else -2
     normal, along = ("u", "v") if axis == "x" else ("v", "u")
     return {
-        "h": _mirrored(fields["h"], k, False),
+        "h": _mirrored(fields["thickness"], k, False),
         normal: -_mirrored(fields[normal], k, True),
         along: _mirrored(fields[along], k, False),
     }
@@ -141,10 +141,14 @@ def test_the_coriolis_term_of_a_uniform_flow(name) -> None:
             lambda m: m.params.lateral_viscosity, model, jnp.asarray(0.0)
         )
         state = state_class(
-            thickness=jnp.full(shape, 500.0), zonal_velocity=jnp.full(shape, 0.1), meridional_velocity=jnp.zeros(shape)
+            thickness=jnp.full(shape, 500.0),
+            zonal_velocity=jnp.full(shape, 0.1),
+            meridional_velocity=jnp.zeros(shape),
         )
         state = model.apply_boundary_conditions(state)
-        dv_dt = np.asarray(model.vector_field(0.0, state).meridional_velocity)[..., 6, 1:-1]
+        dv_dt = np.asarray(model.vector_field(0.0, state).meridional_velocity)[
+            ..., 6, 1:-1
+        ]
     expected = np.full(NX, -0.1 * F0)
     expected[[0, -1]] /= 2.0
     np.testing.assert_allclose(
@@ -159,11 +163,15 @@ def test_the_potential_vorticity_on_walls_and_coasts() -> None:
         model = _box("nonlinear", F0, wet)
         fields = _random_state("nonlinear", wet)
         # What is on land is not read.
-        fields["h"][4:7, 6:10] = np.nan
+        fields["thickness"][4:7, 6:10] = np.nan
         state = model.apply_boundary_conditions(
             NonlinearSW2DState(**{k: jnp.asarray(x) for k, x in fields.items()})
         )
-        q = np.asarray(model._potential_vorticity(state.zonal_velocity, state.meridional_velocity, state.thickness))
+        q = np.asarray(
+            model._potential_vorticity(
+                state.zonal_velocity, state.meridional_velocity, state.thickness
+            )
+        )
         h = np.asarray(state.thickness)
     # the south-western corner of the box, a wall, the corner of the island and
     # its side
@@ -205,7 +213,8 @@ def test_no_friction_along_a_straight_coast(name) -> None:
         )
         state = viscous.apply_boundary_conditions(state)
         difference = np.asarray(
-            viscous.vector_field(0.0, state).zonal_velocity - inviscid.vector_field(0.0, state).zonal_velocity
+            viscous.vector_field(0.0, state).zonal_velocity
+            - inviscid.vector_field(0.0, state).zonal_velocity
         )
     np.testing.assert_array_equal(difference, 0.0)
 
@@ -244,7 +253,7 @@ def test_the_gradient_is_finite_with_no_thickness_on_land() -> None:
     model = _box("nonlinear", F0, wet)
     fields = _random_state("nonlinear", wet)
     state = NonlinearSW2DState(
-        thickness=jnp.asarray(np.where(wet, fields["h"], 0.0)),
+        thickness=jnp.asarray(np.where(wet, fields["thickness"], 0.0)),
         zonal_velocity=jnp.asarray(fields["u"]),
         meridional_velocity=jnp.asarray(fields["v"]),
     )

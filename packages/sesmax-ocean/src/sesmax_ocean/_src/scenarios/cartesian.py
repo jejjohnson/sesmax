@@ -106,8 +106,8 @@ def _box(name: str, scenario: Scenario) -> dict[str, Any]:
         "ny": geometry.ny,
         "Lx": geometry.Lx,
         "Ly": geometry.Ly,
-        "f0": scenario.constants.coriolis_parameter,
-        "beta": scenario.constants.coriolis_gradient,
+        "coriolis_parameter": scenario.constants.coriolis_parameter,
+        "coriolis_gradient": scenario.constants.coriolis_gradient,
     }
     if "tau_x" in names or "tau_y" in names:
         box["wind_amplitude"] = 1.0
@@ -205,19 +205,21 @@ def _jet(
 def _nonlinear_swm(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, State]:
     name = "nonlinear_swm"
     no_layers(name, spec)
-    params = model_params(name, spec, {"H0": float, **_SHALLOW_WATER})
-    H0 = params.setdefault("H0", 1000.0)
+    params = model_params(name, spec, {"mean_depth": float, **_SHALLOW_WATER})
+    mean_depth = params.setdefault("mean_depth", 1000.0)
     box = _box(name, scenario)
-    model = NonlinearShallowWater2D.create(**box, g=scenario.constants.gravity, **params)
+    model = NonlinearShallowWater2D.create(
+        **box, g=scenario.constants.gravity, **params
+    )
     model = _closed(name, model)
     model = _with_wind(name, model, scenario, _FACE_WIND)
     rest = jnp.zeros((model.grid.Ny, model.grid.Nx))
     match starts_from(name, scenario, "at_rest", "jet", "gaussian_eddy"):
         case "at_rest":
-            h, u, v = rest + H0, rest, rest
+            h, u, v = rest + mean_depth, rest, rest
         case "jet":
             u, v = _jet(name, scenario, model, box, speed=1.0)
-            h = rest + H0
+            h = rest + mean_depth
         case _:
             Lx, Ly = box["Lx"], box["Ly"]
             number = initial_params(
@@ -227,19 +229,25 @@ def _nonlinear_swm(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, 
             )
             h = gaussian_blob(
                 model.grid,
-                H0=H0,
+                H0=mean_depth,
                 amplitude=number["amplitude"],
                 center=(number["x0"], number["y0"]),
                 width=number["sigma"],
             )
             u, v = rest, rest
-    return model, NonlinearSW2DState(thickness=h, zonal_velocity=u, meridional_velocity=v)
+    return model, NonlinearSW2DState(
+        thickness=h, zonal_velocity=u, meridional_velocity=v
+    )
 
 
 def _resting_layers(model: Any) -> MultilayerSW2DState:
     grid = model.grid
     h = einx.id("layer -> layer y x", model.strat.H, y=grid.Ny, x=grid.Nx)
-    return MultilayerSW2DState(thickness=h, zonal_velocity=jnp.zeros_like(h), meridional_velocity=jnp.zeros_like(h))
+    return MultilayerSW2DState(
+        thickness=h,
+        zonal_velocity=jnp.zeros_like(h),
+        meridional_velocity=jnp.zeros_like(h),
+    )
 
 
 def _multilayer_nonlinear_swm(
@@ -265,7 +273,9 @@ def _multilayer_nonlinear_swm(
         signs = jnp.asarray([1.0, -1.0])[jnp.arange(len(H)) % 2]
         u = einx.multiply("layer, y x -> layer y x", signs, jet)
         v = einx.id("y x -> layer y x", wave, layer=len(H))
-        state = MultilayerSW2DState(thickness=state.thickness, zonal_velocity=u, meridional_velocity=v)
+        state = MultilayerSW2DState(
+            thickness=state.thickness, zonal_velocity=u, meridional_velocity=v
+        )
     return model, state
 
 
@@ -315,7 +325,9 @@ def _barotropic_qg(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, 
     )
     model = _with_wind(name, model, scenario, _CURL_WIND)
     if kind == "random_vorticity":
-        return model, BarotropicQGState(potential_vorticity=_random_vorticity(name, scenario, model))
+        return model, BarotropicQGState(
+            potential_vorticity=_random_vorticity(name, scenario, model)
+        )
     return model, _no_vorticity(model)
 
 
@@ -346,7 +358,9 @@ def _random_vorticity(
 
 
 def _no_vorticity(model: BarotropicQG) -> BarotropicQGState:
-    return BarotropicQGState(potential_vorticity=jnp.zeros((model.grid.Ny, model.grid.Nx)))
+    return BarotropicQGState(
+        potential_vorticity=jnp.zeros((model.grid.Ny, model.grid.Nx))
+    )
 
 
 #: The keys of ``scenario.nondim``, and the arguments they are. ``munk`` and

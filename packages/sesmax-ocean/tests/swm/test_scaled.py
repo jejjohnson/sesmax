@@ -25,7 +25,13 @@ class TestEquivalenceShallowWater:
     @pytest.fixture
     def inner(self):
         return NonlinearShallowWater2D.create(
-            nx=24, ny=24, Lx=1e6, Ly=1e6, coriolis_parameter=1e-4, mean_depth=500.0, lateral_viscosity=50.0
+            nx=24,
+            ny=24,
+            Lx=1e6,
+            Ly=1e6,
+            coriolis_parameter=1e-4,
+            mean_depth=500.0,
+            lateral_viscosity=50.0,
         )
 
     @pytest.fixture

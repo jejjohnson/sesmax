@@ -44,7 +44,9 @@ class EnergyBudget(eqx.Module):
         >>> model = BaroclinicQG.create(nx=16, ny=16, wind_amplitude=1e-9)
         >>> key = jax.random.key(0)
         >>> q = 1e-6 * jax.random.normal(key, (3, *model.grid.shape))
-        >>> state = model.apply_boundary_conditions(BaroclinicQGState(q=q))
+        >>> state = model.apply_boundary_conditions(
+        ...     BaroclinicQGState(potential_vorticity=q)
+        ... )
         >>> budget = spectral_energy_budget(model, state)
         >>> budget.energy.shape == budget.wavenumber.shape
         True
@@ -113,7 +115,9 @@ def spectral_energy_budget(model: BaroclinicQG, state: PyTree) -> EnergyBudget:
         >>> model = BaroclinicQG.create(nx=16, ny=16, wind_amplitude=1e-9)
         >>> key = jax.random.key(0)
         >>> q = 1e-6 * jax.random.normal(key, (3, *model.grid.shape))
-        >>> state = model.apply_boundary_conditions(BaroclinicQGState(q=q))
+        >>> state = model.apply_boundary_conditions(
+        ...     BaroclinicQGState(potential_vorticity=q)
+        ... )
         >>> budget = spectral_energy_budget(model, state)
         >>> largest = max(
         ...     float(jnp.abs(term).max()) for term in budget.terms.values()
@@ -123,7 +127,9 @@ def spectral_energy_budget(model: BaroclinicQG, state: PyTree) -> EnergyBudget:
 
         A state at rest has no energy:
 
-        >>> rest = BaroclinicQGState(q=jnp.zeros((3, *model.grid.shape)))
+        >>> rest = BaroclinicQGState(
+        ...     potential_vorticity=jnp.zeros((3, *model.grid.shape))
+        ... )
         >>> float(jnp.abs(spectral_energy_budget(model, rest).energy).max())
         0.0
     """

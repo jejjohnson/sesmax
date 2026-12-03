@@ -227,14 +227,24 @@ class TestGuardsOnDimensionalModels:
         # delta_M = (nu/beta)^(1/3) = (1e3/1.6e-11)^(1/3) ~ 3.97e4 m,
         # dx = 1e6/16 = 6.25e4 m -> 0.63 cells: unresolved.
         model = BarotropicQG.create(
-            nx=16, ny=16, Lx=1e6, Ly=1e6, coriolis_gradient=1.6e-11, lateral_viscosity=1e3
+            nx=16,
+            ny=16,
+            Lx=1e6,
+            Ly=1e6,
+            coriolis_gradient=1.6e-11,
+            lateral_viscosity=1e3,
         )
         with pytest.raises(AssertionFailedError, match="munk_width check FAILED"):
             check_munk_width(None, model)
 
     def test_munk_guard_passes_on_a_fine_dimensional_grid(self):
         model = BarotropicQG.create(
-            nx=256, ny=256, Lx=1e6, Ly=1e6, coriolis_gradient=1.6e-11, lateral_viscosity=1e3
+            nx=256,
+            ny=256,
+            Lx=1e6,
+            Ly=1e6,
+            coriolis_gradient=1.6e-11,
+            lateral_viscosity=1e3,
         )
         check_munk_width(None, model)
 
@@ -249,7 +259,9 @@ class TestGuardsOnDimensionalModels:
             check_stommel_width(None, model)
 
     def test_f_plane_has_no_boundary_layer(self):
-        model = BarotropicQG.create(nx=64, ny=64, coriolis_gradient=0.0, lateral_viscosity=1e3)
+        model = BarotropicQG.create(
+            nx=64, ny=64, coriolis_gradient=0.0, lateral_viscosity=1e3
+        )
         with pytest.raises(AssertionFailedError, match=r"consts\.beta is zero"):
             check_munk_width(None, model)
 
@@ -266,7 +278,12 @@ class TestGuardsOnDimensionalModels:
         from gauss_flows_maps.reparam import Reparametrised
 
         model = BarotropicQG.create(
-            nx=16, ny=16, Lx=1e6, Ly=1e6, coriolis_gradient=1.6e-11, lateral_viscosity=1e3
+            nx=16,
+            ny=16,
+            Lx=1e6,
+            Ly=1e6,
+            coriolis_gradient=1.6e-11,
+            lateral_viscosity=1e3,
         )
         wrapped = eqx.tree_at(
             lambda m: m.params.lateral_viscosity,
@@ -339,14 +356,16 @@ class TestDimensionalEquivalence:
         kappa = float(dim.params.bottom_drag)
         assert (nu / beta) ** (1 / 3) / self.L == pytest.approx(self.DELTA_M, rel=1e-4)
         assert kappa / (beta * self.L) == pytest.approx(self.DELTA_S, rel=1e-4)
-        assert self.U / (float(dim.consts.coriolis_parameter) * self.L) == pytest.approx(
-            self.ROSSBY, rel=1e-6
-        )
+        assert self.U / (
+            float(dim.consts.coriolis_parameter) * self.L
+        ) == pytest.approx(self.ROSSBY, rel=1e-6)
 
     def test_trajectories_agree_under_the_scales_mapping(self):
         dim = self.dimensional_model()
         nd, _ = self.nondimensional_model()
-        scales = Scales.advective(L=self.L, U=self.U, f0=float(dim.consts.coriolis_parameter))
+        scales = Scales.advective(
+            L=self.L, U=self.U, f0=float(dim.consts.coriolis_parameter)
+        )
         transform = StateAffine.from_scales(BarotropicQGState, scales)
 
         q_scale = scales.vorticity
@@ -372,12 +391,16 @@ class TestDimensionalEquivalence:
     def test_the_two_runs_are_not_trivially_equal(self):
         """Guard against the comparison passing because nothing happened."""
         dim = self.dimensional_model()
-        scales = Scales.advective(L=self.L, U=self.U, f0=float(dim.consts.coriolis_parameter))
+        scales = Scales.advective(
+            L=self.L, U=self.U, f0=float(dim.consts.coriolis_parameter)
+        )
         state = self.initial_state(dim.grid, 0.05 * scales.vorticity)
         evolved = dim.integrate(
             state, t0=0.0, t1=0.4 * scales.T, dt=0.4 * scales.T / 40
         ).ys.potential_vorticity
-        change = np.abs(np.asarray(evolved) - np.asarray(state.potential_vorticity)).max()
+        change = np.abs(
+            np.asarray(evolved) - np.asarray(state.potential_vorticity)
+        ).max()
         assert change > 0.05 * np.abs(np.asarray(state.potential_vorticity)).max()
 
 
@@ -438,7 +461,9 @@ class TestGuardsRejectAntiDissipativeCoefficients:
     """
 
     def model(self, **params):
-        return BarotropicQG.create(nx=64, ny=64, Lx=1.0, Ly=1.0, coriolis_gradient=50.0, **params)
+        return BarotropicQG.create(
+            nx=64, ny=64, Lx=1.0, Ly=1.0, coriolis_gradient=50.0, **params
+        )
 
     def test_negative_viscosity_is_rejected(self):
         model = self.model(lateral_viscosity=-(0.05**3) * 50.0)
@@ -634,7 +659,13 @@ class TestNegativeThresholdsAreRejectedToo:
     @staticmethod
     def model(**kw):
         return BarotropicQG.create(
-            nx=64, ny=64, Lx=1.0, Ly=1.0, coriolis_gradient=50.0, lateral_viscosity=1e-4, **kw
+            nx=64,
+            ny=64,
+            Lx=1.0,
+            Ly=1.0,
+            coriolis_gradient=50.0,
+            lateral_viscosity=1e-4,
+            **kw,
         )
 
     @pytest.mark.parametrize("name", ["n_cells_min", "n_cells_warn"])

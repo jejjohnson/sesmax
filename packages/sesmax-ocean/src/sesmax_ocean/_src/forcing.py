@@ -240,7 +240,7 @@ def geostrophic_currents(
 
     A divergence-free velocity frame (functax ``divfree_basis``) with a Matérn
     kinetic-energy prior, constant in time. Lift it onto a model's velocity
-    components with ``ForcingTerm(forcing, place=add_vector_to(("u", "v")))``.
+    components with ``ForcingTerm(forcing, place=add_vector_to(("zonal_velocity", "meridional_velocity")))``.
 
     Args:
         domain: A 2D model domain.

@@ -104,7 +104,9 @@ class TestBarotropicQG:
 class TestBarotropicQGInvariants:
     def test_energy_enstrophy_keys(self) -> None:
         model = BarotropicQG.create(nx=16, ny=16)
-        state = BarotropicQGState(potential_vorticity=jnp.zeros((model.grid.Ny, model.grid.Nx)))
+        state = BarotropicQGState(
+            potential_vorticity=jnp.zeros((model.grid.Ny, model.grid.Nx))
+        )
         inv = model.diagnose(state).invariants()
         assert set(inv) == {"kinetic_energy", "enstrophy"}
 
@@ -128,7 +130,12 @@ def test_holds_q_at_zero_on_all_four_walls():
     state = model.apply_boundary_conditions(
         BarotropicQGState(potential_vorticity=jnp.ones(model.grid.shape))
     )
-    for wall in (state.potential_vorticity[0], state.potential_vorticity[-2], state.potential_vorticity[:, 0], state.potential_vorticity[:, -2]):
+    for wall in (
+        state.potential_vorticity[0],
+        state.potential_vorticity[-2],
+        state.potential_vorticity[:, 0],
+        state.potential_vorticity[:, -2],
+    ):
         assert jnp.all(wall == 0.0)
     assert jnp.all(state.potential_vorticity[1:-2, 1:-2] == 1.0)
 

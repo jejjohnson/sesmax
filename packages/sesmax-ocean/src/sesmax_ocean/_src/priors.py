@@ -130,13 +130,15 @@ def ocean_priors(
         >>> from sesmax_ocean.qg import BarotropicQG, BarotropicQGState
         >>> model = BarotropicQG.create(nx=8, ny=8)
         >>> q = jnp.zeros((10, 10)).at[3, 4].set(1e-6)
-        >>> prior = ocean_priors(model, BarotropicQGState(q=q))["state"]
+        >>> prior = ocean_priors(model, BarotropicQGState(potential_vorticity=q))[
+        ...     "state"
+        ... ]
         >>> prior.mean.potential_vorticity is q, prior.std.potential_vorticity.shape
         (True, (1, 1))
 
         A field at rest has no spread, so its scale has to be given:
 
-        >>> rest = BarotropicQGState(q=jnp.zeros((10, 10)))
+        >>> rest = BarotropicQGState(potential_vorticity=jnp.zeros((10, 10)))
         >>> ocean_priors(model, rest)  # doctest: +IGNORE_EXCEPTION_DETAIL
         Traceback (most recent call last):
         ...

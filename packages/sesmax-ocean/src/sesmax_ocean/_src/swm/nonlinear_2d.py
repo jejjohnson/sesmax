@@ -8,7 +8,7 @@ q = (ζ + f)/h is the potential vorticity and P = K + g h the Bernoulli potentia
 from __future__ import annotations
 
 import operator
-from typing import Any
+from typing import Any, ClassVar
 
 import einx
 import equinox as eqx
@@ -62,9 +62,9 @@ class NonlinearSW2DState(State):
     """State for the 2D nonlinear shallow water model.
 
     Attributes:
-        h: The total thickness h of the layer, at T-points.
-        u: The velocity u along x, at U-points.
-        v: The velocity v along y, at V-points.
+        thickness: The total thickness h of the layer, at T-points.
+        zonal_velocity: The velocity u along x, at U-points.
+        meridional_velocity: The velocity v along y, at V-points.
 
     Examples:
         Each field is an array or a `gridax.CField`, with the ghost ring:
@@ -72,10 +72,21 @@ class NonlinearSW2DState(State):
         >>> import jax.numpy as jnp
         >>> from sesmax_ocean.swm import NonlinearSW2DState
         >>> ones = jnp.ones((6, 6))
-        >>> state = NonlinearSW2DState(h=100.0 * ones, u=0.0 * ones, v=0.0 * ones)
+        >>> state = NonlinearSW2DState(
+        ...     thickness=100.0 * ones,
+        ...     zonal_velocity=0.0 * ones,
+        ...     meridional_velocity=0.0 * ones,
+        ... )
         >>> state.thickness.shape
         (6, 6)
     """
+
+    #: ``StateAffine`` scales a field by its kind, which the name no longer gives.
+    scale_kinds: ClassVar[dict[str, str]] = {
+        "thickness": "thickness",
+        "zonal_velocity": "velocity",
+        "meridional_velocity": "velocity",
+    }
 
     thickness: Float[Array, "y x"] | CField
     zonal_velocity: Float[Array, "y x"] | CField
@@ -112,19 +123,21 @@ class NonlinearSW2DPhysConsts(PhysConsts):
 
     Attributes:
         gravity: The gravitational acceleration g (m/s²).
-        f0: The reference Coriolis parameter f₀ (1/s).
-        beta: β = ∂ᵧf, the meridional gradient of f on the β-plane (1/(m s)).
-        H0: The mean depth H₀ of the layer (m).
+        coriolis_parameter: The reference Coriolis parameter f₀ (1/s).
+        coriolis_gradient: β = ∂ᵧf, the meridional gradient of f on the β-plane (1/(m s)).
+        mean_depth: The mean depth H₀ of the layer (m).
 
     Examples:
         >>> from sesmax_ocean.swm import NonlinearSW2DPhysConsts
-        >>> consts = NonlinearSW2DPhysConsts(H0=400.0)
+        >>> consts = NonlinearSW2DPhysConsts(mean_depth=400.0)
         >>> float(consts.mean_depth), consts.gravity.shape
         (400.0, ())
     """
 
     gravity: Float[Array, ""] = eqx.field(converter=jnp.asarray, default=9.81)
-    coriolis_parameter: Float[Array, ""] = eqx.field(converter=jnp.asarray, default=1e-4)
+    coriolis_parameter: Float[Array, ""] = eqx.field(
+        converter=jnp.asarray, default=1e-4
+    )
     coriolis_gradient: Float[Array, ""] = eqx.field(converter=jnp.asarray, default=0.0)
     mean_depth: Float[Array, ""] = eqx.field(converter=jnp.asarray, default=100.0)
 
@@ -137,7 +150,7 @@ class NonlinearSW2DDiagnostics(Diagnostics):
         enstrophy: ∫ ½ q² h dA, the potential enstrophy.
         mass: ∫ h dA, the volume, which the flux-form mass equation conserves to
             round-off.
-        casimir_q3: ∫ q³ h dA, a higher-moment material invariant.
+        cubic_casimir: ∫ q³ h dA, a higher-moment material invariant.
         potential_vorticity: q = (ζ + f)/h, at X-points.
         relative_vorticity: ζ = ∂ₓv − ∂ᵧu, at X-points.
         kinetic_energy_field: K = ½ (u² + v²), at T-points.
@@ -149,12 +162,16 @@ class NonlinearSW2DDiagnostics(Diagnostics):
         >>> from sesmax_ocean.swm import NonlinearShallowWater2D, NonlinearSW2DState
         >>> model = NonlinearShallowWater2D.create(nx=8, ny=8)
         >>> h = jnp.full(model.grid.shape, 100.0)
-        >>> rest = NonlinearSW2DState(h=h, u=jnp.zeros_like(h), v=jnp.zeros_like(h))
+        >>> rest = NonlinearSW2DState(
+        ...     thickness=h,
+        ...     zonal_velocity=jnp.zeros_like(h),
+        ...     meridional_velocity=jnp.zeros_like(h),
+        ... )
         >>> diagnostics = model.diagnose(rest)
         >>> float(jnp.abs(diagnostics.relative_vorticity).max())
         0.0
         >>> sorted(diagnostics.invariants())
-        ['casimir_q3', 'mass', 'potential_enstrophy', 'total_energy']
+        ['cubic_casimir', 'mass', 'potential_enstrophy', 'total_energy']
     """
 
     energy: Float[Array, ""]
@@ -171,7 +188,7 @@ class NonlinearSW2DDiagnostics(Diagnostics):
             "mass": self.mass,
             "total_energy": self.energy,
             "potential_enstrophy": self.enstrophy,
-            "casimir_q3": self.casimir_q3,
+            "cubic_casimir": self.casimir_q3,
         }
 
 
@@ -204,11 +221,18 @@ class NonlinearShallowWater2D(SumOfTerms):
         >>> from sesmax_ocean.swm import NonlinearShallowWater2D, NonlinearSW2DState
         >>> model = NonlinearShallowWater2D.create(nx=8, ny=8)
         >>> h = jnp.full(model.grid.shape, 100.0)
-        >>> rest = NonlinearSW2DState(h=h, u=jnp.zeros_like(h), v=jnp.zeros_like(h))
+        >>> rest = NonlinearSW2DState(
+        ...     thickness=h,
+        ...     zonal_velocity=jnp.zeros_like(h),
+        ...     meridional_velocity=jnp.zeros_like(h),
+        ... )
         >>> tendency = model.vector_field(
         ...     0.0, model.apply_boundary_conditions(rest)
         ... )
-        >>> float(jnp.abs(tendency.zonal_velocity).max()), float(jnp.abs(tendency.thickness).max())
+        >>> (
+        ...     float(jnp.abs(tendency.zonal_velocity).max()),
+        ...     float(jnp.abs(tendency.thickness).max()),
+        ... )
         (0.0, 0.0)
 
         The wind spins up a closed basin:
@@ -237,7 +261,10 @@ class NonlinearShallowWater2D(SumOfTerms):
     def f_field(self) -> Float[Array, "y x"]:
         """The Coriolis parameter f = f₀ + β (y − y₀) at T-points, from ``consts``."""
         return beta_plane(
-            self.y_offset, f0=self.consts.coriolis_parameter, beta=self.consts.coriolis_gradient, y0=0.0
+            self.y_offset,
+            f0=self.consts.coriolis_parameter,
+            beta=self.consts.coriolis_gradient,
+            y0=0.0,
         )
 
     def _wrap(self, field: Any, at: str) -> Any:
@@ -262,7 +289,7 @@ class NonlinearShallowWater2D(SumOfTerms):
             self.grid,
             self.mask,
             at,
-            thickness_bc=BCS[self.bc_type]["h"],
+            thickness_bc=BCS[self.bc_type]["thickness"],
             wraps=WRAPS[self.bc_type],
         )
 
@@ -272,7 +299,9 @@ class NonlinearShallowWater2D(SumOfTerms):
 
     def _mass_tendency(self, h: Any, u: Any, v: Any) -> Any:
         """−∇·(h u), with the boundary condition of h at the edge faces."""
-        return self.ops.advect(h, u, v, scheme=self.scheme, bc=BCS[self.bc_type]["h"])
+        return self.ops.advect(
+            h, u, v, scheme=self.scheme, bc=BCS[self.bc_type]["thickness"]
+        )
 
     @property
     def terms(self) -> Term:
@@ -294,7 +323,11 @@ class NonlinearShallowWater2D(SumOfTerms):
         self, t: float, state: PyTree, args: PyTree | None = None
     ) -> NonlinearSW2DState:
         """Mass, PV flux and pressure: the resolved dynamics."""
-        thickness, zonal, meridional = state.thickness, state.zonal_velocity, state.meridional_velocity
+        thickness, zonal, meridional = (
+            state.thickness,
+            state.zonal_velocity,
+            state.meridional_velocity,
+        )
         gravity = self.consts.gravity
 
         # --- mass ---
@@ -348,7 +381,9 @@ class NonlinearShallowWater2D(SumOfTerms):
             slope_y,
         )
         return NonlinearSW2DState(
-            thickness=thickness_tendency, zonal_velocity=zonal_tendency, meridional_velocity=meridional_tendency
+            thickness=thickness_tendency,
+            zonal_velocity=zonal_tendency,
+            meridional_velocity=meridional_tendency,
         )
 
     @property
@@ -361,7 +396,9 @@ class NonlinearShallowWater2D(SumOfTerms):
         meridional_stress = amplitude * self.wind_stress_y
         stress = jnp.stack([zonal_stress, meridional_stress])
         forcing = ConstantForcing(stress)
-        return ForcingTerm(forcing, place=add_vector_to(("u", "v")))
+        return ForcingTerm(
+            forcing, place=add_vector_to(("zonal_velocity", "meridional_velocity"))
+        )
 
     @property
     def viscosity(self) -> LateralViscosity:
@@ -369,13 +406,15 @@ class NonlinearShallowWater2D(SumOfTerms):
         return LateralViscosity(
             self.params.lateral_viscosity,
             self._laplacian,
-            fields=(("u", "U"), ("v", "V")),
+            fields=(("zonal_velocity", "U"), ("meridional_velocity", "V")),
         )
 
     @property
     def drag(self) -> BottomDrag:
         """The linear bottom drag −κ u."""
-        return BottomDrag(self.params.bottom_drag, fields=("u", "v"))
+        return BottomDrag(
+            self.params.bottom_drag, fields=("zonal_velocity", "meridional_velocity")
+        )
 
     def vector_field(
         self, t: float, state: PyTree, args: PyTree | None = None
@@ -518,9 +557,9 @@ class NonlinearShallowWater2D(SumOfTerms):
                 "Lx",
                 "Ly",
                 "g",
-                "f0",
-                "beta",
-                "H0",
+                "coriolis_parameter",
+                "coriolis_gradient",
+                "mean_depth",
                 "lateral_viscosity",
                 "bottom_drag",
                 "wind_amplitude",
@@ -604,7 +643,7 @@ class NonlinearShallowWater2D(SumOfTerms):
             3.16 m/s
         """
         context = "NonlinearShallowWater2D.from_reduced_gravity"
-        clash = sorted(set(create_kw) & {"g", "H0"})
+        clash = sorted(set(create_kw) & {"g", "mean_depth"})
         if clash:
             raise ConfigurationError(
                 f"{context}: {clash} is set by g_prime and H and cannot be "
@@ -666,7 +705,12 @@ class NonlinearShallowWater2D(SumOfTerms):
             bottom_drag=as_parameter(bottom_drag),
             wind_amplitude=as_parameter(wind_amplitude),
         )
-        consts = NonlinearSW2DPhysConsts(gravity=g, coriolis_parameter=coriolis_parameter, coriolis_gradient=coriolis_gradient, mean_depth=mean_depth)
+        consts = NonlinearSW2DPhysConsts(
+            gravity=g,
+            coriolis_parameter=coriolis_parameter,
+            coriolis_gradient=coriolis_gradient,
+            mean_depth=mean_depth,
+        )
 
         # y = j Δy
         northward = jnp.arange(grid.Ny) * grid.spacing("y")
@@ -674,7 +718,9 @@ class NonlinearShallowWater2D(SumOfTerms):
         # y − y₀, from the middle of the domain
         y_offset = y_points - Ly / 2.0
         # f = f₀ + β (y − y₀)
-        coriolis = beta_plane(y_offset, f0=coriolis_parameter, beta=coriolis_gradient, y0=0.0)
+        coriolis = beta_plane(
+            y_offset, f0=coriolis_parameter, beta=coriolis_gradient, y0=0.0
+        )
 
         # The normalised pattern of the wind stress
         if wind_profile == "single":
@@ -695,7 +741,7 @@ class NonlinearShallowWater2D(SumOfTerms):
             free_slip=FreeSlip.build(
                 grid,
                 mask,
-                BCS[bc]["h"],
+                BCS[bc]["thickness"],
                 coriolis,
                 walls=WALLS[bc],
             ),

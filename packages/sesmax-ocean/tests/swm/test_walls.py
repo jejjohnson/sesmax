@@ -44,7 +44,10 @@ def test_no_flow_through_the_walls(name: str, located: bool) -> None:
             for (k, x), at in zip(fields.items(), "TUV", strict=True)
         }
     end = model.integrate(state_class(**fields), t0=0.0, t1=3600.0, dt=60.0).ys
-    u, v = (np.asarray(x.data if located else x)[-1] for x in (end.zonal_velocity, end.meridional_velocity))
+    u, v = (
+        np.asarray(x.data if located else x)[-1]
+        for x in (end.zonal_velocity, end.meridional_velocity)
+    )
     assert np.abs(u).max() > 0.0
     for face in (0, -2):
         np.testing.assert_array_equal(u[..., face], 0.0)

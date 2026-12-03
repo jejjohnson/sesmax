@@ -97,7 +97,9 @@ def test_the_mask_of_a_scenario_gets_its_ghosts(name: str) -> None:
     assert wet.shape == WITH_GHOSTS
     np.testing.assert_array_equal(wet[1:-1, 1:-1], _wet() > 0.5)
     tendency = model.vector_field(0.0, state)
-    field = tendency.potential_vorticity if name == "spherical_qg" else tendency.thickness
+    field = (
+        tendency.potential_vorticity if name == "spherical_qg" else tendency.thickness
+    )
     assert np.isfinite(np.asarray(field)).all()
 
 

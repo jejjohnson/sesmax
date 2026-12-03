@@ -64,7 +64,9 @@ class TestReparamQGProjection:
         projected = model.project(state)
         assert jnp.allclose(projected.thickness, state.thickness, atol=1e-6)
         assert jnp.allclose(projected.zonal_velocity, state.zonal_velocity, atol=1e-10)
-        assert jnp.allclose(projected.meridional_velocity, state.meridional_velocity, atol=1e-10)
+        assert jnp.allclose(
+            projected.meridional_velocity, state.meridional_velocity, atol=1e-10
+        )
 
     def test_idempotent(self):
         """Projection should be approximately idempotent: P(P(x)) ~ P(x).
@@ -77,14 +79,20 @@ class TestReparamQGProjection:
         Ny, Nx = model.grid.Ny, model.grid.Nx
         # Add perturbation
         h_pert = state.thickness.at[0, Ny // 2, Nx // 2].add(1.0)
-        state = MultilayerSW2DState(thickness=h_pert, zonal_velocity=state.zonal_velocity, meridional_velocity=state.meridional_velocity)
+        state = MultilayerSW2DState(
+            thickness=h_pert,
+            zonal_velocity=state.zonal_velocity,
+            meridional_velocity=state.meridional_velocity,
+        )
 
         proj1 = model.project(state)
         proj2 = model.project(proj1)
         # Discrete operators introduce O(dx^2) residuals
         assert jnp.allclose(proj2.thickness, proj1.thickness, atol=0.1)
         assert jnp.allclose(proj2.zonal_velocity, proj1.zonal_velocity, atol=0.1)
-        assert jnp.allclose(proj2.meridional_velocity, proj1.meridional_velocity, atol=0.1)
+        assert jnp.allclose(
+            proj2.meridional_velocity, proj1.meridional_velocity, atol=0.1
+        )
 
     def test_projection_produces_geostrophic_balance(self):
         """Projected state should satisfy approximate geostrophic balance."""
@@ -92,7 +100,11 @@ class TestReparamQGProjection:
         state = _rest_state(model)
         Ny, Nx = model.grid.Ny, model.grid.Nx
         h_pert = state.thickness.at[0, Ny // 2, Nx // 2].add(1.0)
-        state = MultilayerSW2DState(thickness=h_pert, zonal_velocity=state.zonal_velocity, meridional_velocity=state.meridional_velocity)
+        state = MultilayerSW2DState(
+            thickness=h_pert,
+            zonal_velocity=state.zonal_velocity,
+            meridional_velocity=state.meridional_velocity,
+        )
 
         projected = model.project(state)
         # Projected state should have nonzero velocity (geostrophic)
@@ -105,7 +117,11 @@ class TestReparamQGProjection:
         state = _rest_state(model)
         Ny, Nx = model.grid.Ny, model.grid.Nx
         h_pert = state.thickness.at[0, Ny // 2, Nx // 2].add(1.0)
-        state = MultilayerSW2DState(thickness=h_pert, zonal_velocity=state.zonal_velocity, meridional_velocity=state.meridional_velocity)
+        state = MultilayerSW2DState(
+            thickness=h_pert,
+            zonal_velocity=state.zonal_velocity,
+            meridional_velocity=state.meridional_velocity,
+        )
 
         projected = model.project(state)
         assert jnp.all(jnp.isfinite(projected.thickness))
@@ -129,7 +145,11 @@ class TestReparamQGPhysics:
         state = _rest_state(model)
         Ny, Nx = model.grid.Ny, model.grid.Nx
         h_pert = state.thickness.at[0, Ny // 2, Nx // 2].add(1.0)
-        state = MultilayerSW2DState(thickness=h_pert, zonal_velocity=state.zonal_velocity, meridional_velocity=state.meridional_velocity)
+        state = MultilayerSW2DState(
+            thickness=h_pert,
+            zonal_velocity=state.zonal_velocity,
+            meridional_velocity=state.meridional_velocity,
+        )
         state = model.apply_boundary_conditions(state)
         tend = model.vector_field(0.0, state)
         assert jnp.all(jnp.isfinite(tend.thickness))
@@ -151,7 +171,11 @@ class TestReparamQGIntegration:
         state0 = _rest_state(model)
         Ny, Nx = model.grid.Ny, model.grid.Nx
         h_pert = state0.thickness.at[0, Ny // 2, Nx // 2].add(1.0)
-        state0 = MultilayerSW2DState(thickness=h_pert, zonal_velocity=state0.zonal_velocity, meridional_velocity=state0.meridional_velocity)
+        state0 = MultilayerSW2DState(
+            thickness=h_pert,
+            zonal_velocity=state0.zonal_velocity,
+            meridional_velocity=state0.meridional_velocity,
+        )
         sol = model.integrate(state0, t0=0.0, t1=1000.0, dt=10.0)
         assert jnp.all(jnp.isfinite(sol.ys.thickness))
 
@@ -197,7 +221,11 @@ class TestReparamQGGrad:
         state0 = _rest_state(model)
         Ny, Nx = model.grid.Ny, model.grid.Nx
         h_pert = state0.thickness.at[0, Ny // 2, Nx // 2].add(0.1)
-        state0 = MultilayerSW2DState(thickness=h_pert, zonal_velocity=state0.zonal_velocity, meridional_velocity=state0.meridional_velocity)
+        state0 = MultilayerSW2DState(
+            thickness=h_pert,
+            zonal_velocity=state0.zonal_velocity,
+            meridional_velocity=state0.meridional_velocity,
+        )
 
         @eqx.filter_grad
         def grad_fn(m):

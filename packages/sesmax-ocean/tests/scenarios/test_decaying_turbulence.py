@@ -79,9 +79,13 @@ def test_the_start_is_random_vorticity_of_its_amplitude() -> None:
 
 
 def test_the_seed_sets_the_start() -> None:
-    first, again = (np.asarray(_run(50.0, seed=1).state0.potential_vorticity) for _ in range(2))
+    first, again = (
+        np.asarray(_run(50.0, seed=1).state0.potential_vorticity) for _ in range(2)
+    )
     np.testing.assert_array_equal(first, again)
-    assert not np.array_equal(first, np.asarray(_run(50.0, seed=2).state0.potential_vorticity))
+    assert not np.array_equal(
+        first, np.asarray(_run(50.0, seed=2).state0.potential_vorticity)
+    )
 
 
 def test_the_config_builds_a_moving_start() -> None:
@@ -94,7 +98,9 @@ def test_the_config_builds_a_moving_start() -> None:
 
 
 def _tendency(beta: float, q: np.ndarray) -> np.ndarray:
-    model = BarotropicQG.create(nx=64, ny=64, coriolis_gradient=beta, lateral_viscosity=50.0)
+    model = BarotropicQG.create(
+        nx=64, ny=64, coriolis_gradient=beta, lateral_viscosity=50.0
+    )
     state = model.apply_boundary_conditions(BarotropicQGState(potential_vorticity=q))
     return np.asarray(model.vector_field(0.0, state).potential_vorticity)
 

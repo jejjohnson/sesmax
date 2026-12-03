@@ -29,17 +29,21 @@ from sesmax_core.fields import each, placed, values
 UPWIND = Upwind(1)
 
 #: The point of each field of a shallow-water state.
-POINTS = {"h": "T", "u": "U", "v": "V"}
+POINTS = {"thickness": "T", "zonal_velocity": "U", "meridional_velocity": "V"}
 _BOX = BC(x=Periodic(), y=Periodic())
 _FLAT, _WALL = Neumann(), Dirichlet(0.0)
 #: The boundary conditions of each ``bc_type``: the doubly periodic box, and
 #: closed walls with no normal flow and free slip.
 BCS = {
-    "periodic": {"h": _BOX, "u": _BOX, "v": _BOX},
+    "periodic": {
+        "thickness": _BOX,
+        "zonal_velocity": _BOX,
+        "meridional_velocity": _BOX,
+    },
     "wall": {
-        "h": BC(x=_FLAT, y=_FLAT),
-        "u": BC(x=_WALL, y=_FLAT),
-        "v": BC(x=_FLAT, y=_WALL),
+        "thickness": BC(x=_FLAT, y=_FLAT),
+        "zonal_velocity": BC(x=_WALL, y=_FLAT),
+        "meridional_velocity": BC(x=_FLAT, y=_WALL),
     },
 }
 
@@ -125,7 +129,12 @@ def velocity_laplacian(
         >>> grid = CartesianCGrid2D.from_interior(4, 4, 4.0, 4.0)
         >>> flow = jnp.ones(grid.shape)
         >>> laplacian = velocity_laplacian(
-        ...     flow, grid, None, "U", thickness_bc=BCS["wall"]["h"], wraps=None
+        ...     flow,
+        ...     grid,
+        ...     None,
+        ...     "U",
+        ...     thickness_bc=BCS["wall"]["thickness"],
+        ...     wraps=None,
         ... )
         >>> laplacian.shape, float(jnp.abs(laplacian).max())
         ((6, 6), 0.0)
@@ -210,7 +219,11 @@ def fill_box(state: Any, grid: CartesianCGrid2D, bc_type: str) -> Any:
         >>> grid = CartesianCGrid2D.from_interior(4, 4, 4.0, 4.0)
         >>> ones = jnp.ones(grid.shape)
         >>> filled = fill_box(
-        ...     NonlinearSW2DState(h=ones, u=ones, v=ones), grid, "wall"
+        ...     NonlinearSW2DState(
+        ...         thickness=ones, zonal_velocity=ones, meridional_velocity=ones
+        ...     ),
+        ...     grid,
+        ...     "wall",
         ... )
         >>> filled.zonal_velocity[:, 0]
         Array([0., 0., 0., 0., 0., 0.], dtype=float32)
@@ -271,7 +284,7 @@ class FreeSlip(eqx.Module):
         >>> grid = CartesianCGrid2D.from_interior(4, 4, 4.0, 4.0)
         >>> coriolis = jnp.ones(grid.shape)
         >>> rule = FreeSlip.build(
-        ...     grid, None, BCS["wall"]["h"], coriolis, walls="xy"
+        ...     grid, None, BCS["wall"]["thickness"], coriolis, walls="xy"
         ... )
         >>> vorticity = rule(jnp.zeros(grid.shape), 2.0 * coriolis, coriolis)
         >>> vorticity[0]

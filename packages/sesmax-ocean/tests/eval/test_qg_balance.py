@@ -65,7 +65,9 @@ class TestQGBalanceResidual:
 
     def test_zero_pv_is_zero_residual(self) -> None:
         model = _barotropic()
-        state = BarotropicQGState(potential_vorticity=jnp.zeros((model.grid.Ny, model.grid.Nx)))
+        state = BarotropicQGState(
+            potential_vorticity=jnp.zeros((model.grid.Ny, model.grid.Nx))
+        )
         assert float(qg_balance_residual(model, state)) == 0.0
 
     def test_inverted_state_closes_round_trip(self) -> None:
@@ -97,7 +99,11 @@ class TestComputeEvalMetricsQG:
         sh = (2, model.grid.Ny, model.grid.Nx)
         h = model.strat.H[:, None, None] * jnp.ones(sh)
         state = model.apply_boundary_conditions(
-            MultilayerSW2DState(thickness=h, zonal_velocity=jnp.zeros(sh), meridional_velocity=jnp.zeros(sh))
+            MultilayerSW2DState(
+                thickness=h,
+                zonal_velocity=jnp.zeros(sh),
+                meridional_velocity=jnp.zeros(sh),
+            )
         )
         metrics = compute_eval_metrics(model, state)
         assert "invariant_mass" in metrics

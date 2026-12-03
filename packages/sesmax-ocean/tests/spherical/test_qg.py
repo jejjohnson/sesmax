@@ -203,7 +203,9 @@ class TestCoriolisAndBeta:
         """Otherwise the steadiness test above would be vacuous."""
         model = build()
         state = model.apply_boundary_conditions(
-            SphericalQGState(potential_vorticity=model.laplacian(smooth_streamfunction(model)))
+            SphericalQGState(
+                potential_vorticity=model.laplacian(smooth_streamfunction(model))
+            )
         )
         tendency = model.vector_field(0.0, state)
         inner = (slice(2, -2), slice(2, -2))
@@ -215,16 +217,24 @@ class TestBoundaryConditions:
         model = build()
         rng = np.random.RandomState(2)
         state = model.apply_boundary_conditions(
-            SphericalQGState(potential_vorticity=jnp.asarray(rng.randn(model.grid.Ny, model.grid.Nx)))
+            SphericalQGState(
+                potential_vorticity=jnp.asarray(rng.randn(model.grid.Ny, model.grid.Nx))
+            )
         )
-        np.testing.assert_allclose(state.potential_vorticity[:, 0], state.potential_vorticity[:, -2])
-        np.testing.assert_allclose(state.potential_vorticity[:, -1], state.potential_vorticity[:, 1])
+        np.testing.assert_allclose(
+            state.potential_vorticity[:, 0], state.potential_vorticity[:, -2]
+        )
+        np.testing.assert_allclose(
+            state.potential_vorticity[:, -1], state.potential_vorticity[:, 1]
+        )
 
     def test_vorticity_is_zero_on_the_polar_rows(self):
         model = build()
         rng = np.random.RandomState(3)
         state = model.apply_boundary_conditions(
-            SphericalQGState(potential_vorticity=jnp.asarray(rng.randn(model.grid.Ny, model.grid.Nx)))
+            SphericalQGState(
+                potential_vorticity=jnp.asarray(rng.randn(model.grid.Ny, model.grid.Nx))
+            )
         )
         np.testing.assert_array_equal(np.asarray(state.potential_vorticity)[0, :], 0.0)
         np.testing.assert_array_equal(np.asarray(state.potential_vorticity)[-1, :], 0.0)
@@ -233,7 +243,9 @@ class TestBoundaryConditions:
 class TestDiagnostics:
     def test_invariants_are_advertised(self):
         model = build()
-        state = SphericalQGState(potential_vorticity=model.laplacian(smooth_streamfunction(model)))
+        state = SphericalQGState(
+            potential_vorticity=model.laplacian(smooth_streamfunction(model))
+        )
         assert set(model.diagnose(state).invariants()) == {
             "kinetic_energy",
             "enstrophy",
@@ -242,7 +254,9 @@ class TestDiagnostics:
 
     def test_energy_and_enstrophy_are_positive(self):
         model = build()
-        state = SphericalQGState(potential_vorticity=model.laplacian(smooth_streamfunction(model)))
+        state = SphericalQGState(
+            potential_vorticity=model.laplacian(smooth_streamfunction(model))
+        )
         diagnostics = model.diagnose(state)
         assert float(diagnostics.kinetic_energy) > 0.0
         assert float(diagnostics.enstrophy) > 0.0
@@ -258,7 +272,9 @@ class TestDiagnostics:
         model = build()
         psi = smooth_streamfunction(model)
         single = float(
-            model.diagnose(SphericalQGState(potential_vorticity=model.laplacian(psi))).kinetic_energy
+            model.diagnose(
+                SphericalQGState(potential_vorticity=model.laplacian(psi))
+            ).kinetic_energy
         )
         double = float(
             model.diagnose(
@@ -273,7 +289,9 @@ class TestIntegration:
     def test_stays_finite(self):
         model = build(nx=32, ny=16, lateral_viscosity=1e4)
         state = model.apply_boundary_conditions(
-            SphericalQGState(potential_vorticity=model.laplacian(smooth_streamfunction(model, 1e6)))
+            SphericalQGState(
+                potential_vorticity=model.laplacian(smooth_streamfunction(model, 1e6))
+            )
         )
         out = model.integrate(state, t0=0.0, t1=6 * 3600.0, dt=1800.0).ys
         assert np.isfinite(np.asarray(out.potential_vorticity)).all()
@@ -281,13 +299,17 @@ class TestIntegration:
     def test_the_state_actually_evolves(self):
         model = build(nx=32, ny=16)
         state = model.apply_boundary_conditions(
-            SphericalQGState(potential_vorticity=model.laplacian(smooth_streamfunction(model, 1e6)))
+            SphericalQGState(
+                potential_vorticity=model.laplacian(smooth_streamfunction(model, 1e6))
+            )
         )
         final = jax.tree_util.tree_map(
             lambda leaf: leaf[-1],
             model.integrate(state, t0=0.0, t1=6 * 3600.0, dt=1800.0).ys,
         )
-        change = float(jnp.abs(final.potential_vorticity - state.potential_vorticity).max())
+        change = float(
+            jnp.abs(final.potential_vorticity - state.potential_vorticity).max()
+        )
         assert change > 1e-3 * float(jnp.abs(state.potential_vorticity).max())
 
 
@@ -295,7 +317,9 @@ class TestTransforms:
     @pytest.mark.slow
     def test_jit(self):
         model = build(nx=32, ny=16)
-        state = SphericalQGState(potential_vorticity=model.laplacian(smooth_streamfunction(model)))
+        state = SphericalQGState(
+            potential_vorticity=model.laplacian(smooth_streamfunction(model))
+        )
         jitted = eqx.filter_jit(lambda m, s: m.vector_field(0.0, s))
         got = jitted(model, state).potential_vorticity
         expected = model.vector_field(0.0, state).potential_vorticity
@@ -307,7 +331,9 @@ class TestTransforms:
 
     def test_grad_reaches_the_parameters(self):
         model = build(nx=32, ny=16, lateral_viscosity=1e4)
-        state = SphericalQGState(potential_vorticity=model.laplacian(smooth_streamfunction(model)))
+        state = SphericalQGState(
+            potential_vorticity=model.laplacian(smooth_streamfunction(model))
+        )
 
         def loss(m):
             return jnp.sum(m.vector_field(0.0, state).potential_vorticity ** 2)
@@ -378,14 +404,20 @@ class TestConstrainedRowsStayConstrained:
 
     def state(self, model):
         return model.apply_boundary_conditions(
-            SphericalQGState(potential_vorticity=model.laplacian(smooth_streamfunction(model)))
+            SphericalQGState(
+                potential_vorticity=model.laplacian(smooth_streamfunction(model))
+            )
         )
 
     def test_the_tendency_vanishes_on_the_polar_rows(self):
         model = build()
         tendency = model.vector_field(0.0, self.state(model))
-        np.testing.assert_array_equal(np.asarray(tendency.potential_vorticity)[0, :], 0.0)
-        np.testing.assert_array_equal(np.asarray(tendency.potential_vorticity)[-1, :], 0.0)
+        np.testing.assert_array_equal(
+            np.asarray(tendency.potential_vorticity)[0, :], 0.0
+        )
+        np.testing.assert_array_equal(
+            np.asarray(tendency.potential_vorticity)[-1, :], 0.0
+        )
 
     def test_the_interior_tendency_is_not_zero(self):
         model = build()
@@ -415,7 +447,9 @@ class TestTheWindSourceRespectsTheMask:
         return build(mask=mask, wind_amplitude=1.0, wind_profile="zonal"), mask
 
     def state(self, model):
-        return SphericalQGState(potential_vorticity=jnp.zeros((model.grid.Ny, model.grid.Nx)))
+        return SphericalQGState(
+            potential_vorticity=jnp.zeros((model.grid.Ny, model.grid.Nx))
+        )
 
     def test_no_source_on_dry_cells(self):
         model, mask = self.model()

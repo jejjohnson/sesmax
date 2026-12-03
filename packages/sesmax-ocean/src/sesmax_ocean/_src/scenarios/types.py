@@ -66,14 +66,17 @@ class Constants:
     """The constants of a basin.
 
     Attributes:
-        f0: The reference Coriolis parameter f₀ (1/s).
-        beta: β = ∂ᵧf, the meridional gradient of f (1/(m s)).
-        rho0: The reference density ρ₀ (kg/m³).
-        g: The gravitational acceleration g (m/s²).
+        coriolis_parameter: The reference Coriolis parameter f₀ (1/s).
+        coriolis_gradient: β = ∂ᵧf, the meridional gradient of f (1/(m s)).
+        reference_density: The reference density ρ₀ (kg/m³).
+        gravity: The gravitational acceleration g (m/s²).
 
     Examples:
         >>> from sesmax_ocean.scenarios import Constants
-        >>> Constants(f0=7e-5).coriolis_parameter, Constants().g
+        >>> (
+        ...     Constants(coriolis_parameter=7e-5).coriolis_parameter,
+        ...     Constants().gravity,
+        ... )
         (7e-05, 9.81)
     """
 

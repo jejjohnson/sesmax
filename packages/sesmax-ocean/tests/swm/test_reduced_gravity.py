@@ -42,7 +42,11 @@ def _gravity_wave_speed(model):
     """
     grid = model.grid
     zeros = jnp.zeros((grid.Ny, grid.Nx))
-    rest = NonlinearSW2DState(thickness=zeros + model.consts.mean_depth, zonal_velocity=zeros, meridional_velocity=zeros)
+    rest = NonlinearSW2DState(
+        thickness=zeros + model.consts.mean_depth,
+        zonal_velocity=zeros,
+        meridional_velocity=zeros,
+    )
 
     def tangent(direction):
         def tendency(state):
@@ -54,7 +58,13 @@ def _gravity_wave_speed(model):
     k = 2.0 * np.pi / grid.Lx
     x = jnp.arange(grid.Nx) * dx
     dh = jnp.broadcast_to(jnp.cos(k * x + 0.3), (grid.Ny, grid.Nx))
-    twice = tangent(tangent(NonlinearSW2DState(thickness=dh, zonal_velocity=zeros, meridional_velocity=zeros))).thickness
+    twice = tangent(
+        tangent(
+            NonlinearSW2DState(
+                thickness=dh, zonal_velocity=zeros, meridional_velocity=zeros
+            )
+        )
+    ).thickness
     interior = (slice(1, -1), slice(1, -1))
     k_eff = 2.0 * np.sin(k * dx / 2.0) / dx
     wave = np.asarray(dh[interior], dtype=float)

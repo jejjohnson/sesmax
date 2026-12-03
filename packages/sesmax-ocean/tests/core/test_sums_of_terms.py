@@ -122,7 +122,7 @@ def test_a_law_is_replaced_by_one_property() -> None:
     class DragsTheAnomaly(BarotropicQG):
         @property
         def drag(self) -> BottomDrag:
-            return BottomDrag(self.params.bottom_drag, fields=("q",))
+            return BottomDrag(self.params.bottom_drag, fields=("potential_vorticity",))
 
     with jax.enable_x64(True):
         model, state = _build("barotropic_qg-open")
@@ -135,7 +135,10 @@ def test_a_law_is_replaced_by_one_property() -> None:
             - model.params.bottom_drag * state.potential_vorticity
         )
         np.testing.assert_allclose(
-            other.vector_field(0.0, state).potential_vorticity, expected, rtol=0.0, atol=1e-18
+            other.vector_field(0.0, state).potential_vorticity,
+            expected,
+            rtol=0.0,
+            atol=1e-18,
         )
 
 

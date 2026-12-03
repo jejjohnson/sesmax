@@ -57,7 +57,7 @@ class BarotropicQGState(State):
     """State for the barotropic quasi-geostrophic model.
 
     Attributes:
-        q: The PV anomaly q = ζ = ∇²ψ, the relative vorticity, at T-points with
+        potential_vorticity: The PV anomaly q = ζ = ∇²ψ, the relative vorticity, at T-points with
             the ghost ring. The total PV is q + βy, and the inversion solves
             ∇²ψ = q.
 
@@ -67,13 +67,18 @@ class BarotropicQGState(State):
         >>> import jax.numpy as jnp
         >>> from gridax import CField
         >>> from sesmax_ocean.qg import BarotropicQGState
-        >>> BarotropicQGState(q=jnp.zeros((6, 6))).potential_vorticity.shape
+        >>> BarotropicQGState(
+        ...     potential_vorticity=jnp.zeros((6, 6))
+        ... ).potential_vorticity.shape
         (6, 6)
         >>> BarotropicQGState(
-        ...     q=CField(jnp.zeros((6, 6)), ("y", "x"), loc="T")
+        ...     potential_vorticity=CField(jnp.zeros((6, 6)), ("y", "x"), loc="T")
         ... ).potential_vorticity.loc
         'T'
     """
+
+    #: ``StateAffine`` scales a field by its kind, which the name no longer gives.
+    scale_kinds: ClassVar[dict[str, str]] = {"potential_vorticity": "vorticity"}
 
     potential_vorticity: Float[Array, "y x"] | CField
 
@@ -105,28 +110,35 @@ class BarotropicQGPhysConsts(PhysConsts):
     """Physical constants for the barotropic QG model.
 
     Attributes:
-        f0: The reference Coriolis parameter f₀ (1/s).
-        beta: β = ∂ᵧf, the meridional gradient of f (1/(m s)).
+        coriolis_parameter: The reference Coriolis parameter f₀ (1/s).
+        coriolis_gradient: β = ∂ᵧf, the meridional gradient of f (1/(m s)).
 
     Examples:
         >>> import jax.numpy as jnp
         >>> from sesmax_ocean.qg import BarotropicQGPhysConsts
         >>> consts = BarotropicQGPhysConsts()
-        >>> bool(jnp.isclose(consts.coriolis_parameter, 1e-4)), consts.coriolis_gradient.shape
+        >>> (
+        ...     bool(jnp.isclose(consts.coriolis_parameter, 1e-4)),
+        ...     consts.coriolis_gradient.shape,
+        ... )
         (True, ())
     """
 
-    coriolis_parameter: Float[Array, ""] = eqx.field(converter=jnp.asarray, default=1e-4)
-    coriolis_gradient: Float[Array, ""] = eqx.field(converter=jnp.asarray, default=1.6e-11)
+    coriolis_parameter: Float[Array, ""] = eqx.field(
+        converter=jnp.asarray, default=1e-4
+    )
+    coriolis_gradient: Float[Array, ""] = eqx.field(
+        converter=jnp.asarray, default=1.6e-11
+    )
 
 
 class BarotropicQGDiagnostics(Diagnostics):
     """Diagnostics for the barotropic QG model.
 
     Attributes:
-        psi: The streamfunction ψ, at T.
-        u: The geostrophic velocity u = −∂ᵧψ, at V.
-        v: The geostrophic velocity v = ∂ₓψ, at U.
+        streamfunction: The streamfunction ψ, at T.
+        zonal_velocity: The geostrophic velocity u = −∂ᵧψ, at V.
+        meridional_velocity: The geostrophic velocity v = ∂ₓψ, at U.
         kinetic_energy: ∫ ½ (u² + v²) dA, with the velocities averaged to T.
         enstrophy: ∫ ½ q² dA.
         relative_vorticity: ζ = ∇²ψ, at T.
@@ -137,7 +149,9 @@ class BarotropicQGDiagnostics(Diagnostics):
         >>> import jax.numpy as jnp
         >>> from sesmax_ocean.qg import BarotropicQG, BarotropicQGState
         >>> model = BarotropicQG.create(nx=4, ny=4)
-        >>> rest = BarotropicQGState(q=jnp.zeros(model.grid.shape))
+        >>> rest = BarotropicQGState(
+        ...     potential_vorticity=jnp.zeros(model.grid.shape)
+        ... )
         >>> diagnostics = model.diagnose(rest)
         >>> float(diagnostics.kinetic_energy), float(diagnostics.enstrophy)
         (0.0, 0.0)
@@ -195,15 +209,20 @@ class BarotropicQG(SumOfTerms):
         >>> import jax.numpy as jnp
         >>> from sesmax_ocean.qg import BarotropicQG, BarotropicQGState
         >>> model = BarotropicQG.create(nx=8, ny=8, wind_amplitude=1e-12)
-        >>> rest = BarotropicQGState(q=jnp.zeros(model.grid.shape))
+        >>> rest = BarotropicQGState(
+        ...     potential_vorticity=jnp.zeros(model.grid.shape)
+        ... )
         >>> tendency = model.vector_field(0.0, rest)
-        >>> tendency.potential_vorticity.shape, bool(jnp.abs(tendency.potential_vorticity).max() > 0.0)
+        >>> (
+        ...     tendency.potential_vorticity.shape,
+        ...     bool(jnp.abs(tendency.potential_vorticity).max() > 0.0),
+        ... )
         ((10, 10), True)
 
         The walls, on the corners 0 and N, hold q at zero:
 
         >>> filled = model.apply_boundary_conditions(
-        ...     BarotropicQGState(q=jnp.ones(model.grid.shape))
+        ...     BarotropicQGState(potential_vorticity=jnp.ones(model.grid.shape))
         ... )
         >>> filled.potential_vorticity[3].tolist()
         [0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0, -1.0]
@@ -286,7 +305,7 @@ class BarotropicQG(SumOfTerms):
         # τ₀ F
         curl = self.params.wind_amplitude * self.wind_forcing
         forcing = ConstantForcing(curl)
-        return ForcingTerm(forcing, place=add_to("q"))
+        return ForcingTerm(forcing, place=add_to("potential_vorticity"))
 
     @property
     def drag(self) -> VorticityDrag:
@@ -297,7 +316,9 @@ class BarotropicQG(SumOfTerms):
     def viscosity(self) -> LateralViscosity:
         """The lateral viscosity, ν ∇²q."""
         return LateralViscosity(
-            self.params.lateral_viscosity, self._laplacian, fields=(("q", "T"),)
+            self.params.lateral_viscosity,
+            self._laplacian,
+            fields=(("potential_vorticity", "T"),),
         )
 
     def _relative_vorticity(self, q: Float[Array, "y x"]) -> Float[Array, "y x"]:
@@ -326,7 +347,9 @@ class BarotropicQG(SumOfTerms):
 
     def apply_boundary_conditions(self, state: PyTree) -> BarotropicQGState:
         """q = 0 on the four walls (free slip), which lie on the corners 0 and N."""
-        return BarotropicQGState(potential_vorticity=self._hold_walls(state.potential_vorticity))
+        return BarotropicQGState(
+            potential_vorticity=self._hold_walls(state.potential_vorticity)
+        )
 
     def _hold_walls(self, q: Any) -> Any:
         """Zero on the wall corners, and odd about them on the ghost ring.
@@ -572,7 +595,9 @@ class BarotropicQG(SumOfTerms):
             bottom_drag=as_parameter(bottom_drag),
             wind_amplitude=as_parameter(wind_amplitude),
         )
-        consts = BarotropicQGPhysConsts(coriolis_parameter=coriolis_parameter, coriolis_gradient=coriolis_gradient)
+        consts = BarotropicQGPhysConsts(
+            coriolis_parameter=coriolis_parameter, coriolis_gradient=coriolis_gradient
+        )
 
         # y = j Δy
         northward = jnp.arange(grid.Ny) * grid.spacing("y")

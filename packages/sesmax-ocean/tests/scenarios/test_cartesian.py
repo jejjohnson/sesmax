@@ -132,7 +132,11 @@ def test_an_eddy_is_a_bump_on_the_resting_layer() -> None:
     h = np.asarray(state.thickness)
     assert h.max() == pytest.approx(100.5, abs=1e-2)
     assert h.min() == pytest.approx(100.0, abs=1e-3)
-    assert float(jnp.abs(state.zonal_velocity).max()) == float(jnp.abs(state.meridional_velocity).max()) == 0.0
+    assert (
+        float(jnp.abs(state.zonal_velocity).max())
+        == float(jnp.abs(state.meridional_velocity).max())
+        == 0.0
+    )
 
 
 def test_the_jets_of_two_layers_are_opposite() -> None:

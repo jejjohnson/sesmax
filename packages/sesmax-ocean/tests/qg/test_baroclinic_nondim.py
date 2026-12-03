@@ -122,7 +122,9 @@ class TestBaroclinicQGMapping:
         np.testing.assert_allclose(
             np.asarray(rp.strat.g_prime), np.asarray(bc.strat.g_prime), rtol=1e-6
         )
-        assert float(rp.consts.coriolis_parameter) == pytest.approx(float(bc.consts.coriolis_parameter))
+        assert float(rp.consts.coriolis_parameter) == pytest.approx(
+            float(bc.consts.coriolis_parameter)
+        )
 
 
 class TestLayeredResolutionGuards:
@@ -236,13 +238,17 @@ class TestBaroclinicDimensionalEquivalence:
     def test_trajectories_agree_under_the_scales_mapping(self):
         dim = self.dimensional()
         nd, _ = self.nondimensional()
-        scales = Scales.advective(L=self.L, U=self.U, f0=float(dim.consts.coriolis_parameter))
+        scales = Scales.advective(
+            L=self.L, U=self.U, f0=float(dim.consts.coriolis_parameter)
+        )
         transform = StateAffine.from_scales(BaroclinicQGState, scales)
 
         rng = np.random.RandomState(5)
         field = rng.randn(2, dim.grid.Ny, dim.grid.Nx)
         field -= field.mean(axis=(1, 2), keepdims=True)
-        state_dim = BaroclinicQGState(potential_vorticity=jnp.asarray(0.02 * scales.vorticity * field))
+        state_dim = BaroclinicQGState(
+            potential_vorticity=jnp.asarray(0.02 * scales.vorticity * field)
+        )
         state_nd = transform.forward(state_dim)
 
         t_nd, n = 0.3, 30
@@ -250,19 +256,32 @@ class TestBaroclinicDimensionalEquivalence:
         sol_dim = dim.integrate(
             state_dim, t0=0.0, t1=t_nd * scales.T, dt=t_nd * scales.T / n
         ).ys
-        assert relative_error(transform.inverse(sol_nd).potential_vorticity, sol_dim.potential_vorticity) < 5e-3
+        assert (
+            relative_error(
+                transform.inverse(sol_nd).potential_vorticity,
+                sol_dim.potential_vorticity,
+            )
+            < 5e-3
+        )
 
     def test_the_states_actually_evolve(self):
         dim = self.dimensional()
-        scales = Scales.advective(L=self.L, U=self.U, f0=float(dim.consts.coriolis_parameter))
+        scales = Scales.advective(
+            L=self.L, U=self.U, f0=float(dim.consts.coriolis_parameter)
+        )
         rng = np.random.RandomState(5)
         field = rng.randn(2, dim.grid.Ny, dim.grid.Nx)
         field -= field.mean(axis=(1, 2), keepdims=True)
-        state = BaroclinicQGState(potential_vorticity=jnp.asarray(0.02 * scales.vorticity * field))
+        state = BaroclinicQGState(
+            potential_vorticity=jnp.asarray(0.02 * scales.vorticity * field)
+        )
         evolved = dim.integrate(
             state, t0=0.0, t1=0.3 * scales.T, dt=0.3 * scales.T / 30
         ).ys
-        change = np.abs(np.asarray(evolved.potential_vorticity) - np.asarray(state.potential_vorticity)).max()
+        change = np.abs(
+            np.asarray(evolved.potential_vorticity)
+            - np.asarray(state.potential_vorticity)
+        ).max()
         assert change > 0.01 * np.abs(np.asarray(state.potential_vorticity)).max()
 
 

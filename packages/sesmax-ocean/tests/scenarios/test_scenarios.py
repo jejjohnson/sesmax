@@ -48,7 +48,10 @@ def test_the_double_gyre_is_the_block() -> None:
         6,
     )
     assert (built.geometry.Lx, built.geometry.Ly) == (1.0e6, 8.0e5)
-    assert (built.constants.coriolis_parameter, built.constants.coriolis_gradient) == (9.0e-5, 2.0e-11)
+    assert (built.constants.coriolis_parameter, built.constants.coriolis_gradient) == (
+        9.0e-5,
+        2.0e-11,
+    )
     assert built.constants.gravity == 9.81
     # A number YAML reads as a string, because it has no decimal point.
     assert built.forcing_params == {
@@ -62,7 +65,10 @@ def test_the_double_gyre_is_the_block() -> None:
 def test_the_double_gyre_has_defaults() -> None:
     built = build_scenario({"name": "double_gyre", "grid": {"nx": 8, "ny": 8}})
     assert (built.geometry.Lx, built.geometry.Ly) == (1.0e6, 1.0e6)
-    assert (built.constants.coriolis_parameter, built.constants.coriolis_gradient) == (1.0e-4, 1.6e-11)
+    assert (built.constants.coriolis_parameter, built.constants.coriolis_gradient) == (
+        1.0e-4,
+        1.6e-11,
+    )
     assert built.initial_condition.kind == "at_rest"
     assert dict(built.forcing_params) == {}
 

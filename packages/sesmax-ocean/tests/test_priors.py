@@ -151,7 +151,9 @@ def _at_rest() -> tuple[NonlinearShallowWater2D, NonlinearSW2DState]:
     model = NonlinearShallowWater2D.create(**_BOX)
     rest = jnp.zeros((model.grid.Ny, model.grid.Nx))
     h = 100.0 + jax.random.normal(jax.random.key(0), rest.shape)
-    return model, NonlinearSW2DState(thickness=h, zonal_velocity=rest, meridional_velocity=rest)
+    return model, NonlinearSW2DState(
+        thickness=h, zonal_velocity=rest, meridional_velocity=rest
+    )
 
 
 def test_a_field_at_rest_is_refused() -> None:
@@ -193,7 +195,9 @@ def test_with_a_mask_the_spread_is_over_the_wet_cells() -> None:
     noise = jax.random.normal(jax.random.key(0), wet.shape)
     # Land holds a value far from the ocean's, which would dominate the spread.
     h = jnp.where(wet, 100.0 + noise, 1.0e4)
-    background = NonlinearSW2DState(thickness=h, zonal_velocity=noise, meridional_velocity=noise)
+    background = NonlinearSW2DState(
+        thickness=h, zonal_velocity=noise, meridional_velocity=noise
+    )
     std = ocean_priors(model, background)["state"].std
     interior = np.asarray(h)[1:-1, 1:-1][wet[1:-1, 1:-1]]
     assert std.thickness.item() == pytest.approx(interior.std(), rel=1e-6)
@@ -212,9 +216,13 @@ def test_the_prior_is_the_default_of_a_problem_and_a_fit_improves_on_it() -> Non
         model = BarotropicQG.create(**_BOX, lateral_viscosity=0.0, bottom_drag=0.0)
         truth = _random(BarotropicQGState, model, None, ("q",))
         truth = model.apply_boundary_conditions(
-            dataclasses.replace(truth, potential_vorticity=1.0e-5 * (truth.potential_vorticity - 1.0))
+            dataclasses.replace(
+                truth, potential_vorticity=1.0e-5 * (truth.potential_vorticity - 1.0)
+            )
         )
-        noise = 2.0e-6 * jax.random.normal(jax.random.key(1), truth.potential_vorticity.shape)
+        noise = 2.0e-6 * jax.random.normal(
+            jax.random.key(1), truth.potential_vorticity.shape
+        )
         background = model.apply_boundary_conditions(
             BarotropicQGState(potential_vorticity=truth.potential_vorticity + noise)
         )
@@ -232,7 +240,9 @@ def test_the_prior_is_the_default_of_a_problem_and_a_fit_improves_on_it() -> Non
             model=model, state=background, window=window, observations=observations
         )
         unknowns = built.resolved_unknowns()
-        assert unknowns["state"].mean.potential_vorticity is background.potential_vorticity
+        assert (
+            unknowns["state"].mean.potential_vorticity is background.potential_vorticity
+        )
         result = problem.estimate(
             built,
             method=problem.Minimise(optx.BFGS(rtol=1e-8, atol=1e-8), posterior=False),

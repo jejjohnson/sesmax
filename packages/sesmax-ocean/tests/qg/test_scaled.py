@@ -46,7 +46,9 @@ def qg_state(qg_inner, qg_scales):
     rng = np.random.RandomState(0)
     field = rng.randn(qg_inner.grid.Ny, qg_inner.grid.Nx)
     field -= field.mean()
-    return BarotropicQGState(potential_vorticity=jnp.asarray(1e-3 * qg_scales.vorticity * field))
+    return BarotropicQGState(
+        potential_vorticity=jnp.asarray(1e-3 * qg_scales.vorticity * field)
+    )
 
 
 def relative_error(got, expected):
@@ -61,7 +63,9 @@ class TestConstruction:
 
     def test_from_scales_builds_the_matching_transform(self, qg_inner, qg_scales):
         model = ScaledModel.from_scales(qg_inner, qg_scales, BarotropicQGState)
-        assert model.transform.scale.potential_vorticity == pytest.approx(qg_scales.vorticity)
+        assert model.transform.scale.potential_vorticity == pytest.approx(
+            qg_scales.vorticity
+        )
 
     def test_standardised_leaves_time_alone(self, qg_inner, qg_state):
         """Standardising the state says nothing about the time unit."""
@@ -103,7 +107,13 @@ class TestEquivalenceQG:
             dt=self.T_ND * qg_scales.T / self.N_STEPS,
         ).ys
 
-        assert relative_error(model.transform.inverse(scaled).potential_vorticity, direct.potential_vorticity) < 1e-3
+        assert (
+            relative_error(
+                model.transform.inverse(scaled).potential_vorticity,
+                direct.potential_vorticity,
+            )
+            < 1e-3
+        )
 
     def test_the_state_actually_evolves(self, qg_inner, qg_scales, qg_state):
         """Otherwise the equivalence test could pass on a frozen state."""
@@ -113,7 +123,10 @@ class TestEquivalenceQG:
             t1=self.T_ND * qg_scales.T,
             dt=self.T_ND * qg_scales.T / self.N_STEPS,
         ).ys
-        change = np.abs(np.asarray(direct.potential_vorticity) - np.asarray(qg_state.potential_vorticity)).max()
+        change = np.abs(
+            np.asarray(direct.potential_vorticity)
+            - np.asarray(qg_state.potential_vorticity)
+        ).max()
         assert change > 0.01 * np.abs(np.asarray(qg_state.potential_vorticity)).max()
 
     def test_step_agrees_with_the_inner_step(self, qg_inner, qg_scales, qg_state):
@@ -121,7 +134,10 @@ class TestEquivalenceQG:
         y0 = model.transform.forward(qg_state)
         stepped = model.transform.inverse(model.step(y0, dt=0.01))
         direct = qg_inner.step(qg_state, dt=0.01 * qg_scales.T)
-        assert relative_error(stepped.potential_vorticity, direct.potential_vorticity) < 1e-3
+        assert (
+            relative_error(stepped.potential_vorticity, direct.potential_vorticity)
+            < 1e-3
+        )
 
     def test_tendency_agrees_with_the_chain_rule(self, qg_inner, qg_scales, qg_state):
         model = ScaledModel.from_scales(qg_inner, qg_scales, BarotropicQGState)
@@ -182,13 +198,21 @@ class TestStandardisedWrapper:
         dt = 1e3
         scaled = model.integrate(y0, t0=0.0, t1=10 * dt, dt=dt).ys
         direct = qg_inner.integrate(qg_state, t0=0.0, t1=10 * dt, dt=dt).ys
-        assert relative_error(model.transform.inverse(scaled).potential_vorticity, direct.potential_vorticity) < 1e-3
+        assert (
+            relative_error(
+                model.transform.inverse(scaled).potential_vorticity,
+                direct.potential_vorticity,
+            )
+            < 1e-3
+        )
 
     def test_standardisation_is_not_the_identity(self, qg_inner, qg_state, samples):
         """Otherwise the agreement above would be trivially true."""
         model = ScaledModel.standardised(qg_inner, samples, per_gridpoint=True)
         y0 = model.transform.forward(qg_state)
-        assert relative_error(y0.potential_vorticity, qg_state.potential_vorticity) > 1.0
+        assert (
+            relative_error(y0.potential_vorticity, qg_state.potential_vorticity) > 1.0
+        )
 
     def test_diagnostics_are_unchanged(self, qg_inner, qg_state, samples):
         model = ScaledModel.standardised(qg_inner, samples, per_gridpoint=True)
@@ -205,15 +229,21 @@ class TestBoundaryConditions:
         y0 = model.transform.forward(qg_state)
         got = model.transform.inverse(model.apply_boundary_conditions(y0))
         expected = qg_inner.apply_boundary_conditions(qg_state)
-        assert relative_error(got.potential_vorticity, expected.potential_vorticity) < 1e-5
+        assert (
+            relative_error(got.potential_vorticity, expected.potential_vorticity) < 1e-5
+        )
 
     def test_boundaries_are_actually_zeroed(self, qg_inner, qg_scales, qg_state):
         """The QG model zeroes q at walls; the wrapper must not undo that."""
         model = ScaledModel.from_scales(qg_inner, qg_scales, BarotropicQGState)
         y0 = model.transform.forward(qg_state)
         inner_view = model.transform.inverse(model.apply_boundary_conditions(y0))
-        np.testing.assert_allclose(np.asarray(inner_view.potential_vorticity)[0, :], 0.0, atol=1e-20)
-        np.testing.assert_allclose(np.asarray(inner_view.potential_vorticity)[-2, :], 0.0, atol=1e-20)
+        np.testing.assert_allclose(
+            np.asarray(inner_view.potential_vorticity)[0, :], 0.0, atol=1e-20
+        )
+        np.testing.assert_allclose(
+            np.asarray(inner_view.potential_vorticity)[-2, :], 0.0, atol=1e-20
+        )
 
 
 class TestTransformsAndGradients:
@@ -232,7 +262,9 @@ class TestTransformsAndGradients:
         y0 = model.transform.forward(qg_state)
 
         def loss(m):
-            return jnp.sum(m.integrate(y0, t0=0.0, t1=0.02, dt=0.01).ys.potential_vorticity ** 2)
+            return jnp.sum(
+                m.integrate(y0, t0=0.0, t1=0.02, dt=0.01).ys.potential_vorticity ** 2
+            )
 
         grads = eqx.filter_grad(loss)(model)
         g = float(grads.inner.params.lateral_viscosity)
@@ -244,7 +276,13 @@ class TestTransformsAndGradients:
         from gauss_flows_maps.reparam import Reparametrised
 
         inner = BarotropicQG.create(
-            nx=NX, ny=NY, Lx=L, Ly=L, coriolis_parameter=1e-4, coriolis_gradient=1.6e-11, lateral_viscosity=1e3
+            nx=NX,
+            ny=NY,
+            Lx=L,
+            Ly=L,
+            coriolis_parameter=1e-4,
+            coriolis_gradient=1.6e-11,
+            lateral_viscosity=1e3,
         )
         wrapped_params = eqx.tree_at(
             lambda m: m.params.lateral_viscosity,
@@ -255,7 +293,9 @@ class TestTransformsAndGradients:
         y0 = model.transform.forward(qg_state)
 
         def loss(m):
-            return jnp.sum(m.integrate(y0, t0=0.0, t1=0.02, dt=0.01).ys.potential_vorticity ** 2)
+            return jnp.sum(
+                m.integrate(y0, t0=0.0, t1=0.02, dt=0.01).ys.potential_vorticity ** 2
+            )
 
         grads = eqx.filter_grad(loss)(model)
         raw = grads.inner.params.lateral_viscosity.args[0]

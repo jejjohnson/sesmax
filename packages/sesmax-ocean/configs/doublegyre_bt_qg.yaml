@@ -9,8 +9,8 @@ scenario:
     Lx: 1000000.0
     Ly: 1000000.0
   consts:
-    f0: 0.0001
-    beta: 1.6e-11
+    coriolis_parameter: 0.0001
+    coriolis_gradient: 1.6e-11
   forcing:
     wind_amplitude: 1.0e-12
     wind_profile: doublegyre

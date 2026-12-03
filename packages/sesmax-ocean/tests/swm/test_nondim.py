@@ -297,7 +297,9 @@ class TestShallowWaterDimensionalEquivalence:
         # Thickness is compared against its anomaly about the mean.
         anomaly = np.asarray(sol_dim.thickness) - self.H
         assert (
-            np.abs(np.asarray(recovered.thickness) - np.asarray(sol_dim.thickness)).max()
+            np.abs(
+                np.asarray(recovered.thickness) - np.asarray(sol_dim.thickness)
+            ).max()
             / np.abs(anomaly).max()
             < 1e-3
         )
@@ -317,7 +319,9 @@ class TestShallowWaterDimensionalEquivalence:
             t1=self.T_ND * scales.T,
             dt=self.T_ND * scales.T / self.N_STEPS,
         ).ys
-        change = np.abs(np.asarray(evolved.zonal_velocity) - np.asarray(state.zonal_velocity)).max()
+        change = np.abs(
+            np.asarray(evolved.zonal_velocity) - np.asarray(state.zonal_velocity)
+        ).max()
         assert change > 0.1 * np.abs(np.asarray(state.zonal_velocity)).max()
 
 

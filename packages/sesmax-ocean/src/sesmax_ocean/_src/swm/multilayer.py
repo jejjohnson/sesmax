@@ -11,7 +11,7 @@ from __future__ import annotations
 import operator
 from collections.abc import Sequence
 from functools import partial
-from typing import Any
+from typing import Any, ClassVar
 
 import einx
 import equinox as eqx
@@ -68,9 +68,9 @@ class MultilayerSW2DState(State):
     """State for the multilayer 2D nonlinear shallow water model.
 
     Attributes:
-        h: The thickness hₖ of each layer, at T-points.
-        u: The velocity uₖ along x of each layer, at U-points.
-        v: The velocity vₖ along y of each layer, at V-points.
+        thickness: The thickness hₖ of each layer, at T-points.
+        zonal_velocity: The velocity uₖ along x of each layer, at U-points.
+        meridional_velocity: The velocity vₖ along y of each layer, at V-points.
 
     Examples:
         One field per layer, with the ghost ring:
@@ -78,9 +78,20 @@ class MultilayerSW2DState(State):
         >>> import jax.numpy as jnp
         >>> from sesmax_ocean.swm import MultilayerSW2DState
         >>> zeros = jnp.zeros((3, 6, 6))
-        >>> MultilayerSW2DState(h=zeros + 100.0, u=zeros, v=zeros).thickness.shape
+        >>> MultilayerSW2DState(
+        ...     thickness=zeros + 100.0,
+        ...     zonal_velocity=zeros,
+        ...     meridional_velocity=zeros,
+        ... ).thickness.shape
         (3, 6, 6)
     """
+
+    #: ``StateAffine`` scales a field by its kind, which the name no longer gives.
+    scale_kinds: ClassVar[dict[str, str]] = {
+        "thickness": "thickness",
+        "zonal_velocity": "velocity",
+        "meridional_velocity": "velocity",
+    }
 
     thickness: Float[Array, "layer y x"] | CField
     zonal_velocity: Float[Array, "layer y x"] | CField
@@ -115,19 +126,21 @@ class MultilayerSW2DPhysConsts(PhysConsts):
 
     Attributes:
         gravity: The gravitational acceleration g (m/s²).
-        f0: The reference Coriolis parameter f₀ (1/s).
-        beta: β = ∂ᵧf, the meridional gradient of f on the β-plane (1/(m s)).
-        n_layers: The number of layers K.
+        coriolis_parameter: The reference Coriolis parameter f₀ (1/s).
+        coriolis_gradient: β = ∂ᵧf, the meridional gradient of f on the β-plane (1/(m s)).
+        num_layers: The number of layers K.
 
     Examples:
         >>> from sesmax_ocean.swm import MultilayerSW2DPhysConsts
-        >>> consts = MultilayerSW2DPhysConsts(n_layers=3)
+        >>> consts = MultilayerSW2DPhysConsts(num_layers=3)
         >>> consts.num_layers, consts.coriolis_parameter.shape
         (3, ())
     """
 
     gravity: Float[Array, ""] = eqx.field(converter=jnp.asarray, default=9.81)
-    coriolis_parameter: Float[Array, ""] = eqx.field(converter=jnp.asarray, default=1e-4)
+    coriolis_parameter: Float[Array, ""] = eqx.field(
+        converter=jnp.asarray, default=1e-4
+    )
     coriolis_gradient: Float[Array, ""] = eqx.field(converter=jnp.asarray, default=0.0)
     num_layers: int = eqx.field(static=True, default=2)
 
@@ -142,7 +155,7 @@ class MultilayerSW2DDiagnostics(Diagnostics):
         total_enstrophy: The potential enstrophy, summed over the layers.
         mass: Mₖ = ∫ hₖ dA, the volume of each layer, which the flux-form mass
             equation conserves to round-off in a closed or periodic basin.
-        casimir_q3: ∫ qₖ³ hₖ dA, a higher-moment material invariant of each
+        cubic_casimir: ∫ qₖ³ hₖ dA, a higher-moment material invariant of each
             layer, more sensitive than the enstrophy.
         potential_vorticity: qₖ = (ζₖ + f)/hₖ of each layer, at X-points.
         relative_vorticity: ζₖ = ∂ₓvₖ − ∂ᵧuₖ of each layer, at X-points.
@@ -161,7 +174,9 @@ class MultilayerSW2DDiagnostics(Diagnostics):
         >>> depths = jnp.array([400.0, 1100.0, 2600.0])
         >>> h = einx.id("layer -> layer y x", depths, y=10, x=10)
         >>> rest = MultilayerSW2DState(
-        ...     h=h, u=jnp.zeros_like(h), v=jnp.zeros_like(h)
+        ...     thickness=h,
+        ...     zonal_velocity=jnp.zeros_like(h),
+        ...     meridional_velocity=jnp.zeros_like(h),
         ... )
         >>> diagnostics = model.diagnose(rest)
         >>> (
@@ -196,7 +211,7 @@ class MultilayerSW2DDiagnostics(Diagnostics):
             "mass": mass,
             "total_energy": self.total_energy,
             "potential_enstrophy": self.total_enstrophy,
-            "casimir_q3": casimir,
+            "cubic_casimir": casimir,
         }
 
 
@@ -240,12 +255,17 @@ class MultilayerShallowWater2D(SumOfTerms):
         >>> depths = jnp.array([400.0, 1100.0, 2600.0])
         >>> h = einx.id("layer -> layer y x", depths, y=10, x=10)
         >>> rest = MultilayerSW2DState(
-        ...     h=h, u=jnp.zeros_like(h), v=jnp.zeros_like(h)
+        ...     thickness=h,
+        ...     zonal_velocity=jnp.zeros_like(h),
+        ...     meridional_velocity=jnp.zeros_like(h),
         ... )
         >>> tendency = model.vector_field(
         ...     0.0, model.apply_boundary_conditions(rest)
         ... )
-        >>> float(jnp.abs(tendency.zonal_velocity).max()), float(jnp.abs(tendency.thickness).max())
+        >>> (
+        ...     float(jnp.abs(tendency.zonal_velocity).max()),
+        ...     float(jnp.abs(tendency.thickness).max()),
+        ... )
         (0.0, 0.0)
 
         The wind reaches only the top layer:
@@ -254,7 +274,10 @@ class MultilayerShallowWater2D(SumOfTerms):
         ...     nx=8, ny=8, bc="wall", wind_amplitude=1e-4
         ... )
         >>> spun = basin.vector_field(0.0, basin.apply_boundary_conditions(rest))
-        >>> bool(jnp.abs(spun.zonal_velocity[0]).max() > 0.0), float(jnp.abs(spun.zonal_velocity[1:]).max())
+        >>> (
+        ...     bool(jnp.abs(spun.zonal_velocity[0]).max() > 0.0),
+        ...     float(jnp.abs(spun.zonal_velocity[1:]).max()),
+        ... )
         (True, 0.0)
     """
 
@@ -276,7 +299,10 @@ class MultilayerShallowWater2D(SumOfTerms):
     def f_field(self) -> Float[Array, "y x"]:
         """The Coriolis parameter f = f₀ + β (y − y₀) at T-points, from ``consts``."""
         return beta_plane(
-            self.y_offset, f0=self.consts.coriolis_parameter, beta=self.consts.coriolis_gradient, y0=0.0
+            self.y_offset,
+            f0=self.consts.coriolis_parameter,
+            beta=self.consts.coriolis_gradient,
+            y0=0.0,
         )
 
     @property
@@ -307,7 +333,7 @@ class MultilayerShallowWater2D(SumOfTerms):
             self.grid,
             self.mask,
             at,
-            thickness_bc=BCS[self.bc_type]["h"],
+            thickness_bc=BCS[self.bc_type]["thickness"],
             wraps=WRAPS[self.bc_type],
         )
 
@@ -317,7 +343,9 @@ class MultilayerShallowWater2D(SumOfTerms):
 
     def _mass_tendency(self, h: Any, u: Any, v: Any) -> Any:
         """−∇·(h u), with the boundary condition of h at the edge faces."""
-        return self.ops.advect(h, u, v, scheme=self.scheme, bc=BCS[self.bc_type]["h"])
+        return self.ops.advect(
+            h, u, v, scheme=self.scheme, bc=BCS[self.bc_type]["thickness"]
+        )
 
     @property
     def terms(self) -> Term:
@@ -345,7 +373,9 @@ class MultilayerShallowWater2D(SumOfTerms):
         # non-positive thickness makes the rest of the tendency meaningless:
         # halt in the trace at this step rather than integrate a blow-up to the
         # end of the chunk.
-        thickness = each(partial(guard_positive, where="layer thickness h_k"), state.thickness)
+        thickness = each(
+            partial(guard_positive, where="layer thickness h_k"), state.thickness
+        )
 
         # --- mass ---
         # ∂ₜhₖ = −∇·(hₖ uₖ)
@@ -413,7 +443,9 @@ class MultilayerShallowWater2D(SumOfTerms):
             slope_y,
         )
         return MultilayerSW2DState(
-            thickness=thickness_tendency, zonal_velocity=zonal_tendency, meridional_velocity=meridional_tendency
+            thickness=thickness_tendency,
+            zonal_velocity=zonal_tendency,
+            meridional_velocity=meridional_tendency,
         )
 
     @property
@@ -426,7 +458,10 @@ class MultilayerShallowWater2D(SumOfTerms):
         meridional_stress = amplitude * self.wind_stress_y / depth
         stress = jnp.stack([zonal_stress, meridional_stress])
         forcing = ConstantForcing(stress)
-        return ForcingTerm(forcing, place=add_vector_to(("u", "v"), layer=0))
+        return ForcingTerm(
+            forcing,
+            place=add_vector_to(("zonal_velocity", "meridional_velocity"), layer=0),
+        )
 
     @property
     def viscosity(self) -> LateralViscosity:
@@ -434,13 +469,17 @@ class MultilayerShallowWater2D(SumOfTerms):
         return LateralViscosity(
             self.params.lateral_viscosity,
             self._laplacian,
-            fields=(("u", "U"), ("v", "V")),
+            fields=(("zonal_velocity", "U"), ("meridional_velocity", "V")),
         )
 
     @property
     def drag(self) -> BottomDrag:
         """The linear bottom drag −κ u on the bottom layer."""
-        return BottomDrag(self.params.bottom_drag, fields=("u", "v"), layer=-1)
+        return BottomDrag(
+            self.params.bottom_drag,
+            fields=("zonal_velocity", "meridional_velocity"),
+            layer=-1,
+        )
 
     def vector_field(
         self, t: float, state: PyTree, args: PyTree | None = None
@@ -457,7 +496,9 @@ class MultilayerShallowWater2D(SumOfTerms):
         zonal = each(partial(guard_finite, where="RHS du/dt"), zonal)
         meridional = each(partial(guard_finite, where="RHS dv/dt"), meridional)
 
-        return MultilayerSW2DState(thickness=thickness, zonal_velocity=zonal, meridional_velocity=meridional)
+        return MultilayerSW2DState(
+            thickness=thickness, zonal_velocity=zonal, meridional_velocity=meridional
+        )
 
     def apply_boundary_conditions(self, state: PyTree) -> MultilayerSW2DState:
         """The state with the ghost ring of every layer filled.
@@ -586,9 +627,9 @@ class MultilayerShallowWater2D(SumOfTerms):
             (
                 "Lx",
                 "Ly",
-                "f0",
-                "beta",
-                "n_layers",
+                "coriolis_parameter",
+                "coriolis_gradient",
+                "num_layers",
                 "H",
                 "g_prime",
                 "stratification",
@@ -733,7 +774,12 @@ class MultilayerShallowWater2D(SumOfTerms):
             bottom_drag=as_parameter(bottom_drag),
             wind_amplitude=as_parameter(wind_amplitude),
         )
-        consts = MultilayerSW2DPhysConsts(gravity=g, coriolis_parameter=coriolis_parameter, coriolis_gradient=coriolis_gradient, num_layers=nl)
+        consts = MultilayerSW2DPhysConsts(
+            gravity=g,
+            coriolis_parameter=coriolis_parameter,
+            coriolis_gradient=coriolis_gradient,
+            num_layers=nl,
+        )
 
         # y = j Δy
         northward = jnp.arange(grid.Ny) * grid.spacing("y")
@@ -741,7 +787,9 @@ class MultilayerShallowWater2D(SumOfTerms):
         # y − y₀, from the middle of the domain
         y_offset = y_points - Ly / 2.0
         # f = f₀ + β (y − y₀)
-        coriolis = beta_plane(y_offset, f0=coriolis_parameter, beta=coriolis_gradient, y0=0.0)
+        coriolis = beta_plane(
+            y_offset, f0=coriolis_parameter, beta=coriolis_gradient, y0=0.0
+        )
 
         # The normalised pattern of the wind stress
         if wind_profile == "single":
@@ -764,7 +812,7 @@ class MultilayerShallowWater2D(SumOfTerms):
             free_slip=FreeSlip.build(
                 grid,
                 mask,
-                BCS[bc]["h"],
+                BCS[bc]["thickness"],
                 coriolis,
                 walls=WALLS[bc],
             ),

@@ -51,7 +51,9 @@ def longitudes(grid):
 def at_rest(model):
     shape = (model.grid.Ny, model.grid.Nx)
     return SphericalSWMState(
-        thickness=jnp.full(shape, DEPTH), zonal_velocity=jnp.zeros(shape), meridional_velocity=jnp.zeros(shape)
+        thickness=jnp.full(shape, DEPTH),
+        zonal_velocity=jnp.zeros(shape),
+        meridional_velocity=jnp.zeros(shape),
     )
 
 
@@ -138,8 +140,12 @@ class TestSolidBodyRotation:
         model = build()
         tendency = model.vector_field(0.0, solid_body_rotation(model))
         interior = (slice(2, -2), slice(2, -2))
-        np.testing.assert_allclose(np.asarray(tendency.zonal_velocity)[interior], 0.0, atol=1e-12)
-        np.testing.assert_allclose(np.asarray(tendency.thickness)[interior], 0.0, atol=1e-10)
+        np.testing.assert_allclose(
+            np.asarray(tendency.zonal_velocity)[interior], 0.0, atol=1e-12
+        )
+        np.testing.assert_allclose(
+            np.asarray(tendency.thickness)[interior], 0.0, atol=1e-10
+        )
 
     def test_meridional_residual_is_small_against_the_coriolis_term(self):
         model = build()
@@ -162,7 +168,9 @@ class TestSolidBodyRotation:
                 model = build(nx=2 * ny, ny=ny)
                 tendency = model.vector_field(0.0, solid_body_rotation(model))
                 interior = (slice(2, -2), slice(2, -2))
-                residuals.append(float(jnp.abs(tendency.meridional_velocity[interior]).max()))
+                residuals.append(
+                    float(jnp.abs(tendency.meridional_velocity[interior]).max())
+                )
         for coarse, fine in itertools.pairwise(residuals):
             assert coarse / fine == pytest.approx(4.0, rel=0.15)
 
@@ -229,7 +237,7 @@ class TestDiagnostics:
             "mass",
             "total_energy",
             "potential_enstrophy",
-            "casimir_q3",
+            "cubic_casimir",
         }
 
     def test_mass_uses_the_spherical_cell_area(self):
@@ -426,7 +434,9 @@ class TestConstrainedRowsStayConstrained:
         model = build()
         tendency = model.vector_field(0.0, self.sheared(model))
         for row in (0, -2, -1):
-            np.testing.assert_array_equal(np.asarray(tendency.meridional_velocity)[row, :], 0.0)
+            np.testing.assert_array_equal(
+                np.asarray(tendency.meridional_velocity)[row, :], 0.0
+            )
 
     def test_the_interior_tendency_is_not_zero(self):
         """Otherwise the test above would be vacuous."""

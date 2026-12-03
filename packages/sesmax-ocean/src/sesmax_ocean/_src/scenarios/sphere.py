@@ -149,11 +149,17 @@ def _resting_layer(model: SphericalSWM) -> SphericalSWMState:
     depth = jnp.full((model.grid.Ny, model.grid.Nx), model.consts.mean_depth)
     if model.mask is not None:
         depth = apply_mask(depth, model.mask, at="T")
-    return SphericalSWMState(thickness=depth, zonal_velocity=jnp.zeros_like(depth), meridional_velocity=jnp.zeros_like(depth))
+    return SphericalSWMState(
+        thickness=depth,
+        zonal_velocity=jnp.zeros_like(depth),
+        meridional_velocity=jnp.zeros_like(depth),
+    )
 
 
 def _no_vorticity(model: SphericalQG) -> SphericalQGState:
-    return SphericalQGState(potential_vorticity=jnp.zeros((model.grid.Ny, model.grid.Nx)))
+    return SphericalQGState(
+        potential_vorticity=jnp.zeros((model.grid.Ny, model.grid.Nx))
+    )
 
 
 def _spherical_swm(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, State]:

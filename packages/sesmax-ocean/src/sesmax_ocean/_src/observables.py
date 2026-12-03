@@ -138,8 +138,8 @@ def _shallow_water(model: Model) -> dict[str, Callable[[PyTree], CField]]:
 
     return {
         "ssh": _located(ssh, "T"),
-        "u": _located(top("u"), "U"),
-        "v": _located(top("v"), "V"),
+        "u": _located(top("zonal_velocity"), "U"),
+        "v": _located(top("meridional_velocity"), "V"),
     }
 
 
@@ -175,9 +175,13 @@ def ocean_observables(model: Model) -> dict[str, Observable]:
         >>> import jax.numpy as jnp
         >>> from sesmax_ocean.observables import ocean_observables
         >>> from sesmax_ocean.swm import NonlinearShallowWater2D, NonlinearSW2DState
-        >>> model = NonlinearShallowWater2D.create(nx=4, ny=4, H0=100.0)
+        >>> model = NonlinearShallowWater2D.create(nx=4, ny=4, mean_depth=100.0)
         >>> rest = jnp.zeros((6, 6))
-        >>> state = NonlinearSW2DState(h=rest + 101.0, u=rest, v=rest)
+        >>> state = NonlinearSW2DState(
+        ...     thickness=rest + 101.0,
+        ...     zonal_velocity=rest,
+        ...     meridional_velocity=rest,
+        ... )
         >>> ssh = ocean_observables(model)["ssh"].read(state)
         >>> ssh.loc, float(ssh.data.max())
         ('T', 1.0)

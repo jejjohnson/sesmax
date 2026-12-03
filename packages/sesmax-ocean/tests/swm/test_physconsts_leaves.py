@@ -19,7 +19,13 @@ from sesmax_ocean.swm import NonlinearShallowWater2D, NonlinearSW2DState
 
 def _swm_and_state() -> tuple[NonlinearShallowWater2D, NonlinearSW2DState]:
     model = NonlinearShallowWater2D.create(
-        nx=8, ny=8, Lx=8.0e5, Ly=8.0e5, coriolis_parameter=1.0e-4, coriolis_gradient=1.0e-11, bc="wall"
+        nx=8,
+        ny=8,
+        Lx=8.0e5,
+        Ly=8.0e5,
+        coriolis_parameter=1.0e-4,
+        coriolis_gradient=1.0e-11,
+        bc="wall",
     )
     shape = (model.grid.Ny, model.grid.Nx)
     kh, ku, kv = jax.random.split(jax.random.key(0), 3)
@@ -69,7 +75,9 @@ def test_qg_beta_gradient_matches_finite_difference() -> None:
         q = 1.0e-5 * jax.random.normal(
             jax.random.key(1), (model.grid.Ny, model.grid.Nx)
         )
-        state = model.apply_boundary_conditions(BarotropicQGState(potential_vorticity=q))
+        state = model.apply_boundary_conditions(
+            BarotropicQGState(potential_vorticity=q)
+        )
 
         def loss(m: BarotropicQG) -> jax.Array:
             return jnp.sum(m.vector_field(0.0, state).potential_vorticity ** 2)
