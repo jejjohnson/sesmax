@@ -581,9 +581,9 @@ class ReparameterizedQG(SumOfTerms):
             Lx: Domain length in x (m).
             Ly: Domain length in y (m).
             g: The gravitational acceleration g (m/s²).
-            f0: The reference Coriolis parameter f₀ (1/s).
-            beta: β, the meridional gradient of f (1/(m s)).
-            n_layers: The number of layers K.
+            coriolis_parameter: The reference Coriolis parameter f₀ (1/s).
+            coriolis_gradient: β, the meridional gradient of f (1/(m s)).
+            num_layers: The number of layers K.
             H: The layer thicknesses Hₖ (m).
             g_prime: The reduced gravities g′ₖ (m/s²).
             stratification: Pre-built ``StratificationProfile``.

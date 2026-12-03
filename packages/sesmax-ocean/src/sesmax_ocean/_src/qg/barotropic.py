@@ -566,8 +566,8 @@ class BarotropicQG(SumOfTerms):
             ny: Number of interior cells in y.
             Lx: Domain length in x (m).
             Ly: Domain length in y (m).
-            f0: The reference Coriolis parameter f₀ (1/s).
-            beta: β, the meridional gradient of f (1/(m s)).
+            coriolis_parameter: The reference Coriolis parameter f₀ (1/s).
+            coriolis_gradient: β, the meridional gradient of f (1/(m s)).
             lateral_viscosity: The harmonic viscosity ν (m²/s).
             bottom_drag: The linear bottom drag κ (1/s).
             wind_amplitude: The amplitude τ₀ of the wind forcing.

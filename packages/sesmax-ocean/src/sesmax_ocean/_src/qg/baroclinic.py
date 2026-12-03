@@ -525,11 +525,11 @@ class BaroclinicQG(SumOfTerms):
             ...     burger=(1.0, 0.01),
             ...     thickness_ratio=(0.5, 0.5),
             ...     delta_M=0.0,
-            ...     f0=1e-4,
+            ...     coriolis_parameter=1e-4,
             ... )
             Traceback (most recent call last):
             ...
-            ValueError: f0 is derived from the dimensionless numbers
+            ValueError: coriolis_parameter is derived from the dimensionless numbers
         """
         context = "BaroclinicQG.from_nondimensional"
         reject_derived_kwargs(
@@ -626,9 +626,9 @@ class BaroclinicQG(SumOfTerms):
             ny: Number of interior cells in y.
             Lx: Domain length in x (m).
             Ly: Domain length in y (m).
-            f0: The reference Coriolis parameter f₀ (1/s).
-            beta: β, the meridional gradient of f (1/(m s)).
-            n_layers: The number of layers K (ignored if ``stratification``
+            coriolis_parameter: The reference Coriolis parameter f₀ (1/s).
+            coriolis_gradient: β, the meridional gradient of f (1/(m s)).
+            num_layers: The number of layers K (ignored if ``stratification``
                 is given).
             H: The layer thicknesses Hₖ (m), top to bottom (ignored if
                 ``stratification`` is given).
@@ -648,7 +648,7 @@ class BaroclinicQG(SumOfTerms):
             A ``BaroclinicQG`` model instance.
 
         Raises:
-            ConfigurationError: If ``n_layers``, ``H``, and ``g_prime`` have
+            ConfigurationError: If ``num_layers``, ``H``, and ``g_prime`` have
                 inconsistent lengths (when ``stratification`` is None).
 
         Examples:
@@ -662,7 +662,7 @@ class BaroclinicQG(SumOfTerms):
             >>> BaroclinicQG.create(num_layers=2)  # doctest: +IGNORE_EXCEPTION_DETAIL
             Traceback (most recent call last):
             ...
-            ConfigurationError: n_layers, H and g_prime differ in length
+            ConfigurationError: num_layers, H and g_prime differ in length
         """
         grid = CartesianCGrid2D.from_interior(nx, ny, Lx, Ly)
 
@@ -672,7 +672,7 @@ class BaroclinicQG(SumOfTerms):
         else:
             if len(H) != num_layers or len(g_prime) != num_layers:
                 msg = (
-                    f"n_layers ({num_layers}), len(H) ({len(H)}), and "
+                    f"num_layers ({num_layers}), len(H) ({len(H)}), and "
                     f"len(g_prime) ({len(g_prime)}) must all be equal"
                 )
                 raise ConfigurationError(msg)

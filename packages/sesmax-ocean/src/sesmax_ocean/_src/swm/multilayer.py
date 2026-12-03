@@ -709,9 +709,9 @@ class MultilayerShallowWater2D(SumOfTerms):
             Ly: Domain length in y (m).
             g: The gravitational acceleration g (m/s²), held as
                 ``consts.gravity``.
-            f0: The reference Coriolis parameter f₀ (1/s).
-            beta: β, the meridional gradient of f (1/(m s)).
-            n_layers: The number of layers K (ignored if ``stratification``
+            coriolis_parameter: The reference Coriolis parameter f₀ (1/s).
+            coriolis_gradient: β, the meridional gradient of f (1/(m s)).
+            num_layers: The number of layers K (ignored if ``stratification``
                 is given).
             H: The layer thicknesses Hₖ (m), top to bottom (ignored if
                 ``stratification`` is given).
@@ -734,7 +734,7 @@ class MultilayerShallowWater2D(SumOfTerms):
             A ``MultilayerShallowWater2D`` model instance.
 
         Raises:
-            ConfigurationError: If ``n_layers``, ``H``, and ``g_prime`` have
+            ConfigurationError: If ``num_layers``, ``H``, and ``g_prime`` have
                 inconsistent lengths (when ``stratification`` is None).
 
         Examples:
@@ -746,10 +746,10 @@ class MultilayerShallowWater2D(SumOfTerms):
             The layer depths and the reduced gravities must agree in length:
 
             >>> build = MultilayerShallowWater2D.create
-            >>> build(n_layers=2)  # doctest: +IGNORE_EXCEPTION_DETAIL
+            >>> build(num_layers=2)  # doctest: +IGNORE_EXCEPTION_DETAIL
             Traceback (most recent call last):
             ...
-            ConfigurationError: n_layers, H and g_prime differ in length
+            ConfigurationError: num_layers, H and g_prime differ in length
         """
         grid = CartesianCGrid2D.from_interior(nx, ny, Lx, Ly)
 
@@ -759,7 +759,7 @@ class MultilayerShallowWater2D(SumOfTerms):
         else:
             if len(H) != num_layers or len(g_prime) != num_layers:
                 msg = (
-                    f"n_layers ({num_layers}), len(H) ({len(H)}), and "
+                    f"num_layers ({num_layers}), len(H) ({len(H)}), and "
                     f"len(g_prime) ({len(g_prime)}) must all be equal"
                 )
                 raise ConfigurationError(msg)

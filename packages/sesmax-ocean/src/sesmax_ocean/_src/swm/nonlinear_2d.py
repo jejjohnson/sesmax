@@ -679,9 +679,9 @@ class NonlinearShallowWater2D(SumOfTerms):
             Lx: Domain length in x (m).
             Ly: Domain length in y (m).
             g: The gravitational acceleration g (m/s²).
-            f0: The reference Coriolis parameter f₀ (1/s).
-            beta: β, the meridional gradient of f (1/(m s)).
-            H0: The mean depth H₀ of the layer (m).
+            coriolis_parameter: The reference Coriolis parameter f₀ (1/s).
+            coriolis_gradient: β, the meridional gradient of f (1/(m s)).
+            mean_depth: The mean depth H₀ of the layer (m).
             lateral_viscosity: The harmonic viscosity ν (m²/s).
             bottom_drag: The linear bottom drag κ (1/s).
             wind_amplitude: The amplitude τ₀ of the wind stress (m/s²).

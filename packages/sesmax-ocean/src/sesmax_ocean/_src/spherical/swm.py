@@ -683,10 +683,10 @@ class SphericalSWM(SumOfTerms):
             ny: Interior cells in latitude.
             lon_range: ``(lon_min, lon_max)`` in degrees.
             lat_range: ``(lat_min, lat_max)`` in degrees.
-            radius: The radius R of the planet (m).
-            omega: The angular velocity Ω of the planet (rad/s).
+            planet_radius: The radius R of the planet (m).
+            rotation_rate: The angular velocity Ω of the planet (rad/s).
             g: The gravitational acceleration g (m/s²).
-            H0: The mean depth H₀ of the layer (m).
+            mean_depth: The mean depth H₀ of the layer (m).
             lateral_viscosity: The harmonic viscosity ν (m²/s).
             bottom_drag: The linear bottom drag κ (1/s).
             wind_amplitude: The amplitude τ₀ of the wind stress (m/s²).
