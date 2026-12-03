@@ -34,7 +34,6 @@ AWAITING_RESTYLE: frozenset[str] = frozenset(
         "checks.py",
         "component.py",
         "eval.py",
-        "initial_conditions.py",
         "qg/baroclinic.py",
         "qg/barotropic.py",
         "qg/budget.py",
@@ -71,6 +70,10 @@ def _faults_in_code(tree: ast.Module) -> list[str]:
     """``axis=``, ``.T``, ``reshape`` and ``None`` indexing, with their lines."""
     faults = []
     for node in ast.walk(tree):
+        # gridax names its axes (``axis="y"``); a NumPy reduction numbers them.
+        named = isinstance(node, ast.keyword) and isinstance(node.value, ast.Constant)
+        if named and isinstance(node.value.value, str):
+            continue
         if isinstance(node, ast.keyword) and node.arg == "axis":
             faults.append(f"line {node.value.lineno}: axis= (use einx)")
         if isinstance(node, ast.Attribute) and node.attr == "T":
@@ -177,3 +180,8 @@ def test_each_rule_finds_its_fault() -> None:
     for fault in expected:
         assert any(fault in line for line in found), (fault, found)
     assert len(_faults_in_types(tree)) == 1
+
+
+def test_a_named_axis_is_not_a_fault() -> None:
+    tree = ast.parse('ops.difference(h, axis="y", src="T", dst="V")\n')
+    assert _faults_in_code(tree) == []

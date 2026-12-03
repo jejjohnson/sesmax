@@ -1,12 +1,13 @@
 """Initial conditions and test cases for the shallow-water and QG models.
 
 Every function takes the model's grid and returns arrays on all of its points,
-the ghost ring included, with ``x = i Δx`` and ``y = j Δy`` at index ``(j, i)``,
-as the models' own factories lay out their fields.
+the ghost ring included, with x = i Δx and y = j Δy at index (j, i), as the
+models' own factories lay out their fields.
 """
 
 from __future__ import annotations
 
+import einx
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -27,25 +28,27 @@ __all__ = [
     "zonal_jet",
 ]
 
-_Field = Float[Array, "Ny Nx"]
+_Field = Float[Array, "y x"]
 #: Linear extrapolation into the ghost ring, exact for a field linear in space.
 _LINEAR = BC(x=Extrapolation(1), y=Extrapolation(1))
 
 
 def _points(grid: CartesianCGrid2D) -> tuple[_Field, _Field]:
-    """``x`` and ``y``, ``i Δx`` and ``j Δy``, on every point of the array."""
-    x = jnp.arange(grid.Nx) * grid.spacing("x")
-    y = jnp.arange(grid.Ny) * grid.spacing("y")
-    X, Y = jnp.meshgrid(x, y)
-    return X, Y
+    """x = i Δx and y = j Δy, on every point of the array."""
+    # x = i Δx
+    eastward = jnp.arange(grid.Nx) * grid.spacing("x")
+    # y = j Δy
+    northward = jnp.arange(grid.Ny) * grid.spacing("y")
+    x_points, y_points = jnp.meshgrid(eastward, northward)
+    return x_points, y_points
 
 
 def at_rest(grid: CartesianCGrid2D, H0: float) -> tuple[_Field, _Field, _Field]:
-    """A layer of depth ``H0`` at rest: ``h = H0``, ``u = v = 0``.
+    """A layer of depth H₀ at rest: h = H₀ and u = v = 0.
 
     Args:
         grid: The grid.
-        H0: The depth (m).
+        H0: The depth H₀ (m).
 
     Returns:
         ``(h, u, v)``.
@@ -56,9 +59,16 @@ def at_rest(grid: CartesianCGrid2D, H0: float) -> tuple[_Field, _Field, _Field]:
         >>> h, u, v = at_rest(grid, 100.0)
         >>> float(h.mean()), float(abs(u).max())
         (100.0, 0.0)
+
+        Every field covers the ghost ring too:
+
+        >>> h.shape, u.shape
+        ((6, 6), (6, 6))
     """
     rest = jnp.zeros((grid.Ny, grid.Nx))
-    return rest + H0, rest, rest
+    # h = H₀
+    thickness = rest + H0
+    return thickness, rest, rest
 
 
 def zonal_jet(
@@ -70,14 +80,14 @@ def zonal_jet(
 ) -> tuple[_Field, _Field]:
     """A Gaussian jet along the middle of the basin, and the wave that breaks it.
 
-    ``u = U exp(-(y - Ly/2)² / (2 w²))`` and ``v = ε sin(4π x / Lx)`` times the
-    same profile, the start the scenarios call ``"jet"``.
+    u = U exp(−(y − L_y/2)² / (2 w²)) and v = ε sin(4π x / L_x) times the same
+    profile, the start the scenarios call ``"jet"``.
 
     Args:
         grid: The grid.
-        speed: ``U``, the speed on the axis of the jet (m/s).
-        width: ``w``, its half-width (m).
-        perturbation: ``ε``, the speed of the wave across it (m/s).
+        speed: U, the speed on the axis of the jet (m/s).
+        width: w, its half-width (m).
+        perturbation: ε, the speed of the wave across it (m/s).
 
     Returns:
         ``(u, v)``.
@@ -88,11 +98,22 @@ def zonal_jet(
         >>> u, v = zonal_jet(grid, speed=1.0, width=5.0e4, perturbation=0.01)
         >>> round(float(u.max()), 3)
         1.0
+
+        The wave across the jet is ε at most:
+
+        >>> bool(abs(v).max() <= 0.01)
+        True
     """
-    X, Y = _points(grid)
-    profile = jnp.exp(-0.5 * ((Y - grid.Ly / 2.0) / width) ** 2)
-    wave = perturbation * jnp.sin(4.0 * jnp.pi * X / grid.Lx) * profile
-    return speed * profile, wave
+    x_points, y_points = _points(grid)
+    # p(y) = exp(−(y − L_y/2)² / (2 w²))
+    offset = (y_points - grid.Ly / 2.0) / width
+    profile = jnp.exp(-0.5 * offset**2)
+    # v = ε sin(4π x / L_x) p(y)
+    phase = 4.0 * jnp.pi * x_points / grid.Lx
+    wave = perturbation * jnp.sin(phase) * profile
+    # u = U p(y)
+    jet = speed * profile
+    return jet, wave
 
 
 def gaussian_blob(
@@ -103,17 +124,17 @@ def gaussian_blob(
     center: tuple[float, float],
     width: float,
 ) -> _Field:
-    """A layer with a Gaussian bump: ``h = H0 + A exp(-|x - x₀|² / (2 s²))``.
+    """A layer with a Gaussian bump: h = H₀ + A exp(−‖s − s₀‖² / (2 w²)).
 
     The start of a geostrophic adjustment, the one the scenarios call
-    ``"gaussian_eddy"``; a negative ``A`` makes a low.
+    ``"gaussian_eddy"``; a negative A makes a low.
 
     Args:
         grid: The grid.
-        H0: The depth around the bump (m).
-        amplitude: ``A``, its height (m).
-        center: ``(x₀, y₀)``, its centre (m).
-        width: ``s``, its width (m).
+        H0: The depth H₀ around the bump (m).
+        amplitude: A, its height (m).
+        center: s₀ = (x₀, y₀), its centre (m).
+        width: w, its width (m).
 
     Returns:
         ``h``.
@@ -126,11 +147,22 @@ def gaussian_blob(
         ... )
         >>> float(h.max())
         101.0
+
+        A negative amplitude makes a low:
+
+        >>> low = gaussian_blob(
+        ...     grid, H0=100.0, amplitude=-1.0, center=(4.0e5, 4.0e5), width=5.0e4
+        ... )
+        >>> float(low.min())
+        99.0
     """
-    X, Y = _points(grid)
-    distance = ((X - center[0]) / width) ** 2
-    distance = distance + ((Y - center[1]) / width) ** 2
-    return H0 + amplitude * jnp.exp(-0.5 * distance)
+    x_points, y_points = _points(grid)
+    # ‖s − s₀‖² / w²
+    distance = ((x_points - center[0]) / width) ** 2
+    distance = distance + ((y_points - center[1]) / width) ** 2
+    # h = H₀ + A exp(−‖s − s₀‖² / (2 w²))
+    bump = amplitude * jnp.exp(-0.5 * distance)
+    return H0 + bump
 
 
 def uniform_westerly(
@@ -138,15 +170,14 @@ def uniform_westerly(
 ) -> tuple[_Field, _Field, _Field]:
     """An eastward flow in geostrophic balance on an f-plane.
 
-    ``u = U``, ``v = 0`` and ``h = H0 - (U f₀ / g)(y - Ly/2)``, so that
-    ``f₀ u = -g ∂h/∂y``.
+    u = U, v = 0 and h = H₀ − (U f₀ / g)(y − L_y/2), so that f₀ u = −g ∂ᵧh.
 
     Args:
         grid: The grid.
-        H0: The depth on the middle line (m).
-        U: The speed (m/s).
-        f0: The Coriolis parameter (1/s).
-        g: Gravity (m/s²).
+        H0: The depth H₀ on the middle line (m).
+        U: The speed U (m/s).
+        f0: The Coriolis parameter f₀ (1/s).
+        g: Gravity g (m/s²).
 
     Returns:
         ``(h, u, v)``.
@@ -157,24 +188,34 @@ def uniform_westerly(
         >>> h, u, v = uniform_westerly(grid, H0=100.0, U=0.1, f0=1.0e-4, g=9.81)
         >>> bool(h[0, 0] > h[-1, 0])
         True
+
+        The flow is the same everywhere:
+
+        >>> bool((u == u[0, 0]).all()), float(abs(v).max())
+        (True, 0.0)
     """
-    _, Y = _points(grid)
-    h = H0 - (U * f0 / g) * (Y - grid.Ly / 2.0)
-    return h, jnp.full_like(h, U), jnp.zeros_like(h)
+    _, y_points = _points(grid)
+    # ∂ᵧh = −U f₀ / g
+    slope = U * f0 / g
+    # h = H₀ − (U f₀ / g)(y − L_y/2)
+    thickness = H0 - slope * (y_points - grid.Ly / 2.0)
+    zonal_velocity = jnp.full_like(thickness, U)
+    meridional_velocity = jnp.zeros_like(thickness)
+    return thickness, zonal_velocity, meridional_velocity
 
 
 def step_function(
     grid: CartesianCGrid2D, *, H0: float, amplitude: float, x0: float
 ) -> _Field:
-    """A dam break: ``h = H0 + A`` west of ``x₀`` and ``H0`` east of it.
+    """A dam break: h = H₀ + A west of x₀ and H₀ east of it.
 
     The test of a scheme's fronts and of a shock.
 
     Args:
         grid: The grid.
-        H0: The depth east of the step (m).
-        amplitude: ``A``, the height of the step (m).
-        x0: Where it stands (m).
+        H0: The depth H₀ east of the step (m).
+        amplitude: A, the height of the step (m).
+        x0: x₀, where it stands (m).
 
     Returns:
         ``h``.
@@ -184,9 +225,16 @@ def step_function(
         >>> grid = CartesianCGrid2D.from_interior(4, 4, 4.0, 4.0)
         >>> step_function(grid, H0=1.0, amplitude=1.0, x0=2.5)[2].tolist()
         [2.0, 2.0, 2.0, 1.0, 1.0, 1.0]
+
+        A step west of the grid leaves the layer flat:
+
+        >>> float(step_function(grid, H0=1.0, amplitude=1.0, x0=-1.0).max())
+        1.0
     """
-    X, _ = _points(grid)
-    return H0 + amplitude * (x0 > X)
+    x_points, _ = _points(grid)
+    west = x0 > x_points
+    # h = H₀ + A where x < x₀, H₀ elsewhere
+    return H0 + amplitude * west
 
 
 def random_vorticity(
@@ -199,18 +247,18 @@ def random_vorticity(
 ) -> _Field:
     """A vorticity of random phases with a ring spectrum, zero on the walls.
 
-    The field is a sine series ``Σ a_mn sin(m π x / Lx) sin(n π y / Ly)``,
-    which vanishes on the walls at the corners ``0`` and ``N``. Each ``a_mn``
-    is a standard normal draw of the generator ``seed`` times the envelope
-    ``exp(-(K - k_peak)² / (2 k_width²))`` of the mode number
-    ``K = sqrt(m² + n²)``, and the field is scaled to the root mean square
-    ``amplitude`` (1/s) over the interior. The draw is NumPy's, on the host.
+    The field is a sine series q = Σₘₙ aₘₙ sin(mπ x / L_x) sin(nπ y / L_y), which
+    vanishes on the walls at the corners 0 and N. Each aₘₙ is a standard normal
+    draw of the generator ``seed`` times the envelope
+    exp(−(K − K_peak)² / (2 K_width²)) of the mode number K = √(m² + n²), and the
+    field is scaled to the root mean square ``amplitude`` (1/s) over the
+    interior. The draw is NumPy's, on the host.
 
     Args:
         grid: The grid.
         amplitude: The root mean square over the interior (1/s).
-        k_peak: The mode number of the peak of the spectrum.
-        k_width: Its width, in mode numbers.
+        k_peak: K_peak, the mode number of the peak of the spectrum.
+        k_width: K_width, its width, in mode numbers.
         seed: The seed of the draw.
 
     Returns:
@@ -224,34 +272,64 @@ def random_vorticity(
         ... )
         >>> float(abs(q[:, 0]).max()), bool(abs(q[:, -2]).max() < 1e-18)
         (0.0, True)
+
+        The same seed draws the same field:
+
+        >>> again = random_vorticity(
+        ...     grid, amplitude=1.0e-5, k_peak=6.0, k_width=2.0, seed=0
+        ... )
+        >>> bool((q == again).all())
+        True
     """
-    nx, ny = grid.Nx - 2, grid.Ny - 2
+    num_x, num_y = grid.Nx - 2, grid.Ny - 2
     rng = np.random.default_rng(int(seed))
-    m, n = np.arange(1, nx), np.arange(1, ny)
-    K = np.hypot(m[None, :], n[:, None])
-    envelope = np.exp(-0.5 * ((K - k_peak) / k_width) ** 2)
-    coefficients = envelope * rng.standard_normal(K.shape)
-    # sin(m pi i / nx) on the points i = 0, ..., nx + 1 of the array.
-    sin_x = np.sin(np.pi * np.outer(m, np.arange(nx + 2)) / nx)
-    sin_y = np.sin(np.pi * np.outer(n, np.arange(ny + 2)) / ny)
-    q = sin_y.T @ coefficients @ sin_x
-    rms = np.sqrt(np.mean(q[1:-1, 1:-1] ** 2))
-    return jnp.asarray(amplitude * q / rms)
+    modes_x = np.arange(1, num_x)
+    modes_y = np.arange(1, num_y)
+    # m and n on the grid of modes (n, m)
+    mode_grid_x = einx.id("mode_x -> mode_y mode_x", modes_x, mode_y=modes_y.size)
+    mode_grid_y = einx.id("mode_y -> mode_y mode_x", modes_y, mode_x=modes_x.size)
+    # K = √(m² + n²)
+    mode_number = np.hypot(mode_grid_x, mode_grid_y)
+    # exp(−(K − K_peak)² / (2 K_width²))
+    envelope = np.exp(-0.5 * ((mode_number - k_peak) / k_width) ** 2)
+    # aₘₙ
+    draws = rng.standard_normal(mode_number.shape)
+    coefficients = envelope * draws
+    # sin(mπ i / N_x) on the points i = 0, …, N_x + 1 of the array
+    points_x = np.arange(num_x + 2)
+    phase_x = einx.multiply("mode_x, x -> mode_x x", modes_x, points_x)
+    sin_x = np.sin(np.pi * phase_x / num_x)
+    # sin(nπ j / N_y) on the points j = 0, …, N_y + 1
+    points_y = np.arange(num_y + 2)
+    phase_y = einx.multiply("mode_y, y -> mode_y y", modes_y, points_y)
+    sin_y = np.sin(np.pi * phase_y / num_y)
+    # q = Σₘₙ aₘₙ sin(nπ j / N_y) sin(mπ i / N_x)
+    vorticity = einx.dot(
+        "mode_y y, mode_y mode_x, mode_x x -> y x", sin_y, coefficients, sin_x
+    )
+    # the root mean square over the interior
+    interior = vorticity[1:-1, 1:-1]
+    rms = np.sqrt(einx.mean("[y x]", interior**2))
+    scaled = amplitude * vorticity / rms
+    return jnp.asarray(scaled)
 
 
 def flat(grid: CartesianCGrid2D) -> _Field:
-    """A flat bottom: zero everywhere (m).
+    """A flat bottom: b = 0 everywhere (m).
 
     Args:
         grid: The grid.
 
     Returns:
-        The height of the bottom.
+        The height b of the bottom.
 
     Examples:
         >>> from gridax import CartesianCGrid2D
-        >>> flat(CartesianCGrid2D.from_interior(4, 4, 4.0, 4.0)).shape
+        >>> bottom = flat(CartesianCGrid2D.from_interior(4, 4, 4.0, 4.0))
+        >>> bottom.shape
         (6, 6)
+        >>> float(abs(bottom).max())
+        0.0
     """
     return jnp.zeros((grid.Ny, grid.Nx))
 
@@ -263,19 +341,19 @@ def gaussian_mountain(
     center: tuple[float, float],
     width: float,
 ) -> _Field:
-    """An isolated mountain: ``b = b₀ exp(-|x - x₀|² / (2 s²))`` (m).
+    """An isolated mountain: b = b₀ exp(−‖s − s₀‖² / (2 w²)) (m).
 
     Under water it is a seamount. Args as `gaussian_blob`, with ``height`` its
-    peak ``b₀``.
+    peak b₀.
 
     Args:
         grid: The grid.
-        height: ``b₀``, the height of the peak above the bottom (m).
-        center: ``(x₀, y₀)`` (m).
-        width: ``s`` (m).
+        height: b₀, the height of the peak above the bottom (m).
+        center: s₀ = (x₀, y₀) (m).
+        width: w (m).
 
     Returns:
-        The height of the bottom.
+        The height b of the bottom.
 
     Examples:
         >>> from gridax import CartesianCGrid2D
@@ -285,6 +363,14 @@ def gaussian_mountain(
         ... )
         >>> float(b.max())
         500.0
+
+        It is `gaussian_blob` on no layer:
+
+        >>> blob = gaussian_blob(
+        ...     grid, H0=0.0, amplitude=500.0, center=(4.0e5, 4.0e5), width=1.0e5
+        ... )
+        >>> bool((b == blob).all())
+        True
     """
     return gaussian_blob(grid, H0=0.0, amplitude=height, center=center, width=width)
 
@@ -294,18 +380,18 @@ def geostrophic_balance(
 ) -> tuple[_Field, _Field]:
     """The velocity in geostrophic balance with a height on the C-grid.
 
-    ``u = -(g/f) ∂h/∂y`` at U and ``v = (g/f) ∂h/∂x`` at V: gridax takes each
-    derivative of ``h`` (at T) to the face across which it differences and
-    averages it to the other velocity's points, where ``f`` is averaged too.
+    u = −(g/f) ∂ᵧh at U and v = (g/f) ∂ₓh at V: gridax takes each derivative of
+    h (at T) to the face across which it differences and averages it to the
+    other velocity's points, where f is averaged too.
     The ghost rings of ``h`` and of each derivative are filled by linear
     extrapolation first, so the edge cells average four values and a height
     linear in space is balanced exactly. Only the interior is returned; the
     ghost ring is zero.
 
     Args:
-        h: The height at T (m).
-        f: The Coriolis parameter at T (1/s), a field or a number, nowhere zero.
-        g: Gravity (m/s²).
+        h: The height h at T (m).
+        f: The Coriolis parameter f at T (1/s), a field or a number, nowhere zero.
+        g: Gravity g (m/s²).
         grid: The grid.
 
     Returns:
@@ -318,39 +404,54 @@ def geostrophic_balance(
         >>> u, v = geostrophic_balance(h, 1.0e-4, 9.81, grid)
         >>> round(float(u[4, 4]), 6), round(float(v[4, 4]), 6)
         (0.1, 0.0)
+
+        The ghost ring of the velocity is zero:
+
+        >>> float(abs(u[0]).max()), float(abs(v[:, -1]).max())
+        (0.0, 0.0)
     """
     ops = GridOps(grid)
-    f = fill_ghosts(
-        jnp.broadcast_to(jnp.asarray(f, dtype=h.dtype), h.shape),
-        grid,
-        _LINEAR,
-        stagger="T",
-    )
-    h = fill_ghosts(h, grid, _LINEAR, stagger="T")
+    coriolis = jnp.asarray(f, dtype=h.dtype)
+    coriolis = jnp.broadcast_to(coriolis, h.shape)
+    coriolis = fill_ghosts(coriolis, grid, _LINEAR, stagger="T")
+    height = fill_ghosts(h, grid, _LINEAR, stagger="T")
 
-    def derivative(axis: str, face: str, other: str) -> _Field:
-        across = ops.difference(h, axis=axis, src="T", dst=face)
-        across = fill_ghosts(across, grid, _LINEAR, stagger=face)
-        return ops.interpolate(across, src=face, dst=other)
+    # --- ∂ᵧh at U ---
+    # ∂ᵧh at V, the face across which it differences
+    slope_y = ops.difference(height, axis="y", src="T", dst="V")
+    slope_y = fill_ghosts(slope_y, grid, _LINEAR, stagger="V")
+    slope_y = ops.interpolate(slope_y, src="V", dst="U")
 
-    dh_dy = derivative("y", "V", "U")
-    dh_dx = derivative("x", "U", "V")
-    f_u = ops.interpolate(f, src="T", dst="U")
-    f_v = ops.interpolate(f, src="T", dst="V")
+    # --- ∂ₓh at V ---
+    # ∂ₓh at U, the face across which it differences
+    slope_x = ops.difference(height, axis="x", src="T", dst="U")
+    slope_x = fill_ghosts(slope_x, grid, _LINEAR, stagger="U")
+    slope_x = ops.interpolate(slope_x, src="U", dst="V")
+
+    # --- balance ---
+    coriolis_u = ops.interpolate(coriolis, src="T", dst="U")
+    coriolis_v = ops.interpolate(coriolis, src="T", dst="V")
     interior = (slice(1, -1), slice(1, -1))
-    u = jnp.zeros_like(h).at[interior].set(-g * dh_dy[interior] / f_u[interior])
-    v = jnp.zeros_like(h).at[interior].set(g * dh_dx[interior] / f_v[interior])
-    return u, v
+    # u = −(g/f) ∂ᵧh
+    zonal = -g * slope_y[interior] / coriolis_u[interior]
+    # v = (g/f) ∂ₓh
+    meridional = g * slope_x[interior] / coriolis_v[interior]
+    zeros = jnp.zeros_like(height)
+    zonal_velocity = zeros.at[interior].set(zonal)
+    meridional_velocity = zeros.at[interior].set(meridional)
+    return zonal_velocity, meridional_velocity
 
 
-def add_random_noise(field: ArrayLike, amplitude: float, key: PRNGKeyArray) -> Array:
-    """``field`` plus white noise of standard deviation ``amplitude``.
+def add_random_noise(
+    field: ArrayLike, amplitude: float, key: PRNGKeyArray
+) -> Float[Array, "*shape"]:
+    """``field`` plus white noise: x + σ ε, with ε ~ 𝒩(0, I).
 
     A small perturbation that sets off an instability.
 
     Args:
         field: The field.
-        amplitude: The standard deviation of the noise, in the field's units.
+        amplitude: σ, the standard deviation of the noise, in the field's units.
         key: The JAX random key.
 
     Returns:
@@ -362,6 +463,17 @@ def add_random_noise(field: ArrayLike, amplitude: float, key: PRNGKeyArray) -> A
         >>> noisy = add_random_noise(jnp.zeros((64, 64)), 0.1, jax.random.key(0))
         >>> 0.09 < float(noisy.std()) < 0.11
         True
+
+        The noise keeps the field's dtype and shape:
+
+        >>> noisy = add_random_noise(
+        ...     jnp.ones(3, jnp.float32), 0.0, jax.random.key(0)
+        ... )
+        >>> noisy.dtype, noisy.tolist()
+        (dtype('float32'), [1.0, 1.0, 1.0])
     """
     field = jnp.asarray(field)
-    return field + amplitude * jax.random.normal(key, field.shape, field.dtype)
+    # ε ~ 𝒩(0, I)
+    noise = jax.random.normal(key, field.shape, field.dtype)
+    # x + σ ε
+    return field + amplitude * noise
