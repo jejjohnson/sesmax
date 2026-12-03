@@ -31,17 +31,23 @@ InitialConditionKind = Literal["at_rest", "jet", "gaussian_eddy", "random_vortic
 class Geometry:
     """The domain of a scenario.
 
-    Args:
+    Attributes:
         kind: ``"rectangular"`` for a box, ``"real_basin"`` for a Cartesian basin
             with coasts, ``"spherical_cap"`` for a band of the sphere.
         nx: Interior cells in x.
         ny: Interior cells in y.
-        Lx: Length in x (m), for a Cartesian geometry.
-        Ly: Length in y (m), for a Cartesian geometry.
+        Lx: Length L_x in x (m), for a Cartesian geometry.
+        Ly: Length L_y in y (m), for a Cartesian geometry.
         lon_bounds: Longitudes (degrees), for a spherical geometry.
         lat_bounds: Latitudes (degrees), for a spherical geometry.
         mask: The wet cells, one on water, on the interior T-points.
         bathymetry: The depth (m), on the interior T-points.
+
+    Examples:
+        >>> from sesmax_ocean.scenarios import Geometry
+        >>> box = Geometry(kind="rectangular", nx=32, ny=16, Lx=2e6, Ly=1e6)
+        >>> box.kind, box.mask is None
+        ('rectangular', True)
     """
 
     kind: GeometryKind
@@ -51,19 +57,24 @@ class Geometry:
     Ly: float | None = None
     lon_bounds: tuple[float, float] | None = None
     lat_bounds: tuple[float, float] | None = None
-    mask: Float[Array, "ny nx"] | None = None
-    bathymetry: Float[Array, "ny nx"] | None = None
+    mask: Float[Array, "y x"] | None = None
+    bathymetry: Float[Array, "y x"] | None = None
 
 
 @dataclass(frozen=True)
 class Constants:
     """The constants of a basin.
 
-    Args:
-        f0: Reference Coriolis parameter (1/s).
-        beta: Meridional gradient of ``f`` (1/(m s)).
-        rho0: Reference density (kg/m³).
-        g: Gravitational acceleration (m/s²).
+    Attributes:
+        f0: The reference Coriolis parameter f₀ (1/s).
+        beta: β = ∂ᵧf, the meridional gradient of f (1/(m s)).
+        rho0: The reference density ρ₀ (kg/m³).
+        g: The gravitational acceleration g (m/s²).
+
+    Examples:
+        >>> from sesmax_ocean.scenarios import Constants
+        >>> Constants(f0=7e-5).f0, Constants().g
+        (7e-05, 9.81)
     """
 
     f0: float = 1.0e-4
@@ -83,24 +94,40 @@ class ForcingFields:
     on the T-points. Either is zero on the dry points of a mask.
     ``wind_amplitude`` multiplies them and is one unless the scenario gives it.
 
-    Args:
-        tau_x: Zonal wind stress.
-        tau_y: Meridional wind stress.
-        heat: Surface heat flux.
+    Attributes:
+        tau_x: The zonal wind stress τˣ.
+        tau_y: The meridional wind stress τʸ.
+        heat: The surface heat flux.
+
+    Examples:
+        >>> import jax.numpy as jnp
+        >>> from sesmax_ocean.scenarios import ForcingFields
+        >>> forcing = ForcingFields(tau_x=jnp.full((4, 8), 0.1))
+        >>> forcing.tau_x.shape, forcing.tau_y is None
+        ((4, 8), True)
     """
 
-    tau_x: Float[Array, "ny nx"] | None = None
-    tau_y: Float[Array, "ny nx"] | None = None
-    heat: Float[Array, "ny nx"] | None = None
+    tau_x: Float[Array, "y x"] | None = None
+    tau_y: Float[Array, "y x"] | None = None
+    heat: Float[Array, "y x"] | None = None
 
 
 @dataclass(frozen=True)
 class InitialCondition:
     """The shape of an initial condition, which a model turns into a state.
 
-    Args:
+    Attributes:
         kind: The shape; every model knows ``"at_rest"``.
         params: The numbers of the shape, such as ``jet_speed``.
+
+    Examples:
+        >>> from sesmax_ocean.scenarios import InitialCondition
+        >>> InitialCondition().kind
+        'at_rest'
+        >>> InitialCondition(kind="jet", params={"jet_speed": 0.5}).params[
+        ...     "jet_speed"
+        ... ]
+        0.5
     """
 
     kind: InitialConditionKind = "at_rest"
@@ -111,7 +138,7 @@ class InitialCondition:
 class Scenario:
     """Everything a model needs from a scenario.
 
-    Args:
+    Attributes:
         name: The name of the scenario.
         geometry: The domain.
         constants: The constants of the basin.
@@ -119,6 +146,19 @@ class Scenario:
         initial_condition: The shape of the initial state.
         forcing_params: Numbers and names the model's own wind reads
             (``wind_amplitude``, ``wind_profile``); copied, and read-only.
+
+    Examples:
+        The forcing numbers are copied, and read-only:
+
+        >>> from sesmax_ocean.scenarios import Geometry, Scenario
+        >>> box = Geometry(kind="rectangular", nx=8, ny=8, Lx=1e6, Ly=1e6)
+        >>> scenario = Scenario("box", box, forcing_params={"wind_amplitude": 0.1})
+        >>> scenario.forcing_params["wind_amplitude"]
+        0.1
+        >>> scenario.forcing_params["wind_amplitude"] = 1.0
+        Traceback (most recent call last):
+        ...
+        TypeError: 'mappingproxy' object does not support item assignment
     """
 
     name: str
@@ -142,7 +182,7 @@ class Scenario:
         on a plane read their wind and mask from here.
 
         Returns:
-            Constant fields of shape ``(ny, nx)``.
+            Constant fields on the interior T-points.
 
         Examples:
             >>> import jax.numpy as jnp
@@ -164,19 +204,26 @@ class Scenario:
             "mask": geometry.mask,
             "bathymetry": geometry.bathymetry,
         }
-        return Covariates({k: v for k, v in fields.items() if v is not None})
+        given = {name: value for name, value in fields.items() if value is not None}
+        return Covariates(given)
 
 
 @dataclass(frozen=True)
 class ScenarioEntry:
     """A scenario that can be asked for.
 
-    Args:
+    Attributes:
         name: Its name in a run spec.
         geometry_kind: The kind of its geometry, known before it is built.
         build: Builds it from the ``scenario`` block of a run spec, or ``None``
             while it waits for data.
         needs: What it waits for, if it cannot be built yet.
+
+    Examples:
+        >>> from sesmax_ocean.scenarios import get_scenario
+        >>> entry = get_scenario("double_gyre")
+        >>> entry.geometry_kind, entry.build is not None
+        ('rectangular', True)
     """
 
     name: str
@@ -191,7 +238,7 @@ class ScenarioEntry:
 class ModelEntry:
     """A model that can be asked for.
 
-    Args:
+    Attributes:
         name: Its name in a run spec.
         coordinates: The coordinates of its grid.
         masks: Whether it runs on a domain with land.
@@ -199,6 +246,12 @@ class ModelEntry:
             ``model`` block of a run spec.
         from_nondimensional: The same from a scenario and its ``nondim`` block, or
             ``None`` if the model is not built from dimensionless numbers.
+
+    Examples:
+        >>> from sesmax_ocean.scenarios import get_model
+        >>> entry = get_model("barotropic_qg")
+        >>> entry.coordinates, entry.masks
+        ('cartesian', True)
     """
 
     name: str

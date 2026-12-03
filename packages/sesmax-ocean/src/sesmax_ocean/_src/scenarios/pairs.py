@@ -41,15 +41,38 @@ ONLY: dict[str, frozenset[str]] = {
 }
 
 
-class IncompatiblePairError(ValueError):
-    """A scenario and a model that do not go together."""
+class IncompatiblePairError(ConfigurationError):
+    """A scenario and a model that do not go together.
+
+    It is a ``ConfigurationError``, and so a ``ValueError`` as well.
+
+    Examples:
+        >>> from sesmax_ocean.scenarios import (
+        ...     IncompatiblePairError,
+        ...     check_compatible,
+        ... )
+        >>> try:
+        ...     check_compatible("southern_ocean", "barotropic_qg")
+        ... except IncompatiblePairError as error:
+        ...     isinstance(error, ValueError)
+        True
+    """
 
 
 def get_model(name: str) -> ModelEntry:
     """The model of a name.
 
     Raises:
-        KeyError: If there is none.
+        UnknownNameError: If there is none.
+
+    Examples:
+        >>> from sesmax_ocean.scenarios import get_model
+        >>> get_model("spherical_swm").coordinates
+        'spherical'
+        >>> get_model("nope")  # doctest: +IGNORE_EXCEPTION_DETAIL
+        Traceback (most recent call last):
+        ...
+        UnknownNameError: unknown model 'nope'
     """
     if name not in MODELS:
         raise UnknownNameError(f"unknown model {name!r}; available: {sorted(MODELS)}")
@@ -61,6 +84,16 @@ def why_not(scenario: ScenarioEntry, model: ModelEntry) -> str | None:
 
     A box and a basin with coasts need Cartesian coordinates, a band of the sphere
     spherical ones, and whatever has coasts a model that takes a mask.
+
+    Examples:
+        >>> from sesmax_ocean._src.scenarios.pairs import why_not
+        >>> from sesmax_ocean.scenarios import get_model, get_scenario
+        >>> box = get_scenario("double_gyre")
+        >>> why_not(box, get_model("barotropic_qg")) is None
+        True
+        >>> reason = why_not(box, get_model("spherical_swm"))
+        >>> "needs cartesian coordinates" in reason
+        True
     """
     if (scenario.name, model.name) in INCOMPATIBLE:
         return "the domain reaches a pole, where the model has a wall"
@@ -85,8 +118,18 @@ def check_compatible(scenario: str, model: str) -> None:
         model: The name of the model.
 
     Raises:
-        KeyError: If there is no such scenario or model.
+        UnknownNameError: If there is no such scenario or model.
         IncompatiblePairError: If they do not go together.
+
+    Examples:
+        >>> from sesmax_ocean.scenarios import check_compatible
+        >>> check_compatible("double_gyre", "barotropic_qg")
+        >>> check_compatible(  # doctest: +IGNORE_EXCEPTION_DETAIL
+        ...     "global_ocean", "spherical_swm"
+        ... )
+        Traceback (most recent call last):
+        ...
+        IncompatiblePairError: the domain reaches a pole, where the model has a wall
     """
     reason = why_not(get_scenario(scenario), get_model(model))
     if reason is not None:
@@ -99,7 +142,7 @@ def compatible_models(scenario: str) -> tuple[str, ...]:
     """The models a scenario goes with, by name.
 
     Raises:
-        KeyError: If there is no such scenario.
+        UnknownNameError: If there is no such scenario.
 
     Examples:
         >>> from sesmax_ocean.scenarios import compatible_models
@@ -123,12 +166,12 @@ def build_ocean_run(spec: Mapping[str, Any]) -> BuiltRun:
         The model and its initial state, with its boundary conditions.
 
     Raises:
-        KeyError: If there is no such scenario or model.
+        UnknownNameError: If there is no such scenario or model.
         IncompatiblePairError: If they do not go together.
         NotImplementedError: If the scenario waits for data, or the model has no such
             initial condition.
-        ValueError: If a block has a key or a value that is not known, or the model
-            is not built from dimensionless numbers.
+        ConfigurationError: If a block has a key or a value that is not known, or the
+            model is not built from dimensionless numbers.
 
     Examples:
         >>> from sesmax_ocean.scenarios import build_ocean_run
@@ -172,7 +215,7 @@ def _refuse_dimensional(model: Mapping[str, Any], scenario: Scenario) -> None:
     """A spec with dimensionless numbers gives nothing else a model is built from.
 
     Raises:
-        ValueError: If it does.
+        ConfigurationError: If it does.
     """
     given = [
         f"model.{block}.{key}"
