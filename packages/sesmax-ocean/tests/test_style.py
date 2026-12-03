@@ -44,9 +44,7 @@ AWAITING_RESTYLE: frozenset[str] = frozenset(
         "spherical/_geometry.py",
         "spherical/qg.py",
         "spherical/swm.py",
-        "swm/_shared.py",
         "swm/multilayer.py",
-        "swm/nonlinear_2d.py",
     }
 )
 
@@ -65,7 +63,18 @@ def _restyled() -> list[str]:
 def _faults_in_code(tree: ast.Module) -> list[str]:
     """``axis=``, ``.T``, ``reshape`` and ``None`` indexing, with their lines."""
     faults = []
+    # gridax's stencils move a field between points, so a call with ``src=`` or
+    # ``dst=`` names its axis, even through a variable.
+    staggered = {
+        id(keyword)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and {"src", "dst"} & {keyword.arg for keyword in node.keywords}
+        for keyword in node.keywords
+    }
     for node in ast.walk(tree):
+        if id(node) in staggered:
+            continue
         # gridax names its axes (``axis="y"``); a NumPy reduction numbers them.
         named = isinstance(node, ast.keyword) and isinstance(node.value, ast.Constant)
         if named and isinstance(node.value.value, str):
@@ -181,3 +190,9 @@ def test_each_rule_finds_its_fault() -> None:
 def test_a_named_axis_is_not_a_fault() -> None:
     tree = ast.parse('ops.difference(h, axis="y", src="T", dst="V")\n')
     assert _faults_in_code(tree) == []
+
+
+def test_a_stencil_axis_in_a_variable_is_not_a_fault() -> None:
+    source = "difference(u, grid, axis=along, src=at, dst=dst)\njnp.sum(u, axis=axis)\n"
+    faults = _faults_in_code(ast.parse(source))
+    assert faults == ["line 2: axis= (use einx)"]

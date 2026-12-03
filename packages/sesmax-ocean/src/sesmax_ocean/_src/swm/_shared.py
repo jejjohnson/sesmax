@@ -65,6 +65,24 @@ def wrap(field: Any, grid: Any, bc: BC | None, at: str) -> Any:
 
     Returns:
         The field.
+
+    Examples:
+        A periodic box copies the last interior row into the southern ghosts:
+
+        >>> import einx
+        >>> import jax.numpy as jnp
+        >>> from gridax import CartesianCGrid2D
+        >>> from sesmax_ocean._src.swm._shared import WRAPS, wrap
+        >>> grid = CartesianCGrid2D.from_interior(4, 4, 4.0, 4.0)
+        >>> rows, columns = 6.0 * jnp.arange(6.0), jnp.arange(6.0)
+        >>> field = einx.add("y, x -> y x", rows, columns)
+        >>> wrap(field, grid, WRAPS["periodic"], "T")[0]
+        Array([28., 25., 26., 27., 28., 25.], dtype=float32)
+
+        Behind a wall the field is left as it is:
+
+        >>> bool((wrap(field, grid, WRAPS["wall"], "T") == field).all())
+        True
     """
     return field if bc is None else fill_ghosts(field, grid, bc, stagger=at)
 
@@ -80,9 +98,11 @@ def velocity_laplacian(
 ) -> Any:
     """The Laplacian of a velocity component, with free slip along the coasts.
 
-    Along the component the gradients are at T, and the velocity on a coast is
-    zero. Across it they are at X, and a coast has no shear: the gradient is zero
-    on the corners without four wet cells.
+    ∇²u = (1/A) [δₓ(A_T δₓu) + δᵧ(A_X δᵧu)] for u at U, and the same for v at V
+    with the axes swapped, where A is the cell area at each point (which carries
+    the metric of the sphere). Along the component the gradients are at T, and
+    the velocity on a coast is zero. Across it they are at X, and a coast has no
+    shear: the gradient is zero on the corners without four wet cells.
 
     Args:
         velocity: An array or a field at ``at``, with its ghosts filled.
@@ -95,6 +115,20 @@ def velocity_laplacian(
 
     Returns:
         The Laplacian at the same points, zero on the dry ones.
+
+    Examples:
+        A uniform flow has no Laplacian:
+
+        >>> import jax.numpy as jnp
+        >>> from gridax import CartesianCGrid2D
+        >>> from sesmax_ocean._src.swm._shared import BCS, velocity_laplacian
+        >>> grid = CartesianCGrid2D.from_interior(4, 4, 4.0, 4.0)
+        >>> flow = jnp.ones(grid.shape)
+        >>> laplacian = velocity_laplacian(
+        ...     flow, grid, None, "U", thickness_bc=BCS["wall"]["h"], wraps=None
+        ... )
+        >>> laplacian.shape, float(jnp.abs(laplacian).max())
+        ((6, 6), 0.0)
     """
     if mask is None:
         return laplacian(velocity, grid, at=at)
@@ -104,15 +138,19 @@ def velocity_laplacian(
     wet = wet.at[[0, -1], :].set(True).at[:, [0, -1]].set(True)
     array = jnp.where(wet, values(velocity), 0.0)
 
-    def flux(axis: str, dst: str) -> Array:
+    def flux(axis: str, dst: str) -> Float[Array, "y x"]:
+        # A δu, at dst
         gradient = difference(array, grid, axis=axis, src=at, dst=dst, mask=mask)
         return grid.area(at=dst) * gradient
 
     normal = fill_ghosts(flux(along, "T"), grid, thickness_bc, stagger="T")
     shear = wrap(flux(across, "X"), grid, wraps, "X")
-    # The areas carry the metric of the sphere: 1/cos d(cos d u).
-    total = difference(normal, grid, axis=along, src="T", dst=at, mask=mask)
-    total = total + difference(shear, grid, axis=across, src="X", dst=at, mask=mask)
+    # δ(A_T δu) along the component, at the velocity point
+    along_term = difference(normal, grid, axis=along, src="T", dst=at, mask=mask)
+    # δ(A_X δu) across it
+    across_term = difference(shear, grid, axis=across, src="X", dst=at, mask=mask)
+    # ∇²u = (1/A) [δ(A_T δu) + δ(A_X δu)], which on the sphere is (1/cos φ) δ(cos φ δu)
+    total = along_term + across_term
     return placed(total / grid.area(at=at), velocity, at)
 
 
@@ -129,6 +167,19 @@ def hold_walls(tendency: Any, walls: str, at: str) -> Any:
 
     Returns:
         The tendency.
+
+    Examples:
+        The western wall face, and the eastern one with its ghost, hold still:
+
+        >>> import jax.numpy as jnp
+        >>> from sesmax_ocean._src.swm._shared import hold_walls
+        >>> hold_walls(jnp.ones((6, 6)), "xy", "U")[0]
+        Array([0., 1., 1., 1., 0., 0.], dtype=float32)
+
+        A periodic axis has no wall:
+
+        >>> bool((hold_walls(jnp.ones((6, 6)), "", "U") == 1.0).all())
+        True
     """
     axis = "x" if at == "U" else "y"
     if axis not in walls:
@@ -148,6 +199,23 @@ def fill_box(state: Any, grid: CartesianCGrid2D, bc_type: str) -> Any:
 
     Returns:
         A state of the same type.
+
+    Examples:
+        Free slip: no flow through a wall, no gradient of the thickness across it:
+
+        >>> import jax.numpy as jnp
+        >>> from gridax import CartesianCGrid2D
+        >>> from sesmax_ocean._src.swm._shared import fill_box
+        >>> from sesmax_ocean.swm import NonlinearSW2DState
+        >>> grid = CartesianCGrid2D.from_interior(4, 4, 4.0, 4.0)
+        >>> ones = jnp.ones(grid.shape)
+        >>> filled = fill_box(
+        ...     NonlinearSW2DState(h=ones, u=ones, v=ones), grid, "wall"
+        ... )
+        >>> filled.u[:, 0]
+        Array([0., 0., 0., 0., 0., 0.], dtype=float32)
+        >>> filled.h[0]
+        Array([1., 1., 1., 1., 1., 1.], dtype=float32)
     """
     filled = fill_ghosts(
         {name: getattr(state, name) for name in POINTS},
@@ -158,15 +226,27 @@ def fill_box(state: Any, grid: CartesianCGrid2D, bc_type: str) -> Any:
     return type(state)(**filled)
 
 
-def corner_mean(field: Float[Array, "*batch Ny Nx"]) -> Float[Array, "*batch Ny Nx"]:
+def corner_mean(field: Float[Array, "*batch y x"]) -> Float[Array, "*batch y x"]:
     """The mean of the four cells around each corner, the walls included.
 
-    gridax's operators leave the ghost ring at zero, and the corners on the
-    southern and western walls are in it. The last row and column, which have no
-    cell beyond them, are zero.
+    x̄ᵢⱼ = ¼ (xᵢⱼ + xᵢ₊₁ⱼ + xᵢⱼ₊₁ + xᵢ₊₁ⱼ₊₁) at each X-point. gridax's operators
+    leave the ghost ring at zero, and the corners on the southern and western
+    walls are in it. The last row and column, which have no cell beyond them, are
+    zero.
+
+    Examples:
+        >>> import jax.numpy as jnp
+        >>> from sesmax_ocean._src.swm._shared import corner_mean
+        >>> corner_mean(jnp.ones((4, 4)))[-1]
+        Array([0., 0., 0., 0.], dtype=float32)
+        >>> corner_mean(jnp.ones((2, 4, 4))).shape
+        (2, 4, 4)
     """
     batch = [(0, 0)] * (field.ndim - 2)
-    interior = avg_xfwd_yfwd_2d(jnp.pad(field, [*batch, (1, 0), (1, 0)]))
+    # One row and one column of zeros to the south and west
+    padded = jnp.pad(field, [*batch, (1, 0), (1, 0)])
+    # x̄ = ¼ Σ of the four cells around the corner
+    interior = avg_xfwd_yfwd_2d(padded)
     return jnp.pad(interior, [*batch, (0, 1), (0, 1)])
 
 
@@ -174,18 +254,38 @@ class FreeSlip(eqx.Module):
     """The potential vorticity on the walls and coasts that water slips along.
 
     The relative vorticity vanishes on a free-slip wall, so the potential
-    vorticity there is ``f / h``, with the thickness averaged over the wet cells
+    vorticity there is q = f / h, with the thickness averaged over the wet cells
     around the corner.
 
-    Args:
+    Attributes:
         corners: The corners on a wall or a coast that have a wet cell.
         wet: The wet cells, with their ghosts filled as the thickness's are.
         share: The wet share of the four cells around each corner.
+
+    Examples:
+        On the walls of a closed box, q = f / h:
+
+        >>> import jax.numpy as jnp
+        >>> from gridax import CartesianCGrid2D
+        >>> from sesmax_ocean._src.swm._shared import BCS, FreeSlip
+        >>> grid = CartesianCGrid2D.from_interior(4, 4, 4.0, 4.0)
+        >>> coriolis = jnp.ones(grid.shape)
+        >>> rule = FreeSlip.build(
+        ...     grid, None, BCS["wall"]["h"], coriolis, walls="xy"
+        ... )
+        >>> vorticity = rule(jnp.zeros(grid.shape), 2.0 * coriolis, coriolis)
+        >>> vorticity[0]
+        Array([0.5, 0.5, 0.5, 0.5, 0.5, 0. ], dtype=float32)
+
+        Inside the water q is left as it is:
+
+        >>> float(vorticity[2, 2])
+        0.0
     """
 
-    corners: Bool[Array, "Ny Nx"]
-    wet: Bool[Array, "Ny Nx"]
-    share: Float[Array, "Ny Nx"]
+    corners: Bool[Array, "y x"]
+    wet: Bool[Array, "y x"]
+    share: Float[Array, "y x"]
 
     @classmethod
     def build(
@@ -193,7 +293,7 @@ class FreeSlip(eqx.Module):
         grid: CartesianCGrid2D | SphericalCGrid2D,
         mask: Mask2D | None,
         bc: BC,
-        f: Float[Array, "Ny Nx"],
+        f: Float[Array, "y x"],
         *,
         walls: str,
     ) -> FreeSlip:
@@ -230,11 +330,11 @@ class FreeSlip(eqx.Module):
 
     def __call__(
         self,
-        q: Float[Array, "*batch Ny Nx"],
-        h: Float[Array, "*batch Ny Nx"],
-        f: Float[Array, "Ny Nx"],
-    ) -> Float[Array, "*batch Ny Nx"]:
-        """``q`` with ``f / h`` on the walls and coasts.
+        q: Float[Array, "*batch y x"],
+        h: Float[Array, "*batch y x"],
+        f: Float[Array, "y x"],
+    ) -> Float[Array, "*batch y x"]:
+        """q, with f / h on the walls and coasts.
 
         Args:
             q: The potential vorticity at X-points.
@@ -244,7 +344,12 @@ class FreeSlip(eqx.Module):
         Returns:
             The potential vorticity.
         """
+        # f̄ times the wet share of the corner
         numerator = corner_mean(f) * self.share
-        thickness = corner_mean(jnp.where(self.wet, h, 0.0))
-        slip = numerator / jnp.where(self.corners, thickness, 1.0)
+        # h̄, over the wet cells only
+        wet_thickness = jnp.where(self.wet, h, 0.0)
+        thickness = corner_mean(wet_thickness)
+        # q = f / h, where it is defined
+        safe_thickness = jnp.where(self.corners, thickness, 1.0)
+        slip = numerator / safe_thickness
         return jnp.where(self.corners, slip, q)
