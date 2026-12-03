@@ -540,7 +540,7 @@ def test_tendency_and_tail_run_host_side_on_a_built_model(bc) -> None:
     # A height bump at rest drives the velocities, not the height.
     assert tendency["max_tendency_h"] == 0.0
     assert tendency["max_tendency_u"] > 0.0
-    assert 0.0 <= tail["tail_share_thickness"] < 0.05
+    assert 0.0 <= tail["tail_share_h"] < 0.05
 
 
 def test_tail_reads_the_walls_of_a_qg_basin() -> None:
