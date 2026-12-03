@@ -55,7 +55,6 @@ AWAITING_RESTYLE: frozenset[str] = frozenset(
         "swm/_shared.py",
         "swm/multilayer.py",
         "swm/nonlinear_2d.py",
-        "terms.py",
     }
 )
 
