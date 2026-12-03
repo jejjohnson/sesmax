@@ -705,7 +705,7 @@ Every public name in `sesmax_core`, `sesmax_experiment`, `sesmax_ocean`, `sesmax
 | `MultilayerSW2DState` | class | State for the multilayer 2D nonlinear shallow water model. |
 | `MultilayerShallowWater2D` | class | Multilayer 2D nonlinear shallow water model (vector-invariant form). |
 
-### 2D nonlinear shallow water model (vector-invariant form). (`sesmax_ocean._src.swm.nonlinear_2d`)
+### The 2D nonlinear shallow-water model (vector-invariant form) and its state. (`sesmax_ocean._src.swm.nonlinear_2d`)
 
 | Name | Kind | What it does |
 |---|---|---|
@@ -713,7 +713,7 @@ Every public name in `sesmax_core`, `sesmax_experiment`, `sesmax_ocean`, `sesmax
 | `NonlinearSW2DParams` | class | Differentiable parameters for the 2D nonlinear shallow water model. |
 | `NonlinearSW2DPhysConsts` | class | Physical constants for the 2D nonlinear shallow water model. |
 | `NonlinearSW2DState` | class | State for the 2D nonlinear shallow water model. |
-| `NonlinearShallowWater2D` | class | 2D nonlinear shallow water model (vector-invariant form). |
+| `NonlinearShallowWater2D` | class | 2D nonlinear shallow water model in vector-invariant form, on a C-grid. |
 
 ## `sesmax_ocean.terms`
 
