@@ -563,7 +563,7 @@ Every public name in `sesmax_core`, `sesmax_experiment`, `sesmax_ocean`, `sesmax
 
 | Name | Kind | What it does |
 |---|---|---|
-| `geostrophic_currents` | function | Vector preset: incompressible ``(u, v)`` current-error forcing. |
+| `geostrophic_currents` | function | Vector preset: incompressible (u, v) current-error forcing, ∇ · g = 0. |
 | `ssh_geostrophic` | function | SSH geostrophic preset: a radial-Gabor frame with a wavenumber-law prior. |
 | `sss_coastal` | function | Coastal SSS preset: placeable radial atoms with a prescribed prior. |
 | `sst_frontal` | function | SST preset: a smooth Matérn (HSGP) field over the box-Laplacian eigenbasis. |
@@ -572,14 +572,14 @@ Every public name in `sesmax_core`, `sesmax_experiment`, `sesmax_ocean`, `sesmax
 
 | Name | Kind | What it does |
 |---|---|---|
-| `add_random_noise` | function | ``field`` plus white noise of standard deviation ``amplitude``. |
-| `at_rest` | function | A layer of depth ``H0`` at rest: ``h = H0``, ``u = v = 0``. |
-| `flat` | function | A flat bottom: zero everywhere (m). |
-| `gaussian_blob` | function | A layer with a Gaussian bump: ``h = H0 + A exp(-\|x - x₀\|² / (2 s²))``. |
-| `gaussian_mountain` | function | An isolated mountain: ``b = b₀ exp(-\|x - x₀\|² / (2 s²))`` (m). |
+| `add_random_noise` | function | ``field`` plus white noise: x + σ ε, with ε ~ 𝒩(0, I). |
+| `at_rest` | function | A layer of depth H₀ at rest: h = H₀ and u = v = 0. |
+| `flat` | function | A flat bottom: b = 0 everywhere (m). |
+| `gaussian_blob` | function | A layer with a Gaussian bump: h = H₀ + A exp(−‖s − s₀‖² / (2 w²)). |
+| `gaussian_mountain` | function | An isolated mountain: b = b₀ exp(−‖s − s₀‖² / (2 w²)) (m). |
 | `geostrophic_balance` | function | The velocity in geostrophic balance with a height on the C-grid. |
 | `random_vorticity` | function | A vorticity of random phases with a ring spectrum, zero on the walls. |
-| `step_function` | function | A dam break: ``h = H0 + A`` west of ``x₀`` and ``H0`` east of it. |
+| `step_function` | function | A dam break: h = H₀ + A west of x₀ and H₀ east of it. |
 | `uniform_westerly` | function | An eastward flow in geostrophic balance on an f-plane. |
 | `zonal_jet` | function | A Gaussian jet along the middle of the basin, and the wave that breaks it. |
 
@@ -719,9 +719,9 @@ Every public name in `sesmax_core`, `sesmax_experiment`, `sesmax_ocean`, `sesmax
 
 | Name | Kind | What it does |
 |---|---|---|
-| `BottomDrag` | class | Linear drag ``∂ₜx = -r x`` on each named field, on every layer or one. |
-| `LateralViscosity` | class | Harmonic viscosity ``∂ₜx = nu L(x)`` with the model's own Laplacian ``L``. |
-| `VorticityDrag` | class | Bottom drag on a potential vorticity, ``∂ₜq = -r ζ``. |
+| `BottomDrag` | class | Linear drag on each named field, on every layer or one. |
+| `LateralViscosity` | class | Harmonic viscosity with the model's own Laplacian. |
+| `VorticityDrag` | class | Bottom drag on a potential vorticity. |
 
 ## `sesmax_param`
 
