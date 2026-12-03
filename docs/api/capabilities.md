@@ -597,7 +597,7 @@ Every public name in `sesmax_core`, `sesmax_experiment`, `sesmax_ocean`, `sesmax
 
 ## `sesmax_ocean.qg`
 
-### Baroclinic (multilayer) quasi-geostrophic model. (`sesmax_ocean._src.qg.baroclinic`)
+### The baroclinic (multilayer) quasi-geostrophic model, its state and diagnostics. (`sesmax_ocean._src.qg.baroclinic`)
 
 | Name | Kind | What it does |
 |---|---|---|
@@ -624,12 +624,12 @@ Every public name in `sesmax_core`, `sesmax_experiment`, `sesmax_ocean`, `sesmax
 | `EnergyBudget` | class | The energy of a layered QG state and what changes it, per ring of wavenumbers. |
 | `spectral_energy_budget` | function | The spectral energy budget of a layered QG state, with its residual. |
 
-### Reparameterized quasi-geostrophic model (QG = SWM + projection). (`sesmax_ocean._src.qg.reparameterized`)
+### The reparameterized quasi-geostrophic model: the multilayer SWM and a projection. (`sesmax_ocean._src.qg.reparameterized`)
 
 | Name | Kind | What it does |
 |---|---|---|
 | `ReparamQGDiagnostics` | class | Diagnostics for the reparameterized QG model. |
-| `ReparameterizedQG` | class | Reparameterized QG model: multilayer SWM + geostrophic projection. |
+| `ReparameterizedQG` | class | The reparameterized QG model: the multilayer SWM and a geostrophic projection. |
 
 ## `sesmax_ocean.resolution`
 
