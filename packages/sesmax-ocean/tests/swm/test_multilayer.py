@@ -75,7 +75,7 @@ class TestMultilayerSW2DCreate:
 
     def test_create_from_stratification(self):
         strat = StratificationProfile.from_N2_constant(
-            N2=1e-5, depth=4000.0, num_layers=4
+            N2=1e-5, depth=4000.0, n_layers=4
         )
         model = MultilayerShallowWater2D.create(nx=16, ny=16, stratification=strat)
         assert model.consts.num_layers == 4

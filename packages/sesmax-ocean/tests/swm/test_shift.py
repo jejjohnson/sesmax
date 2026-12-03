@@ -65,7 +65,8 @@ def _tendency(name: str, scheme: Any, interiors: dict[str, np.ndarray], wet: Any
     state = state_class(**{k: jnp.asarray(_padded(x)) for k, x in interiors.items()})
     tendency = model.vector_field(0.0, model.apply_boundary_conditions(state))
     return {
-        name: np.asarray(getattr(tendency, name))[..., 1:-1, 1:-1] for name in "huv"
+        name: np.asarray(getattr(tendency, name))[..., 1:-1, 1:-1]
+        for name in ("thickness", "zonal_velocity", "meridional_velocity")
     }
 
 

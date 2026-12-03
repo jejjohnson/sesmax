@@ -614,11 +614,11 @@ class TestGuardsRejectNonFiniteInputs:
     @pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf")])
     def test_a_non_finite_beta_is_rejected(self, bad):
         with pytest.raises(AssertionFailedError, match="non-finite planetary"):
-            check_munk_width(None, self.model(beta=bad))
+            check_munk_width(None, self.model(coriolis_gradient=bad))
 
     def test_the_stommel_guard_rejects_it_too(self):
         with pytest.raises(AssertionFailedError, match="non-finite planetary"):
-            check_stommel_width(None, self.model(beta=float("nan")))
+            check_stommel_width(None, self.model(coriolis_gradient=float("nan")))
 
     def test_a_nan_beta_would_otherwise_pass(self):
         """The ratio is NaN, so both threshold comparisons are false."""
@@ -646,7 +646,7 @@ class TestGuardsRejectNonFiniteInputs:
 
     def test_a_finite_negative_beta_is_still_fine(self):
         """Southern-hemisphere convention, not an error."""
-        check_munk_width(None, self.model(beta=-50.0))
+        check_munk_width(None, self.model(coriolis_gradient=-50.0))
 
 
 class TestNegativeThresholdsAreRejectedToo:

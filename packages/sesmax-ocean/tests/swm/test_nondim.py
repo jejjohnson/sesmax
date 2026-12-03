@@ -339,7 +339,7 @@ class TestMultilayerStateTransform:
         H_k = jnp.asarray(model.strat.H)[:, None, None]
         dH = scales.f0 * scales.U * scales.L / g_prime
         transform = StateAffine.from_scales(
-            MultilayerSW2DState, scales, h={"loc": H_k, "scale": dH}
+            MultilayerSW2DState, scales, thickness={"loc": H_k, "scale": dH}
         )
         rng = np.random.RandomState(6)
         shape = (2, model.grid.Ny, model.grid.Nx)

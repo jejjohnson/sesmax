@@ -118,7 +118,10 @@ def test_a_mirrored_state_has_the_mirrored_tendency(
             state = state_class(**{k: jnp.asarray(x) for k, x in fields.items()})
             state = model.apply_boundary_conditions(state)
             out = model.vector_field(0.0, state)
-            return {k: np.array(getattr(out, k)) for k in "huv"}
+            return {
+                k: np.array(getattr(out, k))
+                for k in ("thickness", "zonal_velocity", "meridional_velocity")
+            }
 
         fields = _random_state(name, wet)
         # The walls are closed, before they are mirrored.
@@ -291,11 +294,14 @@ def test_the_sphere_is_symmetric_about_the_equator() -> None:
         def tendency(fields: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
             state = SphericalSWMState(**{k: jnp.asarray(x) for k, x in fields.items()})
             out = model.vector_field(0.0, model.apply_boundary_conditions(state))
-            return {k: np.array(getattr(out, k)) for k in "huv"}
+            return {
+                k: np.array(getattr(out, k))
+                for k in ("thickness", "zonal_velocity", "meridional_velocity")
+            }
 
         here = _mirror_state(tendency(fields), "y")
         there = tendency(_mirror_state(fields, "y"))
-    for field in "huv":
+    for field in ("thickness", "zonal_velocity", "meridional_velocity"):
         rows = slice(1, -2) if field == "meridional_velocity" else slice(1, -1)
         expected = here[field][rows, 1:-1]
         difference = np.abs(expected - there[field][rows, 1:-1]).max()
