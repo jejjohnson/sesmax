@@ -181,8 +181,8 @@ markers = [
     "integration: end-to-end workflows, optional dependencies, external tools",
 ]
 # The moved gridax tests share one input module (grids, masks and fields),
-# which sits on the path as ``gridax_inputs``; the ocean's tests read somax's
-# numbers through ``somax_reference``; the runner's share their run specs; and
+# which sits on the path as ``gridax_inputs``; the ocean's tests read their
+# reference arrays through ``reference``; the runner's share their run specs; and
 # the parameterization tests call the terms through ``param_calls``.
 pythonpath = [
     "packages/sesmax-core/tests/support",

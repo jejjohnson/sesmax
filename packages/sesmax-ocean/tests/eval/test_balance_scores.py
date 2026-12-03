@@ -84,7 +84,9 @@ def test_land_moves_the_divergence_by_the_share_of_wet_cells() -> None:
         }
         state = LinearSW2DState(**fields)
         wet = np.asarray(mask.wet(at="T"))[INTERIOR]
-        somax = REFERENCE["island"]["metric"]["rms_divergence"]
+        everywhere = np.ones_like(wet)
+        # somax's mean, over every interior point
+        somax = _somax_divergence(state.u, state.v, model.ops, np.pad(everywhere, 1))
         expected = float(somax) * np.sqrt(wet.size / wet.sum())
         new = float(rms_divergence(state.u, state.v, model.ops))
         np.testing.assert_allclose(new, expected, rtol=1e-12)

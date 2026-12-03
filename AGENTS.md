@@ -158,7 +158,11 @@ diff <(git -C ../somax show 9cb19b3:somax/_src/core/types.py | sed -f scripts/so
 
 The diff may show only the changes allowed above (imports, the four renames, docstrings that say "somax", behaviour-neutral lint or type fixes). The somax tests for the module are copied to the same relative path under `packages/sesmax-core/tests/`. The commit message names the source: `Moved from somax 9cb19b3: somax/_src/core/types.py`.
 
-The ocean models (phase C2, [`docs/design/sesmax_ocean.md`](docs/design/sesmax_ocean.md)) also move from finitevolX to gridax, so a diff cannot check them. Instead a ported model has to give somax's numbers: `packages/sesmax-ocean/tests/reference/make_reference.py` runs somax at `9cb19b3` and writes arrays, and the `test_equal_to_somax.py` files compare tendencies, end states and diagnostics with them to a relative 1e-12 in float64, on arrays and on located fields. A change that moves a number is its own PR, after the port; that PR puts somax's numerics back in a test subclass (`packages/sesmax-ocean/tests/support/somax_numerics.py`), so the rest of the model stays under the gate.
+The ocean models (phase C2, [`docs/design/sesmax_ocean.md`](docs/design/sesmax_ocean.md)) moved from finitevolX to gridax, so a diff could not check them; they were held to somax's numbers until the port was done. sesmax is now the standard, and somax is only history.
+
+### The ocean reference gate
+
+`packages/sesmax-ocean/tests/reference/make_reference.py` runs sesmax-ocean and writes reference arrays, and the `test_reference.py` files compare tendencies, end states and diagnostics with them to a relative 1e-12 in float64, on arrays and on located fields. A refactor (a restyle, a rename) must leave them passing untouched. A change that moves a number on purpose regenerates the families it moves (`uv run python packages/sesmax-ocean/tests/reference/make_reference.py <family>`), commits the `.npz` files, and says in its PR which numbers moved and why.
 
 ### The public API
 
@@ -250,9 +254,9 @@ The markers are registered in `pyproject.toml` (`strict_markers = true`):
 
 The CI log lists every fast-tier test over a second (`--durations-min=1.0`);
 mark one `slow` when it takes two seconds or more on CI, where the first test
-of a file also pays for JAX's compile. The `test_equal_to_somax.py` files stay
-in the fast tier however long they take, because they are the gate that keeps
-a ported model's numbers equal to somax's.
+of a file also pays for JAX's compile. The ocean's `test_reference.py` files
+stay in the fast tier however long they take, because they are the gate that
+keeps the models' numbers equal to their reference arrays.
 
 Every test whose name starts with `test_grad` is tagged `slow` automatically
 (`packages/sesmax-core/tests/conftest.py`, as in somax). CI ("Tests",

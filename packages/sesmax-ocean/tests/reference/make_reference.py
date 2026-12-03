@@ -1,15 +1,14 @@
-"""Write the arrays that the equality tests compare sesmax-ocean with.
+"""Write the arrays that the reference tests hold sesmax-ocean to.
 
-The reference is somax at commit 9cb19b3, on the finitevolX it pins, in
-float64. Run this in somax's environment, from a checkout of that commit:
+The reference is sesmax-ocean itself, in float64, from the checkout this file is in.
+A PR that moves a number on purpose runs this for the families it moves and commits
+the new arrays, so the change shows up as a reviewed diff of ``*.npz`` files:
 
-    git -C ../somax archive 9cb19b3 | tar -x -C /tmp/somax-9cb19b3
-    cd /tmp/somax-9cb19b3 && uv sync --no-dev
-    uv pip install pyyaml  # for the family "configs"
-    uv run --no-sync python <this file> <family> [<family> ...]
+    uv run python packages/sesmax-ocean/tests/reference/make_reference.py
+    uv run python packages/sesmax-ocean/tests/reference/make_reference.py qg_barotropic
 
 Each family is one ``<family>.npz`` beside this file, whose keys are
-``case|kind|field``: the input, and what somax computes from it.
+``case|kind|field``: the input, and what the model computes from it.
 """
 
 from __future__ import annotations
@@ -21,125 +20,146 @@ from functools import partial
 from pathlib import Path
 
 import jax
-import jax.numpy as jnp
 import numpy as np
+from cyclopts import App
+from loguru import logger
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "support"))
 
-from somax_reference import (
+from equality import compute_chunk, compute_reference, island_mask
+from reference import (
     CASES,
-    CHUNK,
     CONFIGS,
-    HALF_CELL,
     LAT_RANGE,
-    N_STEPS,
+    REFERENCE,
     SHALLOW_WATER,
     SIZE,
     SPHERICAL,
-    island,
+    config_spec,
 )
 
 
 SHAPE = (SIZE["ny"] + 2, SIZE["nx"] + 2)
 Arrays = dict[str, np.ndarray]
+app = App(help="Write the reference arrays of sesmax-ocean's models.")
 
 
-def masks() -> dict[str, object]:
-    """The two domains every case runs on."""
-    from finitevolx import Mask2D
+def _schemes() -> dict[str, object]:
+    """The advection schemes the cases name."""
+    from gridax.schemes import WENO, Upwind
 
-    return {"nomask": None, "island": Mask2D.from_mask(jnp.asarray(island()))}
+    return {"upwind1": Upwind(1), "weno5": WENO(5)}
 
 
-def wet(mask: object) -> tuple[object, object, object]:
+def _wet(has_island: bool) -> tuple[object, object, object]:
     """The wet points at T, U and V; a velocity is zero on the dry faces."""
-    if mask is None:
+    if not has_island:
         return 1.0, 1.0, 1.0
-    return np.asarray(mask.h), np.asarray(mask.u), np.asarray(mask.v)
+    mask = island_mask()
+    return tuple(np.asarray(mask.wet(at=at)) for at in ("T", "U", "V"))
 
 
-def record(out: Arrays, case: str, kind: str, tree: object) -> None:
+def _record(out: Arrays, case: str, kind: str, tree: object) -> None:
     """Store every array field of a state or of diagnostics."""
+    from sesmax_core.fields import values
+
     for field in dataclasses.fields(tree):
-        out[f"{case}|{kind}|{field.name}"] = np.asarray(getattr(tree, field.name))
+        array = values(getattr(tree, field.name))
+        out[f"{case}|{kind}|{field.name}"] = np.asarray(array)
+
+
+def _integrate(out: Arrays, case: str, model: object, given: object, dt: float) -> None:
+    """The filled state, the tendency, the end state and the diagnostics."""
+    state = model.apply_boundary_conditions(given)
+    _record(out, case, "given", given)
+    for kind, tree in compute_reference(model, given, state, dt).items():
+        _record(out, case, kind, tree)
 
 
 def eval_metrics() -> Arrays:
     """The reference-free metrics, on the linear shallow-water model."""
-    from somax._src.models.swm.linear_2d import LinearShallowWater2D, LinearSW2DState
-    from somax.eval import compute_eval_metrics
+    import jax.numpy as jnp
+
+    from sesmax_ocean.eval import compute_eval_metrics
+    from sesmax_testing import LinearShallowWater2D, LinearSW2DState
 
     rng = np.random.default_rng(0)
     out: Arrays = {}
-    for name, mask in masks().items():
+    for name in ("nomask", "island"):
+        has_island = name == "island"
+        mask = island_mask() if has_island else None
         model = LinearShallowWater2D.create(**SIZE, **CASES["eval"][0], mask=mask)
-        wet_t, wet_u, wet_v = wet(mask)
+        wet_t, wet_u, wet_v = _wet(has_island)
         state = LinearSW2DState(
             h=jnp.asarray(rng.normal(size=SHAPE) * wet_t),
             u=jnp.asarray(0.1 * rng.normal(size=SHAPE) * wet_u),
             v=jnp.asarray(0.1 * rng.normal(size=SHAPE) * wet_v),
         )
         state = model.apply_boundary_conditions(state)
-        record(out, name, "init", state)
+        _record(out, name, "init", state)
         for metric, value in compute_eval_metrics(model, state).items():
             out[f"{name}|metric|{metric}"] = np.asarray(value)
     return out
 
 
-def integrate(out: Arrays, case: str, model: object, state: object, dt: float) -> None:
-    """The tendency, the end state and the diagnostics from one initial state."""
-    import diffrax as dfx
-
-    record(out, case, "given", state)
-    state = model.apply_boundary_conditions(state)
-    solution = model.integrate(state, t0=0.0, t1=N_STEPS * dt, dt=dt, solver=dfx.Heun())
-    end = jax.tree.map(lambda x: x[-1], solution.ys)
-    record(out, case, "init", state)
-    record(out, case, "tendency", model.vector_field(0.0, state))
-    record(out, case, "end", end)
-    record(out, case, "diagnostics", model.diagnose(state))
-
-
 def quasi_geostrophic(family: str) -> Arrays:
     """One of the QG models, from random PV."""
-    from somax._src.models.qg import baroclinic, barotropic
+    import jax.numpy as jnp
+
+    from sesmax_ocean.qg import (
+        BaroclinicQG,
+        BaroclinicQGState,
+        BarotropicQG,
+        BarotropicQGState,
+    )
 
     model_class, state_class, layers = {
-        "barotropic_qg": (barotropic.BarotropicQG, barotropic.BarotropicQGState, ()),
-        "baroclinic_qg": (baroclinic.BaroclinicQG, baroclinic.BaroclinicQGState, (3,)),
+        "barotropic_qg": (BarotropicQG, BarotropicQGState, ()),
+        "baroclinic_qg": (BaroclinicQG, BaroclinicQGState, (3,)),
     }[family]
     kwargs, dt = CASES[family]
     rng = np.random.default_rng(0)
     out: Arrays = {}
-    for name, mask in masks().items():
-        wet_t, _, _ = wet(mask)
+    for name in ("nomask", "island"):
+        has_island = name == "island"
+        wet_t, _, _ = _wet(has_island)
         q = jnp.asarray(1e-5 * rng.normal(size=(*layers, *SHAPE)) * wet_t)
+        mask = island_mask() if has_island else None
         model = model_class.create(**SIZE, **kwargs, mask=mask)
-        integrate(out, name, model, state_class(q=q), dt)
+        _integrate(out, name, model, state_class(q=q), dt)
     return out
 
 
 def shallow_water(family: str) -> Arrays:
     """One of the models with a thickness and a velocity, from random fields."""
-    from somax._src.models.qg.reparameterized import ReparameterizedQG
-    from somax._src.models.swm import multilayer, nonlinear_2d
+    import einx
+    import jax.numpy as jnp
 
+    from sesmax_ocean.qg import ReparameterizedQG
+    from sesmax_ocean.swm import (
+        MultilayerShallowWater2D,
+        MultilayerSW2DState,
+        NonlinearShallowWater2D,
+        NonlinearSW2DState,
+    )
+
+    layer_depths = np.array([400.0, 1100.0, 2600.0])
     model_class, state_class, depth = {
         "nonlinear_sw": (
-            nonlinear_2d.NonlinearShallowWater2D,
-            nonlinear_2d.NonlinearSW2DState,
+            NonlinearShallowWater2D,
+            NonlinearSW2DState,
             np.asarray(100.0),
         ),
         "multilayer_sw": (
-            multilayer.MultilayerShallowWater2D,
-            multilayer.MultilayerSW2DState,
-            np.array([400.0, 1100.0, 2600.0])[:, None, None],
+            MultilayerShallowWater2D,
+            MultilayerSW2DState,
+            einx.id("layer -> layer 1 1", layer_depths),
         ),
         "reparameterized_qg": (
             ReparameterizedQG,
-            multilayer.MultilayerSW2DState,
-            np.array([400.0, 1100.0, 2600.0])[:, None, None],
+            MultilayerSW2DState,
+            einx.id("layer -> layer 1 1", layer_depths),
         ),
     }[family]
     kwargs, dt = CASES[family]
@@ -147,22 +167,29 @@ def shallow_water(family: str) -> Arrays:
     out: Arrays = {}
     for case, (bc, scheme, has_island) in SHALLOW_WATER[family].items():
         rng = np.random.default_rng(0)
-        mask = masks()["island"] if has_island else None
-        _, wet_u, wet_v = wet(mask)
+        _, wet_u, wet_v = _wet(has_island)
         state = state_class(
             # A thickness on land too: the PV divides by it.
             h=jnp.asarray(depth + rng.normal(size=shape)),
             u=jnp.asarray(0.1 * rng.normal(size=shape) * wet_u),
             v=jnp.asarray(0.1 * rng.normal(size=shape) * wet_v),
         )
-        model = model_class.create(**SIZE, **kwargs, bc=bc, method=scheme, mask=mask)
-        integrate(out, case, model, state, dt)
+        model = model_class.create(
+            **SIZE,
+            **kwargs,
+            bc=bc,
+            scheme=_schemes()[scheme],
+            mask=island_mask() if has_island else None,
+        )
+        _integrate(out, case, model, state, dt)
     return out
 
 
 def spherical(family: str) -> Arrays:
     """One of the models on the sphere, from random fields."""
-    from somax._src.models.spherical import (
+    import jax.numpy as jnp
+
+    from sesmax_ocean.spherical import (
         SphericalQG,
         SphericalQGState,
         SphericalSWM,
@@ -170,12 +197,10 @@ def spherical(family: str) -> Arrays:
     )
 
     kwargs, dt = CASES[family]
-    lat_range = tuple(lat + HALF_CELL for lat in LAT_RANGE)
     out: Arrays = {}
     for case, (scheme, has_island) in SPHERICAL[family].items():
         rng = np.random.default_rng(0)
-        mask = masks()["island"] if has_island else None
-        wet_t, wet_u, wet_v = wet(mask)
+        wet_t, wet_u, wet_v = _wet(has_island)
         if family == "spherical_qg":
             model_class = SphericalQG
             state = SphericalQGState(
@@ -189,34 +214,27 @@ def spherical(family: str) -> Arrays:
                 v=jnp.asarray(0.1 * rng.normal(size=SHAPE) * wet_v),
             )
         model = model_class.create(
-            **SIZE, **kwargs, lat_range=lat_range, method=scheme, mask=mask
+            **SIZE,
+            **kwargs,
+            lat_range=LAT_RANGE,
+            scheme=_schemes()[scheme],
+            mask=island_mask() if has_island else None,
         )
-        integrate(out, case, model, state, dt)
+        _integrate(out, case, model, state, dt)
     return out
 
 
 def configs() -> Arrays:
-    """somax's run configs: where they start, and their first chunk."""
-    import yaml
-    from somax._src.cli._factories import build
+    """The run configs: where they start, and their first chunk."""
+    from sesmax_ocean.scenarios import build_ocean_run
 
     out: Arrays = {}
-    for name, n in CONFIGS.items():
-        spec = yaml.safe_load(Path(f"configs/simulation/{name}.yaml").read_text())
-        scenario, model_spec = spec["scenario"], spec["model"]
-        scenario["grid"] |= {"nx": n, "ny": n}
-        model, state = build(
-            scenario.pop("name"),
-            model_spec.pop("name"),
-            nondim=scenario.pop("nondim", None),
-            scenario_params=scenario,
-            model_params=model_spec,
-        )
-        state = model.apply_boundary_conditions(state)
-        dt = spec["timestepping"]["dt"]
-        solution = model.integrate(state, t0=0.0, t1=CHUNK * dt, dt=dt)
-        record(out, name, "init", state)
-        record(out, name, "end", jax.tree.map(lambda x: x[-1], solution.ys))
+    for name in CONFIGS:
+        spec = config_spec(name)
+        run = build_ocean_run(spec)
+        end = compute_chunk(run.model, run.state0, spec["timestepping"]["dt"])
+        _record(out, name, "init", run.state0)
+        _record(out, name, "end", end)
     return out
 
 
@@ -233,15 +251,22 @@ FAMILIES: dict[str, Callable[[], Arrays]] = {
 }
 
 
-def main(families: list[str]) -> None:
-    """Write the given families, or all of them."""
-    # Not at import: pytest imports this module to collect doctests.
-    jax.config.update("jax_enable_x64", True)
-    for family in families or list(FAMILIES):
-        path = Path(__file__).parent / f"{family}.npz"
-        np.savez_compressed(path, **FAMILIES[family]())
-        print(path)
+@app.default
+def main(*families: str) -> None:
+    """Write the given families, or all of them.
+
+    Args:
+        families: Names of ``FAMILIES``; none writes every family.
+    """
+    unknown = set(families) - set(FAMILIES)
+    if unknown:
+        raise SystemExit(f"no such family: {sorted(unknown)}; one of {list(FAMILIES)}")
+    with jax.enable_x64(True):
+        for family in families or tuple(FAMILIES):
+            path = REFERENCE / f"{family}.npz"
+            np.savez_compressed(path, **FAMILIES[family]())
+            logger.info("wrote {}", path)
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    app()

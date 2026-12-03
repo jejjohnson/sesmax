@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 from gridax import Mask2D, laplacian
 from gridax.schemes import WENO, Upwind
-from somax_reference import float64
+from reference import float64
 
 from sesmax_ocean.spherical import SphericalSWM, SphericalSWMState
 from sesmax_ocean.swm import (

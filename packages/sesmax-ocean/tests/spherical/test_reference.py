@@ -1,10 +1,7 @@
-"""The models on the sphere give somax's numbers, on arrays and located fields.
+"""The models on the sphere give their reference numbers, on arrays and located fields.
 
-What somax computed is in ``tests/reference``, with three differences that are
-not the models': finitevolX's T rows are half a cell too far south, so somax ran
-half a cell further north; its cell areas are not exact, by a factor that is the
-same everywhere; and its radius and rotation rate are passed explicitly. The
-streamfunction is solved to a tolerance, so `SphericalQG` is compared at 1e-9.
+The reference is in ``tests/reference``. The streamfunction is solved to a
+tolerance, so `SphericalQG` is compared at 1e-9.
 """
 
 from __future__ import annotations
@@ -14,14 +11,14 @@ import pytest
 from equality import (
     CASES,
     SIZE,
-    assert_reproduces_somax,
+    assert_reproduces_reference,
     float64,
     initial_state,
     island_mask,
 )
 from gridax import CField, StaggerMismatchError
 from gridax.schemes import WENO, Upwind
-from somax_reference import EXACT_AREA, LAT_RANGE, RTOL, SPHERICAL
+from reference import LAT_RANGE, RTOL, SPHERICAL
 
 from sesmax_ocean.spherical import (
     SphericalQG,
@@ -32,21 +29,19 @@ from sesmax_ocean.spherical import (
 
 
 SCHEMES = {"upwind1": Upwind(1), "weno5": WENO(5)}
-#: ``family -> (model, state, points, relative difference, area integrals)``
+#: ``family -> (model, state, points, relative difference)``
 MODELS = {
     "spherical_sw": (
         SphericalSWM,
         SphericalSWMState,
         {"h": "T", "u": "U", "v": "V"},
         RTOL,
-        ("energy", "enstrophy", "mass", "casimir_q3"),
     ),
     "spherical_qg": (
         SphericalQG,
         SphericalQGState,
         {"q": "T"},
         1e-9,
-        ("kinetic_energy", "enstrophy", "circulation"),
     ),
 }
 
@@ -56,8 +51,8 @@ MODELS = {
     ("family", "case"),
     [(family, case) for family, cases in SPHERICAL.items() for case in cases],
 )
-def test_equal_to_somax(family: str, case: str, located: bool) -> None:
-    model_class, state_class, points, rtol, integrals = MODELS[family]
+def test_matches_reference(family: str, case: str, located: bool) -> None:
+    model_class, state_class, points, rtol = MODELS[family]
     scheme, has_island = SPHERICAL[family][case]
     with float64():
         model = model_class.create(
@@ -78,14 +73,13 @@ def test_equal_to_somax(family: str, case: str, located: bool) -> None:
             )
             for kind in ("given", "init")
         )
-        assert_reproduces_somax(
+        assert_reproduces_reference(
             model,
             given,
             state,
             family,
             case,
             rtol=rtol,
-            factors=dict.fromkeys(integrals, EXACT_AREA),
         )
 
 

@@ -1,0 +1,37 @@
+"""The run configs start where their reference does, and run the same first chunk.
+
+The reference is ``tests/reference/configs.npz``, on a coarser grid than the configs
+have.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+
+import pytest
+from equality import compute_chunk, float64, load
+from reference import CONFIG_DIRECTORY, CONFIGS, assert_matches_reference, config_spec
+
+from sesmax_core.fields import values
+from sesmax_ocean.scenarios import build_ocean_run
+
+
+def test_every_config_is_compared() -> None:
+    stems = {path.stem for path in CONFIG_DIRECTORY.glob("*.yaml")}
+    assert stems == set(CONFIGS)
+
+
+@pytest.mark.parametrize("name", list(CONFIGS))
+def test_a_config_matches_its_reference(name: str) -> None:
+    expected = load("configs")[name]
+    spec = config_spec(name)
+    with float64():
+        run = build_ocean_run(spec)
+        end = compute_chunk(run.model, run.state0, spec["timestepping"]["dt"])
+        for kind, state in (("init", run.state0), ("end", end)):
+            for field in dataclasses.fields(state):
+                assert_matches_reference(
+                    values(getattr(state, field.name)),
+                    expected[kind][field.name],
+                    f"{name}/{kind}/{field.name}",
+                )
