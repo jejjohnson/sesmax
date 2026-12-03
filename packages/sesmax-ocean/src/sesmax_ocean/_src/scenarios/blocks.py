@@ -36,7 +36,16 @@ def scheme(name: str) -> Scheme:
     """The scheme of a name.
 
     Raises:
-        ValueError: If there is none.
+        UnknownNameError: If there is none.
+
+    Examples:
+        >>> from sesmax_ocean._src.scenarios.blocks import scheme
+        >>> scheme("weno5") == scheme("weno5")
+        True
+        >>> scheme("weno4")  # doctest: +IGNORE_EXCEPTION_DETAIL
+        Traceback (most recent call last):
+        ...
+        UnknownNameError: unknown method 'weno4'
     """
     if name not in SCHEMES:
         raise UnknownNameError(f"unknown method {name!r}; known: {sorted(SCHEMES)}")
@@ -47,7 +56,17 @@ def known(where: str, block: Mapping[str, Any], allowed: Iterable[str]) -> None:
     """Every key of ``block`` is one of ``allowed``.
 
     Raises:
-        ValueError: If one is not.
+        ConfigurationError: If one is not.
+
+    Examples:
+        >>> from sesmax_ocean._src.scenarios.blocks import known
+        >>> known("demo", {"nx": 32}, ("nx", "ny"))
+        >>> known(
+        ...     "demo", {"nz": 4}, ("nx", "ny")
+        ... )  # doctest: +IGNORE_EXCEPTION_DETAIL
+        Traceback (most recent call last):
+        ...
+        ConfigurationError: demo: unknown key(s) ['nz']
     """
     if unknown := sorted(set(block) - set(allowed)):
         raise ConfigurationError(
@@ -61,7 +80,12 @@ def read(
     """The values of ``block``, each through the reader of its key.
 
     Raises:
-        ValueError: If a key has no reader.
+        ConfigurationError: If a key has no reader.
+
+    Examples:
+        >>> from sesmax_ocean._src.scenarios.blocks import read
+        >>> read("demo", {"nx": "32"}, {"nx": int, "ny": int})
+        {'nx': 32}
     """
     known(where, block, readers)
     return {key: readers[key](value) for key, value in block.items()}
@@ -70,7 +94,16 @@ def read(
 def model_params(
     name: str, model: Mapping[str, Any], readers: Mapping[str, Callable[[Any], Any]]
 ) -> dict[str, Any]:
-    """The ``model.params`` of a run spec, as arguments of the model's ``create``."""
+    """The ``model.params`` of a run spec, as arguments of the model's ``create``.
+
+    A ``method`` is passed on as ``scheme``.
+
+    Examples:
+        >>> from sesmax_ocean._src.scenarios.blocks import model_params
+        >>> spec = {"params": {"method": "weno5", "nu": "100"}}
+        >>> model_params("demo", spec, {"method": str, "nu": float})
+        {'nu': 100.0, 'scheme': 'weno5'}
+    """
     params = read(f"{name}: model.params", model.get("params", {}), readers)
     if "method" in params:
         params["scheme"] = params.pop("method")
@@ -80,7 +113,18 @@ def model_params(
 def initial_params(
     name: str, scenario: Scenario, defaults: Mapping[str, float]
 ) -> dict[str, float]:
-    """The numbers of an initial condition, with those that are not given."""
+    """The numbers of an initial condition, with the defaults of those not given.
+
+    Examples:
+        >>> from sesmax_ocean._src.scenarios.scenarios import double_gyre
+        >>> from sesmax_ocean._src.scenarios.blocks import initial_params
+        >>> jet = {"type": "jet", "params": {"jet_speed": 2}}
+        >>> scenario = double_gyre(
+        ...     {"grid": {"nx": 8, "ny": 8}, "initial_condition": jet}
+        ... )
+        >>> initial_params("demo", scenario, {"jet_speed": 1.0, "width": 0.1})
+        {'jet_speed': 2.0, 'width': 0.1}
+    """
     given = read(
         f"{name}: scenario.initial_condition.params",
         scenario.initial_condition.params,
@@ -94,6 +138,19 @@ def starts_from(name: str, scenario: Scenario, *kinds: str) -> str:
 
     Raises:
         NotImplementedError: If it is another one.
+
+    Examples:
+        >>> from sesmax_ocean._src.scenarios.scenarios import double_gyre
+        >>> from sesmax_ocean._src.scenarios.blocks import starts_from
+        >>> scenario = double_gyre({"grid": {"nx": 8, "ny": 8}})
+        >>> starts_from("demo", scenario, "at_rest", "jet")
+        'at_rest'
+        >>> starts_from(
+        ...     "demo", scenario, "jet"
+        ... )  # doctest: +IGNORE_EXCEPTION_DETAIL
+        Traceback (most recent call last):
+        ...
+        NotImplementedError: demo: initial_condition.type='at_rest' is not supported
     """
     kind = scenario.initial_condition.kind
     if kind not in kinds:
@@ -106,8 +163,18 @@ def starts_from(name: str, scenario: Scenario, *kinds: str) -> str:
 
 
 def wind_profile(scenario: Scenario) -> dict[str, Any]:
-    """The wind profile a scenario names, as an argument; its amplitude is not read."""
-    return {k: v for k, v in scenario.forcing_params.items() if k == "wind_profile"}
+    """The wind profile a scenario names, as an argument; its amplitude is not read.
+
+    Examples:
+        >>> from sesmax_ocean._src.scenarios.scenarios import double_gyre
+        >>> from sesmax_ocean._src.scenarios.blocks import wind_profile
+        >>> forcing = {"wind_amplitude": 0.1, "wind_profile": "sin"}
+        >>> scenario = double_gyre({"grid": {"nx": 8, "ny": 8}, "forcing": forcing})
+        >>> wind_profile(scenario)
+        {'wind_profile': 'sin'}
+    """
+    forcing = scenario.forcing_params
+    return {key: value for key, value in forcing.items() if key == "wind_profile"}
 
 
 def layers(
@@ -123,7 +190,16 @@ def layers(
         ``H`` (m) and ``g_prime`` (m/s²), one of each per layer.
 
     Raises:
-        ValueError: If one is missing, or they differ in length.
+        ConfigurationError: If one is missing, or they differ in length.
+
+    Examples:
+        >>> from sesmax_ocean._src.scenarios.blocks import layers
+        >>> layers("demo", {"H": [500, 4500], "g_prime": [9.81, 0.02]})
+        ((500.0, 4500.0), (9.81, 0.02))
+        >>> layers("demo", {"H": [500, 4500]})  # doctest: +IGNORE_EXCEPTION_DETAIL
+        Traceback (most recent call last):
+        ...
+        ConfigurationError: demo: model.stratification missing required key(s)
     """
     where = f"{name}: model.stratification"
     block = read(where, stratification, dict.fromkeys(("H", "g_prime"), _floats))
@@ -146,7 +222,16 @@ def no_layers(name: str, model: Mapping[str, Any]) -> None:
     """A one-layer model is given no stratification.
 
     Raises:
-        ValueError: If it is.
+        ConfigurationError: If it is.
+
+    Examples:
+        >>> from sesmax_ocean._src.scenarios.blocks import no_layers
+        >>> no_layers("demo", {"params": {}})
+        >>> layered = {"stratification": {"H": [500]}}
+        >>> no_layers("demo", layered)  # doctest: +IGNORE_EXCEPTION_DETAIL
+        Traceback (most recent call last):
+        ...
+        ConfigurationError: demo has one layer
     """
     if model.get("stratification"):
         raise ConfigurationError(
