@@ -35,7 +35,6 @@ AWAITING_RESTYLE: frozenset[str] = frozenset(
         "component.py",
         "eval.py",
         "qg/baroclinic.py",
-        "qg/budget.py",
         "qg/reparameterized.py",
         "resolution.py",
         "scenarios/blocks.py",
