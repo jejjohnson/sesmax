@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from sesmax_ocean._src.scenarios.pairs import why_not
+from sesmax_ocean.errors import ConfigurationError
 from sesmax_ocean.scenarios import (
     MODELS,
     SCENARIOS,
@@ -94,6 +95,11 @@ def test_a_run_of_a_pair_that_does_not_go_is_refused() -> None:
     spec["model"]["name"] = "spherical_qg"
     with pytest.raises(IncompatiblePairError):
         build_ocean_run(spec)
+
+
+def test_a_refused_pair_is_a_configuration_error() -> None:
+    assert issubclass(IncompatiblePairError, ConfigurationError)
+    assert issubclass(IncompatiblePairError, ValueError)
 
 
 def test_dimensionless_numbers_make_a_dimensionless_run() -> None:
