@@ -201,6 +201,7 @@ class TestOperatorGaussian:
         )
         return OperatorGaussian(scale, mean=mean), mean, jnp.kron(L_t, L_s)
 
+    @pytest.mark.slow
     def test_a_kronecker_scale_is_the_dense_cholesky_of_its_covariance(self):
         prior, mean, dense = self._kronecker()
         # Σ = L Lᵀ, and its Cholesky factor is L: both factors are lower

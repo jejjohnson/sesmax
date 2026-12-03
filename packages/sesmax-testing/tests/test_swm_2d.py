@@ -188,6 +188,7 @@ def test_a_run_between_walls_has_no_flow_through_them(name, located):
     np.testing.assert_array_equal(v[-2, 1:-1], 0.0)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("name", ["monolithic", "terms"])
 def test_a_day_between_walls_has_no_flow_through_them(name):
     """The same as the ten-day run, short enough for the fast tier."""

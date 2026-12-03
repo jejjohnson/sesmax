@@ -88,6 +88,7 @@ def test_tendency_matches_monolithic():
     assert jnp.allclose(mono_tend.v, term_tend.v, atol=1e-12)
 
 
+@pytest.mark.slow
 def test_explicit_trajectory_matches_monolithic():
     monolith = Burgers2D.create(nx=16, ny=16, nu=0.05)
     term = Burgers2DTermModel.from_model(monolith)

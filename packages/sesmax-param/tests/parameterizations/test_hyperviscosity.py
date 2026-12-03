@@ -134,6 +134,7 @@ class TestScaleSelective:
             after[large].sum() / before[large].sum(), 1.0, atol=1e-3
         )
 
+    @pytest.mark.slow
     def test_a_higher_order_keeps_more_of_the_large_scales(self, grid):
         tau = 1.0
         q0 = self._initial(grid)

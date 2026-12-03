@@ -37,17 +37,22 @@ where $`\mathbf{z} \in \mathbb{R}^{D_z}`$ stacks whatever we call unknown (the i
 
 ```python
 # Shapes: D_x state; D_z unknowns; T steps in the window; D_y values per step
-# (model, state, window, obs, unknowns and truth_model as in the quickstart below)
+# (model, truth_model, background, truth_state, window, obs, unknowns and method
+# as in the quickstart below)
 
 # today (sesmax-experiment)
 # z = (x_0, F), the unknowns and their priors
-problem = Problem(model=model, state=state, window=window, observations=obs, unknowns=unknowns)
+problem = Problem(
+    model=model, state=background, window=window, observations=obs, unknowns=unknowns
+)
 # today (sesmax-experiment)
 # ẑ = argmin 𝒥(z)
-result = estimate(problem, method=Minimise(optx.BFGS(rtol=1e-8, atol=1e-8)))
+result = estimate(problem, method=method)
 # today (sesmax-experiment)
 # y = h(x(z_true)) + ε, then ẑ, and the error of ẑ against z_true
-report = twin(truth_model, problem, method=method, key=key, start=start)
+report = twin(
+    truth_model, problem, method=method, key=jax.random.key(0), start=truth_state
+)
 ```
 
 Most of the numerics belongs to other libraries, and this package only composes them. A method is a minimiser from [`optimistix`](https://github.com/patrick-kidger/optimistix), so `Minimise(solver)` takes any of its solvers and `LeastSquares` its least-squares ones. The Gauss-Newton posterior and the degrees of freedom of a result are [`argminax`](https://github.com/jejjohnson/argminax), the outer gradient of a bilevel problem is its `hypergradient`, and the ensemble and variational methods call [`filterax`](https://github.com/jejjohnson/filterax) and [`vardax`](https://github.com/jejjohnson/vardax). The model is stepped with [`diffrax`](https://github.com/patrick-kidger/diffrax) through `sesmax-core`, the chunks of a run and the retries around a write are [`pipekit`](https://github.com/jejjohnson/pipekit) operators, and the scores of a twin are [`diagnostix`](https://github.com/jejjohnson/diagnostix). The package names no component of the Earth system: a component registers its models through `sesmax_core.component.Component`.
@@ -119,7 +124,7 @@ uv sync --package sesmax-experiment
 
 ## 🌀 Quickstart: twin experiment on Lorenz-96
 
-Lorenz-96 has $`D_x = 40`$ variables with $`\partial_t x_k = (x_{k+1} - x_{k-2}) x_{k-1} - x_k + F`$. The truth has forcing $`F = 8`$ and we assimilate with a model that has $`F = 7`$, over a window of $`T = 20`$ steps of $`0.05`$. We observe every second variable, $`\mathbf{y}_t = \mathbf{H} \mathbf{x}_t + \boldsymbol{\varepsilon}_t`$ with $`\boldsymbol{\varepsilon}_t \sim \mathcal{N}(\mathbf{0}, \sigma_\varepsilon^2 \mathbf{I})`$ and $`\sigma_\varepsilon = 0.5`$. The unknowns are the initial state $`\mathbf{x}_0`$, with prior $`\mathcal{N}(\mathbf{x}_b, \mathbf{I})`$ around a background one draw from the truth, and the forcing $`F`$, with prior $`\mathcal{N}(7, 1)`$. `twin` draws the observations from the truth, so the values we pass in are placeholders.
+Lorenz-96 has $`D_x = 40`$ variables with $`\partial_t x_k = (x_{k+1} - x_{k-2}) x_{k-1} - x_k + F`$. The truth has forcing $`F = 8`$ and we assimilate with a model that has $`F = 7`$, over a window of $`T = 20`$ steps of $`0.05`$. We observe every second variable, $`\mathbf{y}_t = \mathbf{H} \mathbf{x}_t + \boldsymbol{\varepsilon}_t`$ with $`\boldsymbol{\varepsilon}_t \sim \mathcal{N}(\mathbf{0}, \sigma_\varepsilon^2 \mathbf{I})`$ and $`\sigma_\varepsilon = 0.5`$. The unknowns are the initial state $`\mathbf{x}_0`$, with prior $`\mathcal{N}(\mathbf{x}_b, \mathbf{I})`$ around a background one draw from the truth, and the forcing $`F`$, with prior $`\mathcal{N}(7, 1)`$. `twin` draws the observations from the truth, so the values we pass in are placeholders. In the code, $`\mathbf{x}_{\text{true}}`$ is the true initial state, $`\boldsymbol{\eta} \sim \mathcal{N}(\mathbf{0}, \mathbf{I})`$ the draw that gives the background $`\mathbf{x}_b = \mathbf{x}_{\text{true}} + \boldsymbol{\eta}`$, $`\mathbf{z}_{\text{true}}`$ the true unknowns and $`\hat{\mathbf{z}}`$ their estimate.
 
 ```python
 import jax
@@ -137,54 +142,69 @@ from sesmax_experiment.problem import (
 )
 from sesmax_testing import L96State, Lorenz96
 
-
 jax.config.update("jax_enable_x64", True)
 
 # Shapes: D_x = 40 variables; T = 20 steps; D_y = 20 observed variables per step
 
 # today (sesmax-testing)
-# ∂ₜx_k = (x_{k+1} − x_{k−2}) x_{k−1} − x_k + F
+# ∂ₜx_k = (x_{k+1} − x_{k−2}) x_{k−1} − x_k + F, with F = 8
 truth_model = Lorenz96.create(F=8.0)
 # today (sesmax-testing)
+# the same model with the wrong forcing, F = 7
 model = Lorenz96.create(F=7.0)
 
-# x_true, a state on the attractor of the true model, spun up for 400 steps
-# today (sesmax-core)
-# → (D_x,)
+# today (sesmax-testing)
+# x: → (D_x,)
 start = L96State(x=8.0 + jnp.sin(jnp.arange(40.0)))
+# today (sesmax-core)
+# 400 steps of the true model, onto its attractor
+# x: → (400, D_x)
 spun = rollout(truth_model, start, dt=0.05, n_steps=400)
+# today (sesmax-testing)
+# x_true, the last state of the spin-up
+# x: → (D_x,)
 truth_state = L96State(x=spun.x[-1])
-# x_b = x_true + η, η ~ 𝒩(0, I)
+# η ~ 𝒩(0, I)
 # → (D_x,)
 noise = jax.random.normal(jax.random.key(1), (40,))
+# today (sesmax-testing)
+# x_b = x_true + η
+# x: → (D_x,)
 background = L96State(x=truth_state.x + noise)
 
 # today (sesmax-experiment)
 # t_n = n Δt, n = 1 … T
 window = Window(dt=0.05, n_steps=20)
-# H x = every second variable, σ_ε = 0.5; the values are drawn by `twin`
-# → (T, D_y)
+# today (sesmax-experiment)
+# h(x) = every second variable, σ_ε = 0.5; `twin` draws the values
+# values: → (T, D_y)
 obs = Observations(
     values=jnp.zeros((20, 20)), std=0.5, operator=lambda state: state.x[::2]
 )
 # today (sesmax-experiment)
-# z = (x_0, F), with prior 𝒩((x_b, 7), I)
+# x_0 ~ 𝒩(x_b, I)
+state_prior = Gaussian(background, 1.0)
+# today (sesmax-experiment)
+# F ~ 𝒩(7, 1)
+forcing_prior = Gaussian(7.0, 1.0)
+# z = (x_0, F), each with its prior
+unknowns = {"state": state_prior, "params.F": forcing_prior}
+# today (sesmax-experiment)
 problem = Problem(
     model=model,
     state=background,
     window=window,
     observations=obs,
-    unknowns={"state": Gaussian(background, 1.0), "params.F": Gaussian(7.0, 1.0)},
+    unknowns=unknowns,
 )
 
+# today (optimistix, sesmax-experiment)
+# ẑ = argmin 𝒥(z), by BFGS
+method = Minimise(optx.BFGS(rtol=1e-8, atol=1e-8))
 # today (sesmax-experiment)
-# y = H x(z_true) + ε, ẑ = argmin 𝒥(z)
+# y = h(x(z_true)) + ε, then ẑ, and the error of ẑ against z_true
 report = twin(
-    truth_model,
-    problem,
-    method=Minimise(optx.BFGS(rtol=1e-8, atol=1e-8)),
-    key=jax.random.key(0),
-    start=truth_state,
+    truth_model, problem, method=method, key=jax.random.key(0), start=truth_state
 )
 
 print(
@@ -205,20 +225,27 @@ The other half of the package runs a model in chunks, with snapshots at a cadenc
 
 ```python
 import jax.numpy as jnp
-from sesmax_testing import L96State, Lorenz96
+
 from sesmax_experiment.monitor import NonFiniteMonitor
 from sesmax_experiment.run import Timeline, run_chunks
+from sesmax_testing import L96State, Lorenz96
 
+# Shapes: D_x = 40 variables; 20 chunks of 0.1, a snapshot every 0.4
+
+# today (sesmax-testing)
 model = Lorenz96.create(F=8.0)
+# today (sesmax-testing)
+# x: → (D_x,)
 state = L96State(x=jnp.linspace(-2.0, 2.0, 40))
-
-run = run_chunks(
-    model,
-    state,
-    Timeline.build(0.0, 2.0, chunk=0.1, snapshot=0.4),
-    dt=0.01,
-    monitors=[NonFiniteMonitor()],
-)
+# today (sesmax-experiment)
+# chunks of 0.1 from t = 0 to 2, a snapshot at every fourth boundary
+timeline = Timeline.build(0.0, 2.0, chunk=0.1, snapshot=0.4)
+# today (sesmax-experiment)
+# stops the run when a state stops being finite
+monitor = NonFiniteMonitor()
+# today (sesmax-experiment)
+# one jitted chunk at a time, the monitors between chunks
+run = run_chunks(model, state, timeline, dt=0.01, monitors=[monitor])
 print([round(frame.info.t1, 1) for frame in run.snapshots])
 ```
 
@@ -226,19 +253,27 @@ This prints `[0.0, 0.4, 0.8, 1.2, 1.6, 2.0]`, the times of the snapshots. A stag
 
 ```python
 from pipekit_ops import Branch, Identity, Retry, Sink, Try
+
 from sesmax_experiment.run import every_chunks
 
+# (model and state as above)
+
+# today (pipekit-ops)
+# a stand-in for a checkpoint write
 write = Sink(lambda frame: print("checkpoint at", frame.info.t1))
-sturdy = Try(
-    Retry(write, attempts=2, base_delay=1.0, on=(OSError,)), Identity(), on=(OSError,)
-)
-run = run_chunks(
-    model,
-    state,
-    Timeline.build(0.0, 2.0, chunk=0.1),
-    dt=0.01,
-    stages=[Branch(every_chunks(5), sturdy)],
-)
+# today (pipekit-ops)
+# two attempts on an OSError, one second apart
+retried = Retry(write, attempts=2, base_delay=1.0, on=(OSError,))
+# today (pipekit-ops)
+# a write that still fails is skipped, and the run goes on
+sturdy = Try(retried, Identity(), on=(OSError,))
+# today (pipekit-ops, sesmax-experiment)
+# the write runs after every fifth chunk
+stage = Branch(every_chunks(5), sturdy)
+# today (sesmax-experiment)
+timeline = Timeline.build(0.0, 2.0, chunk=0.1)
+# today (sesmax-experiment)
+run = run_chunks(model, state, timeline, dt=0.01, stages=[stage])
 ```
 
 ### From a file

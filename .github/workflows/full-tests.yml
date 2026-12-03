@@ -1,6 +1,6 @@
 name: Full Tests (slow + integration)
 
-# The PR job (ci.yml) runs only the fast tier (`-m "not slow"`). This workflow
+# The PR job (ci.yml) runs only the fast tier (`-m "not slow and not integration"`). This workflow
 # runs the complete suite, including the slow gradient-through-integration
 # tests, on demand and once a week.
 on:
@@ -36,9 +36,9 @@ jobs:
           MARKER: ${{ inputs.marker }}
         run: |
           if [ -n "$MARKER" ]; then
-            uv run pytest -v -m "$MARKER"
+            uv run pytest -n auto --dist loadfile --durations=25 -m "$MARKER"
           else
-            uv run pytest -v
+            uv run pytest -n auto --dist loadfile --durations=25
           fi
       - name: Upload coverage report
         if: matrix.python-version == '3.12'

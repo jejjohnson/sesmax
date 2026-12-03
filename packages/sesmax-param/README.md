@@ -36,12 +36,15 @@ An assimilation window is short, and what we know of the model inside it is unev
 where $`\mathbf{x} \in \mathbb{R}^{D_x}`$ is the state, $`f`$ the resolved dynamics that a component writes, $`p`$ a parameterization with parameters $`\boldsymbol{\theta} \in \mathbb{R}^{D_\theta}`$, $`u`$ a forcing with coefficients $`\mathbf{w} \in \mathbb{R}^{D_w}`$ and $`\boldsymbol{\eta}`$ the model error. Two questions place a term. If it reads the state it is a parameterization, and if its form is ours to choose it is here. A forcing and a model error do not read the state.
 
 ```python
-# Shapes: D_x = 2 (a toy state); the quickstart below builds the same model
-# (rotation, drag as in the quickstart)
+# Shapes: D_x = 2, a toy state; the quickstart below builds the same model
+# (rotation and Oscillator as in the quickstart)
 
 # today (sesmax-param)
-# p(x; r) = −r (u, v), with log r ~ 𝒩(log 0.1, 0.5²) on its leaf
-drag = LinearDrag(coefficient=lognormal(0.1, 0.5))
+# log r ~ 𝒩(log 0.1, 0.5²), on the leaf
+rate = lognormal(0.1, 0.5)
+# today (sesmax-param)
+# p(x; r) = −r (u, v)
+drag = LinearDrag(coefficient=rate)
 # today (sesmax-core)
 # dx/dt = f(x) + p(x; r)
 model = Oscillator(terms=rotation + drag)
@@ -130,26 +133,32 @@ from sesmax_core.terms import TermFn
 from sesmax_core.train import rollout
 from sesmax_param import LinearDrag, lognormal, priors
 
-
 jax.config.update("jax_enable_x64", True)
 
-# Shapes: T = 40 steps of 0.1 (an inertial period of 2π)
+# Shapes: D_x = 2, the two velocities; T = 40 steps of 0.1 (an inertial period of 2π)
 
 
+# user
+# x = (u, v)
 class Flow(State):
     u: Float[Array, ""]
     v: Float[Array, ""]
 
 
+# user
 class Oscillator(TermModel):
     """A right-hand side that is a sum of terms, and nothing else."""
 
 
-# ∂ₜ(u, v) = (v, −u), an inertial oscillation with f = 1
+# today (sesmax-core)
+# f(x) = (v, −u), an inertial oscillation with a Coriolis parameter of 1
 rotation = TermFn(lambda t, x, args: Flow(u=x.v, v=-x.u))
 # today (sesmax-param)
-# p(x; r) = −r (u, v), with log r ~ 𝒩(log 0.1, 0.5²) on its leaf
-drag = LinearDrag(coefficient=lognormal(0.1, 0.5))
+# log r ~ 𝒩(log 0.1, 0.5²), on the leaf
+rate = lognormal(0.1, 0.5)
+# today (sesmax-param)
+# p(x; r) = −r (u, v)
+drag = LinearDrag(coefficient=rate)
 # today (sesmax-core)
 # ∂ₜx = f(x) + p(x; r)
 model = Oscillator(terms=rotation + drag)
@@ -158,28 +167,37 @@ model = Oscillator(terms=rotation + drag)
 # {path of a leaf: its prior}
 paths = list(priors(model))
 
-# x_0 = (1, 0)
-start = Flow(u=jnp.array(1.0), v=jnp.array(0.0))
 # today (sesmax-core)
-# x_t(r_true), with r_true = 0.3
+# x_0 = (1, 0)
+# → () each
+start = Flow(u=jnp.array(1.0), v=jnp.array(0.0))
+# today (equinox)
+# the same model with r = 0.3, stored as log r
+truth = eqx.tree_at(
+    lambda m: m.terms.terms[1].coefficient.stored, model, jnp.log(0.3)
+)
+# today (sesmax-core)
+# x_t with r = 0.3, t = 1 … T
 # → (T,) each
-truth = eqx.tree_at(lambda m: m.terms.terms[1].coefficient.stored, model, jnp.log(0.3))
 wanted = rollout(truth, start, dt=0.1, n_steps=40)
 
 
 # user
-# ℒ(r) = ‖u_t(r) − u_t(r_true)‖²
+# ℒ(r) = ∑ₜ (u_t(r) − u_t(0.3))²
 def loss(m: Oscillator) -> Float[Array, ""]:
     # today (sesmax-core)
-    # → (T,)
+    # → (T,) each
     seen = rollout(m, start, dt=0.1, n_steps=40)
     return jnp.sum((seen.u - wanted.u) ** 2)
 
 
 # today (sesmax-core)
-# only the stored leaf is trained, never its prior
-trainable, fixed = eqx.partition(model, trainable_mask(model))
-# ∂ℒ/∂(log r)
+# True on the stored leaf only, never on its prior
+mask = trainable_mask(model)
+# today (equinox)
+trainable, fixed = eqx.partition(model, mask)
+# today (equinox)
+# ∂ℒ/∂(log r), in a tree shaped like the model
 grads = eqx.filter_grad(lambda t: loss(eqx.combine(t, fixed)))(trainable)
 
 print(paths, grads.terms.terms[1].coefficient.stored)

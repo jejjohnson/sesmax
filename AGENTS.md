@@ -252,10 +252,17 @@ The markers are registered in `pyproject.toml` (`strict_markers = true`):
 - **`@pytest.mark.integration`:** end-to-end workflows, optional
   dependencies, external tools.
 
+The CI log lists every fast-tier test over a second (`--durations-min=1.0`);
+mark one `slow` when it takes two seconds or more on CI, where the first test
+of a file also pays for JAX's compile. The ocean's `test_reference.py` files
+stay in the fast tier however long they take, because they are the gate that
+keeps the models' numbers equal to their reference arrays.
+
 Every test whose name starts with `test_grad` is tagged `slow` automatically
 (`packages/sesmax-core/tests/conftest.py`, as in somax). CI ("Tests",
-`ci.yml`) runs the fast tier with one job per package, each measuring its own
-package's coverage. On main every package runs on Python 3.12 and 3.13. On a
+`ci.yml`) runs the fast tier (`-m "not slow and not integration"`) with one
+job per package, each measuring its own package's coverage and running its
+test files in parallel with pytest-xdist (`-n auto --dist loadfile`). On main every package runs on Python 3.12 and 3.13. On a
 pull request only the packages a change can reach run, on 3.13: a change to
 the shared config, sesmax-core or sesmax-testing runs every package, a change
 to sesmax-param runs param, ocean and experiment, a change to sesmax-ocean
@@ -267,7 +274,7 @@ importing another package, add the edge there. The workspace checks in
 locally:
 
 ```bash
-uv run pytest -m "not slow" -o addopts="--import-mode=importlib --doctest-modules" --cov=sesmax_param packages/sesmax-param/tests packages/sesmax-param/src/sesmax_param
+uv run pytest -m "not slow and not integration" -o addopts="--import-mode=importlib --doctest-modules" -n auto --dist loadfile --cov=sesmax_param packages/sesmax-param/tests packages/sesmax-param/src/sesmax_param
 ```
 
 Select the fast tier locally with

@@ -89,6 +89,7 @@ def test_the_net_mass_tendency_is_zero(name, bc, scheme, masked) -> None:
         report.raise_if_failed()
 
 
+@pytest.mark.slow
 def test_mass_is_conserved_through_a_run() -> None:
     """A bump that crosses the edge of a periodic box keeps its mass."""
     with float64():

@@ -8,6 +8,7 @@ import sys
 import pytest
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("blocked", ["cyclopts", "loguru", "yaml", "xarray", "zarr"])
 def test_the_import_names_the_extra(blocked: str) -> None:
     code = (

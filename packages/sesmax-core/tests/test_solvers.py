@@ -56,6 +56,7 @@ class TestImexSolverConstruction:
 
 
 class TestImexSolve:
+    @pytest.mark.slow
     def test_small_imex_solve_runs_finite(self) -> None:
         """A small IMEX solve completes and stays finite.
 
@@ -75,6 +76,7 @@ class TestImexSolve:
         assert jnp.all(jnp.isfinite(sol.ys.u))
         assert jnp.all(jnp.isfinite(sol.ys.v))
 
+    @pytest.mark.slow
     def test_imex_tracks_explicit_solution(self) -> None:
         """The IMEX (implicit-diffusion) solve agrees with a fully-explicit
         reference on a short, stable window — the split is faithful."""

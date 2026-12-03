@@ -56,6 +56,7 @@ def _build(name: str, scenario: Scenario | None = None, **model: Any) -> Any:
     return MODELS[name].build(scenario or _scenario(), {"name": name, **model})
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("name", BOTH)
 def test_a_model_is_built_from_its_blocks(name: str) -> None:
     params = {"lateral_viscosity": 1e4, "bottom_drag": 1e-7, "method": "upwind3"}

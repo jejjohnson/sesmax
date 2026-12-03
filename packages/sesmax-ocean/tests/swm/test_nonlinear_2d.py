@@ -37,6 +37,7 @@ class TestNonlinearShallowWater2D:
         assert issubclass(NonlinearSW2DPhysConsts, PhysConsts)
         assert issubclass(NonlinearSW2DDiagnostics, Diagnostics)
 
+    @pytest.mark.slow
     def test_integrate_finite(self):
         model = NonlinearShallowWater2D.create(
             nx=16, ny=16, H0=100.0, lateral_viscosity=100.0

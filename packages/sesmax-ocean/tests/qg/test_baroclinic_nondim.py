@@ -232,6 +232,7 @@ class TestBaroclinicDimensionalEquivalence:
         finite = np.isfinite(dim_radii)
         np.testing.assert_allclose(dim_radii[finite], nd_radii[finite], rtol=1e-3)
 
+    @pytest.mark.slow
     def test_trajectories_agree_under_the_scales_mapping(self):
         dim = self.dimensional()
         nd, _ = self.nondimensional()
@@ -440,6 +441,7 @@ class TestGuardsDoNotNeedTheCliExtras:
     their guards have to work without it.
     """
 
+    @pytest.mark.slow
     @pytest.mark.parametrize(
         "factory",
         ["BarotropicQG", "BaroclinicQG", "ReparameterizedQG"],

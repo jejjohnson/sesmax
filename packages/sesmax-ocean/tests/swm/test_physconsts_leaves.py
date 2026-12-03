@@ -49,6 +49,7 @@ def _check_gradient(loss, model, where, scale: float) -> None:
     assert float(grad) == pytest.approx(float(fd), rel=1.0e-6)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("name", ["gravity", "f0"])
 def test_swm_gradient_matches_finite_difference(name: str) -> None:
     with jax.enable_x64(True):

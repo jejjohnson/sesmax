@@ -34,6 +34,7 @@ class TestIncompressibleNS2D:
         assert issubclass(NSParams, Params)
         assert issubclass(NSDiagnostics, Diagnostics)
 
+    @pytest.mark.slow
     def test_vector_field_finite(self):
         model = IncompressibleNS2D.create(nx=16, ny=16, nu=0.1)
         omega0 = jnp.zeros((model.grid.Ny, model.grid.Nx))
@@ -56,6 +57,7 @@ class TestIncompressibleNS2D:
         )
         assert jnp.all(jnp.isfinite(sol.ys.omega))
 
+    @pytest.mark.slow
     def test_integrate_channel(self):
         """Channel flow should integrate without NaN and use periodic-x BCs."""
         model = IncompressibleNS2D.create(

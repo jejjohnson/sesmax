@@ -40,11 +40,17 @@ where $`\nabla^2 \psi = q`$ gives the streamfunction $`\psi`$, $`J(a, b) = \part
 # (spec as in the quickstart below)
 
 # today (sesmax-ocean)
+# the model and q_0 for a named scenario
 run = build_ocean_run(spec)
 # today (sesmax-core)
 # q: → (1, Ny, Nx)
 solution = run.model.integrate(run.state0, t0=0.0, t1=28800.0, dt=3600.0)
 # today (sesmax-ocean)
+# q_T
+# q: → (Ny, Nx)
+final = BarotropicQGState(q=solution.ys.q[-1])
+# today (sesmax-ocean)
+# E, Z and ‖∇²ψ − q‖ / ‖q‖
 metrics = compute_eval_metrics(run.model, final)
 ```
 
@@ -128,12 +134,10 @@ from sesmax_ocean.eval import compute_eval_metrics
 from sesmax_ocean.qg import BarotropicQGState
 from sesmax_ocean.scenarios import build_ocean_run
 
-
 jax.config.update("jax_enable_x64", True)
 
 # Shapes: Ny = Nx = 34 cells with the ghost ring; T = 8 hourly steps
 
-# today (sesmax-ocean)
 # the double gyre of a 1000 km basin, on the barotropic QG model
 spec = {
     "scenario": {
@@ -144,16 +148,17 @@ spec = {
     "model": {"name": "barotropic_qg", "params": {"lateral_viscosity": 500.0}},
 }
 # today (sesmax-ocean)
-# q_0 = 0, a basin at rest
+# the model and q_0 = 0, a basin at rest
 run = build_ocean_run(spec)
 
 # today (sesmax-core)
-# ∂ₜq + J(ψ, q + βy) = wind curl − κ∇²ψ + ν∇²q, with ∇²ψ = q
+# ∂ₜq + J(ψ, q + βy) = τ₀ F(y) − κ∇²ψ + ν∇²q, with ∇²ψ = q
 # the solution keeps the last state only
 # q: → (1, Ny, Nx)
 solution = run.model.integrate(run.state0, t0=0.0, t1=28800.0, dt=3600.0)
+# today (sesmax-ocean)
 # q_T
-# → (Ny, Nx)
+# q: → (Ny, Nx)
 final = BarotropicQGState(q=solution.ys.q[-1])
 
 # today (sesmax-ocean)
