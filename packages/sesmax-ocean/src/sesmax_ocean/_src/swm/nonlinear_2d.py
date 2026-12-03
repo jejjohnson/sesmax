@@ -1,10 +1,16 @@
-"""2D nonlinear shallow water model (vector-invariant form)."""
+"""The 2D nonlinear shallow-water model (vector-invariant form) and its state.
+
+∂ₜh = −∇·(h u), ∂ₜu = q h v − ∂ₓP + ν ∇²u − κ u + τ₀ τˣ and
+∂ₜv = −q h u − ∂ᵧP + ν ∇²v − κ v + τ₀ τʸ on an Arakawa C-grid, where
+q = (ζ + f)/h is the potential vorticity and P = K + g h the Bernoulli potential.
+"""
 
 from __future__ import annotations
 
 import operator
 from typing import Any
 
+import einx
 import equinox as eqx
 import jax.numpy as jnp
 from geophysix.rotation import beta_plane
@@ -55,72 +61,112 @@ from sesmax_ocean._src.terms import BottomDrag, LateralViscosity, SumOfTerms
 class NonlinearSW2DState(State):
     """State for the 2D nonlinear shallow water model.
 
-    Args:
-        h: Total layer thickness, shape ``(Ny, Nx)``.
-        u: x-velocity on U-points, shape ``(Ny, Nx)``.
-        v: y-velocity on V-points, shape ``(Ny, Nx)``.
+    Attributes:
+        h: The total thickness h of the layer, at T-points.
+        u: The velocity u along x, at U-points.
+        v: The velocity v along y, at V-points.
+
+    Examples:
+        Each field is an array or a `gridax.CField`, with the ghost ring:
+
+        >>> import jax.numpy as jnp
+        >>> from sesmax_ocean.swm import NonlinearSW2DState
+        >>> ones = jnp.ones((6, 6))
+        >>> state = NonlinearSW2DState(h=100.0 * ones, u=0.0 * ones, v=0.0 * ones)
+        >>> state.h.shape
+        (6, 6)
     """
 
-    h: Float[Array, "Ny Nx"] | CField
-    u: Float[Array, "Ny Nx"] | CField
-    v: Float[Array, "Ny Nx"] | CField
+    h: Float[Array, "y x"] | CField
+    u: Float[Array, "y x"] | CField
+    v: Float[Array, "y x"] | CField
 
 
 class NonlinearSW2DParams(Params):
     """Differentiable parameters for the 2D nonlinear shallow water model.
 
-    Args:
-        lateral_viscosity: Harmonic viscosity coefficient nu.
-        bottom_drag: Linear bottom drag coefficient kappa.
-        wind_amplitude: Wind stress amplitude (m/s^2).
+    Attributes:
+        lateral_viscosity: The harmonic viscosity ν (m²/s).
+        bottom_drag: The linear bottom drag κ (1/s).
+        wind_amplitude: The amplitude τ₀ of the wind stress (m/s²).
+
+    Examples:
+        ``create`` builds them as leaves that ``jax.grad`` reaches:
+
+        >>> import jax.numpy as jnp
+        >>> from sesmax_ocean.swm import NonlinearShallowWater2D
+        >>> params = NonlinearShallowWater2D.create(
+        ...     nx=4, ny=4, bottom_drag=1e-6
+        ... ).params
+        >>> bool(jnp.isclose(params.bottom_drag, 1e-6)), params.bottom_drag.shape
+        (True, ())
     """
 
-    lateral_viscosity: Array
-    bottom_drag: Array
-    wind_amplitude: Array
+    lateral_viscosity: Float[Array, ""]
+    bottom_drag: Float[Array, ""]
+    wind_amplitude: Float[Array, ""]
 
 
 class NonlinearSW2DPhysConsts(PhysConsts):
     """Physical constants for the 2D nonlinear shallow water model.
 
-    Args:
-        gravity: Gravitational acceleration g.
-        f0: Reference Coriolis parameter.
-        beta: Meridional gradient of f (β-plane).
-        H0: Mean layer depth.
+    Attributes:
+        gravity: The gravitational acceleration g (m/s²).
+        f0: The reference Coriolis parameter f₀ (1/s).
+        beta: β = ∂ᵧf, the meridional gradient of f on the β-plane (1/(m s)).
+        H0: The mean depth H₀ of the layer (m).
+
+    Examples:
+        >>> from sesmax_ocean.swm import NonlinearSW2DPhysConsts
+        >>> consts = NonlinearSW2DPhysConsts(H0=400.0)
+        >>> float(consts.H0), consts.gravity.shape
+        (400.0, ())
     """
 
-    gravity: Array = eqx.field(converter=jnp.asarray, default=9.81)
-    f0: Array = eqx.field(converter=jnp.asarray, default=1e-4)
-    beta: Array = eqx.field(converter=jnp.asarray, default=0.0)
-    H0: Array = eqx.field(converter=jnp.asarray, default=100.0)
+    gravity: Float[Array, ""] = eqx.field(converter=jnp.asarray, default=9.81)
+    f0: Float[Array, ""] = eqx.field(converter=jnp.asarray, default=1e-4)
+    beta: Float[Array, ""] = eqx.field(converter=jnp.asarray, default=0.0)
+    H0: Float[Array, ""] = eqx.field(converter=jnp.asarray, default=100.0)
 
 
 class NonlinearSW2DDiagnostics(Diagnostics):
     """Diagnostics for the 2D nonlinear shallow water model.
 
-    Args:
-        energy: Domain-integrated total energy.
-        enstrophy: Domain-integrated potential enstrophy.
-        mass: Domain-integrated mass/volume ``dx*dy * sum h`` — conserved
-            to machine precision by the flux-form mass equation.
-        casimir_q3: PV Casimir ``dx*dy * sum q^3 * h`` — higher-moment
-            material invariant.
-        potential_vorticity: PV field q = (ζ+f)/h at X-points.
-        relative_vorticity: ζ = dv/dx - du/dy at X-points.
-        kinetic_energy_field: KE at T-points.
+    Attributes:
+        energy: ∫ (K + ½ g h²) dA, the total energy.
+        enstrophy: ∫ ½ q² h dA, the potential enstrophy.
+        mass: ∫ h dA, the volume, which the flux-form mass equation conserves to
+            round-off.
+        casimir_q3: ∫ q³ h dA, a higher-moment material invariant.
+        potential_vorticity: q = (ζ + f)/h, at X-points.
+        relative_vorticity: ζ = ∂ₓv − ∂ᵧu, at X-points.
+        kinetic_energy_field: K = ½ (u² + v²), at T-points.
+
+    Examples:
+        A layer at rest has no kinetic energy and no relative vorticity:
+
+        >>> import jax.numpy as jnp
+        >>> from sesmax_ocean.swm import NonlinearShallowWater2D, NonlinearSW2DState
+        >>> model = NonlinearShallowWater2D.create(nx=8, ny=8)
+        >>> h = jnp.full(model.grid.shape, 100.0)
+        >>> rest = NonlinearSW2DState(h=h, u=jnp.zeros_like(h), v=jnp.zeros_like(h))
+        >>> diagnostics = model.diagnose(rest)
+        >>> float(jnp.abs(diagnostics.relative_vorticity).max())
+        0.0
+        >>> sorted(diagnostics.invariants())
+        ['casimir_q3', 'mass', 'potential_enstrophy', 'total_energy']
     """
 
-    energy: Array
-    enstrophy: Array
-    mass: Array
-    casimir_q3: Array
-    potential_vorticity: Float[Array, "Ny Nx"]
-    relative_vorticity: Float[Array, "Ny Nx"]
-    kinetic_energy_field: Float[Array, "Ny Nx"]
+    energy: Float[Array, ""]
+    enstrophy: Float[Array, ""]
+    mass: Float[Array, ""]
+    casimir_q3: Float[Array, ""]
+    potential_vorticity: Float[Array, "y x"]
+    relative_vorticity: Float[Array, "y x"]
+    kinetic_energy_field: Float[Array, "y x"]
 
-    def invariants(self) -> dict[str, Array]:
-        """Mass (tight), total energy, potential enstrophy, PV Casimir."""
+    def invariants(self) -> dict[str, Float[Array, ""]]:
+        """The mass (tight), the total energy, the potential enstrophy, the Casimir."""
         return {
             "mass": self.mass,
             "total_energy": self.energy,
@@ -130,19 +176,15 @@ class NonlinearSW2DDiagnostics(Diagnostics):
 
 
 class NonlinearShallowWater2D(SumOfTerms):
-    r"""2D nonlinear shallow water model (vector-invariant form).
+    """2D nonlinear shallow water model in vector-invariant form, on a C-grid.
 
-    Solves the rotating shallow water equations in vector-invariant
-    form on an Arakawa C-grid::
+    ∂ₜh = −∇·(h u),
+    ∂ₜu = q̄ (h̄ v)‾ − ∂ₓP + ν ∇²u − κ u + τ₀ τˣ,
+    ∂ₜv = −q̄ (h̄ u)‾ − ∂ᵧP + ν ∇²v − κ v + τ₀ τʸ,
+    where q = (ζ + f)/h is the potential vorticity, P = K + g h the Bernoulli
+    potential and an overbar an average onto the velocity point.
 
-        dh/dt = -div(h*u)
-        du/dt = +q·h̄v - ∂P/∂x + nu*laplacian(u) - kappa*u
-        dv/dt = -q·h̄u - ∂P/∂y + nu*laplacian(v) - kappa*v
-
-    where q = (ζ+f)/h is potential vorticity and P = KE + g·h
-    is the Bernoulli potential.
-
-    Args:
+    Attributes:
         params: Differentiable parameters.
         consts: Physical constants, array leaves that ``jax.grad`` reaches.
         grid: 2D Arakawa C-grid.
@@ -154,6 +196,29 @@ class NonlinearShallowWater2D(SumOfTerms):
         wind_stress_y: Precomputed y-wind stress pattern (normalised).
         bc_type: Boundary condition type.
         scheme: Scheme of the face values in the mass equation.
+
+    Examples:
+        A doubly periodic f-plane at rest stays at rest:
+
+        >>> import jax.numpy as jnp
+        >>> from sesmax_ocean.swm import NonlinearShallowWater2D, NonlinearSW2DState
+        >>> model = NonlinearShallowWater2D.create(nx=8, ny=8)
+        >>> h = jnp.full(model.grid.shape, 100.0)
+        >>> rest = NonlinearSW2DState(h=h, u=jnp.zeros_like(h), v=jnp.zeros_like(h))
+        >>> tendency = model.vector_field(
+        ...     0.0, model.apply_boundary_conditions(rest)
+        ... )
+        >>> float(jnp.abs(tendency.u).max()), float(jnp.abs(tendency.h).max())
+        (0.0, 0.0)
+
+        The wind spins up a closed basin:
+
+        >>> basin = NonlinearShallowWater2D.create(
+        ...     nx=8, ny=8, bc="wall", wind_amplitude=1e-6
+        ... )
+        >>> spun = basin.vector_field(0.0, basin.apply_boundary_conditions(rest))
+        >>> bool(jnp.abs(spun.u).max() > 0.0)
+        True
     """
 
     params: NonlinearSW2DParams
@@ -161,16 +226,16 @@ class NonlinearShallowWater2D(SumOfTerms):
     grid: CartesianCGrid2D
     ops: GridOps
     mask: Mask2D | None
-    y_offset: Float[Array, "Ny Nx"]
+    y_offset: Float[Array, "y x"]
     free_slip: FreeSlip
-    wind_stress_x: Float[Array, "Ny Nx"]
-    wind_stress_y: Float[Array, "Ny Nx"]
+    wind_stress_x: Float[Array, "y x"]
+    wind_stress_y: Float[Array, "y x"]
     bc_type: str = eqx.field(static=True, default="periodic")
     scheme: Scheme = eqx.field(static=True, default=UPWIND)
 
     @property
-    def f_field(self) -> Float[Array, "Ny Nx"]:
-        """The Coriolis field ``f0 + beta (y - y0)`` at T-points, from ``consts``."""
+    def f_field(self) -> Float[Array, "y x"]:
+        """The Coriolis parameter f = f₀ + β (y − y₀) at T-points, from ``consts``."""
         return beta_plane(
             self.y_offset, f0=self.consts.f0, beta=self.consts.beta, y0=0.0
         )
@@ -180,11 +245,15 @@ class NonlinearShallowWater2D(SumOfTerms):
         return wrap(field, self.grid, WRAPS[self.bc_type], at)
 
     def _potential_vorticity(self, u: Any, v: Any, h: Any) -> Any:
-        """``(zeta + f) / h`` at X-points, with ``f / h`` on walls and coasts."""
-        f = self.f_field
-        q = self.ops.sw_potential_vorticity(u, v, h, placed(f, h, "T"))
-        q = each(lambda array: self.free_slip(array, values(h), f), q)
-        return self._wrap(q, "X")
+        """q = (ζ + f)/h at X-points, with f / h on walls and coasts."""
+        coriolis = self.f_field
+        # q = (ζ + f)/h
+        vorticity = self.ops.sw_potential_vorticity(u, v, h, placed(coriolis, h, "T"))
+        # q = f / h on the walls and coasts, where ζ = 0
+        slipped = each(
+            lambda array: self.free_slip(array, values(h), coriolis), vorticity
+        )
+        return self._wrap(slipped, "X")
 
     def _laplacian(self, velocity: Any, at: str) -> Any:
         """The Laplacian of a velocity component, with free slip along coasts."""
@@ -202,12 +271,12 @@ class NonlinearShallowWater2D(SumOfTerms):
         return hold_walls(tendency, WALLS[self.bc_type], at)
 
     def _mass_tendency(self, h: Any, u: Any, v: Any) -> Any:
-        """``-div(h u)``, with the boundary condition of ``h`` at the edge faces."""
+        """−∇·(h u), with the boundary condition of h at the edge faces."""
         return self.ops.advect(h, u, v, scheme=self.scheme, bc=BCS[self.bc_type]["h"])
 
     @property
     def terms(self) -> Term:
-        """The right-hand side as a sum: ``dynamics + wind + viscosity + drag``.
+        """The right-hand side as a sum: dynamics + wind + viscosity + drag.
 
         Each piece is a property that reads the model's leaves, so a subclass
         replaces one law by overriding one property; ``vector_field`` holds the
@@ -225,51 +294,78 @@ class NonlinearShallowWater2D(SumOfTerms):
         self, t: float, state: PyTree, args: PyTree | None = None
     ) -> NonlinearSW2DState:
         """Mass, PV flux and pressure: the resolved dynamics."""
-        h, u, v = state.h, state.u, state.v
-        g = self.consts.gravity
+        thickness, zonal, meridional = state.h, state.u, state.v
+        gravity = self.consts.gravity
 
-        # 1. Mass equation: dh/dt = -div(hu, hv)
-        dh_dt = self._mass_tendency(h, u, v)
+        # --- mass ---
+        # ∂ₜh = −∇·(h u)
+        thickness_tendency = self._mass_tendency(thickness, zonal, meridional)
 
-        # 2. Potential vorticity: q = (zeta + f) / h at X-points
-        q = self._potential_vorticity(u, v, h)
-
-        # 3. Mass fluxes h_bar * u at U-points and h_bar * v at V-points, then
-        #    the cross-velocity PV fluxes (vector-invariant form):
-        #    du/dt = +q_bar * (hv)_bar   (v drives u via Coriolis)
-        #    dv/dt = -q_bar * (hu)_bar   (u drives v via Coriolis)
-        uh = each(operator.mul, self.ops.interpolate(h, src="T", dst="U"), u)
-        vh = each(operator.mul, self.ops.interpolate(h, src="T", dst="V"), v)
+        # --- potential vorticity flux ---
+        # q = (ζ + f)/h, at X
+        potential_vorticity = self._potential_vorticity(zonal, meridional, thickness)
+        # h̄ u, at U
+        thickness_at_u = self.ops.interpolate(thickness, src="T", dst="U")
+        zonal_flux = each(operator.mul, thickness_at_u, zonal)
+        # h̄ v, at V
+        thickness_at_v = self.ops.interpolate(thickness, src="T", dst="V")
+        meridional_flux = each(operator.mul, thickness_at_v, meridional)
         # The next averages read the ghosts of these, which the operators leave
         # at zero.
-        uh, vh = self._wrap(uh, "U"), self._wrap(vh, "V")
-        q_on_U = self.ops.interpolate(q, src="X", dst="U")
-        q_on_V = self.ops.interpolate(q, src="X", dst="V")
-        vh_on_U = self.ops.interpolate(vh, src="V", dst="U")
-        uh_on_V = self.ops.interpolate(uh, src="U", dst="V")
+        zonal_flux = self._wrap(zonal_flux, "U")
+        meridional_flux = self._wrap(meridional_flux, "V")
+        vorticity_at_u = self.ops.interpolate(potential_vorticity, src="X", dst="U")
+        vorticity_at_v = self.ops.interpolate(potential_vorticity, src="X", dst="V")
+        # (h̄ v)‾, at U: v drives u through the rotation
+        cross_flux_at_u = self.ops.interpolate(meridional_flux, src="V", dst="U")
+        # (h̄ u)‾, at V: u drives v
+        cross_flux_at_v = self.ops.interpolate(zonal_flux, src="U", dst="V")
 
-        # 4. Bernoulli potential: P = KE + g*h
-        ke = kinetic_energy(u, v, self.grid)
-        P = each(lambda k, thickness: k + g * thickness, ke, h)
+        # --- Bernoulli potential ---
+        # K = ½ (u² + v²), at T
+        kinetic = kinetic_energy(zonal, meridional, self.grid)
+        # P = K + g h
+        bernoulli = each(lambda k, depth: k + gravity * depth, kinetic, thickness)
+        bernoulli = self._wrap(bernoulli, "T")
 
-        # 5. Momentum: PV flux and pressure
-        P = self._wrap(P, "T")
-        dP_dx = self.ops.difference(P, axis="x", src="T", dst="U")
-        dP_dy = self.ops.difference(P, axis="y", src="T", dst="V")
-        du_dt = each(lambda pv, flux, dP: pv * flux - dP, q_on_U, vh_on_U, dP_dx)
-        dv_dt = each(lambda pv, flux, dP: -pv * flux - dP, q_on_V, uh_on_V, dP_dy)
-        return NonlinearSW2DState(h=dh_dt, u=du_dt, v=dv_dt)
+        # --- momentum ---
+        # ∂ₓP, at U
+        slope_x = self.ops.difference(bernoulli, axis="x", src="T", dst="U")
+        # ∂ᵧP, at V
+        slope_y = self.ops.difference(bernoulli, axis="y", src="T", dst="V")
+        # ∂ₜu = q̄ (h̄ v)‾ − ∂ₓP
+        zonal_tendency = each(
+            lambda pv, flux, slope: pv * flux - slope,
+            vorticity_at_u,
+            cross_flux_at_u,
+            slope_x,
+        )
+        # ∂ₜv = −q̄ (h̄ u)‾ − ∂ᵧP
+        meridional_tendency = each(
+            lambda pv, flux, slope: -pv * flux - slope,
+            vorticity_at_v,
+            cross_flux_at_v,
+            slope_y,
+        )
+        return NonlinearSW2DState(
+            h=thickness_tendency, u=zonal_tendency, v=meridional_tendency
+        )
 
     @property
     def wind(self) -> ForcingTerm:
-        """The wind stress, ``τ₀ (τˣ, τʸ)``."""
-        tau0 = self.params.wind_amplitude
-        field = jnp.stack([tau0 * self.wind_stress_x, tau0 * self.wind_stress_y])
-        return ForcingTerm(ConstantForcing(field), place=add_vector_to(("u", "v")))
+        """The wind stress, τ₀ (τˣ, τʸ)."""
+        amplitude = self.params.wind_amplitude
+        # τ₀ τˣ
+        zonal_stress = amplitude * self.wind_stress_x
+        # τ₀ τʸ
+        meridional_stress = amplitude * self.wind_stress_y
+        stress = jnp.stack([zonal_stress, meridional_stress])
+        forcing = ConstantForcing(stress)
+        return ForcingTerm(forcing, place=add_vector_to(("u", "v")))
 
     @property
     def viscosity(self) -> LateralViscosity:
-        """The lateral viscosity ``nu ∇²u``, with free slip along the coasts."""
+        """The lateral viscosity ν ∇²u, with free slip along the coasts."""
         return LateralViscosity(
             self.params.lateral_viscosity,
             self._laplacian,
@@ -278,13 +374,13 @@ class NonlinearShallowWater2D(SumOfTerms):
 
     @property
     def drag(self) -> BottomDrag:
-        """The linear bottom drag ``-κ u``."""
+        """The linear bottom drag −κ u."""
         return BottomDrag(self.params.bottom_drag, fields=("u", "v"))
 
     def vector_field(
         self, t: float, state: PyTree, args: PyTree | None = None
     ) -> NonlinearSW2DState:
-        """Compute tendencies: the sum :attr:`terms`, held on the walls."""
+        """The tendency: the sum :attr:`terms`, held on the walls."""
         tendency = self.terms(t, state, args)
         return NonlinearSW2DState(
             h=tendency.h,
@@ -293,41 +389,53 @@ class NonlinearShallowWater2D(SumOfTerms):
         )
 
     def apply_boundary_conditions(self, state: PyTree) -> NonlinearSW2DState:
-        """Apply boundary conditions to all state fields.
+        """The state with its ghost ring filled.
 
-        For periodic: ghost cells wrap around.
-        For wall (free-slip, no-normal-flow):
-          - u = 0 at x-boundaries (no normal flow at east/west walls)
-          - v = 0 at y-boundaries (no normal flow at north/south walls)
-          - Tangential velocity: zero-gradient (free-slip)
-          - h: zero-gradient at all walls
+        A periodic box wraps the ghosts around. Walls have no normal flow and
+        free slip:
+
+        - u = 0 on the eastern and western walls, and v = 0 on the northern and
+          southern ones;
+        - the tangential velocity has no gradient across a wall;
+        - nor has h, on any wall.
         """
         return fill_box(state, self.grid, self.bc_type)
 
     def diagnose(self, state: PyTree) -> NonlinearSW2DDiagnostics:
-        """Compute energy, enstrophy, PV, vorticity, and KE fields."""
-        h, u, v = values(state.h), values(state.u), values(state.v)
+        """The energy, the enstrophy, the PV, the vorticity and the kinetic energy."""
+        thickness, zonal, meridional = (
+            values(state.h),
+            values(state.u),
+            values(state.v),
+        )
         grid = self.grid
-        ke = kinetic_energy(u, v, grid)  # T
-        zeta = self.ops.curl(u, v)  # X
-        q = self.ops.sw_potential_vorticity(u, v, h, self.f_field)  # X
-        # Total energy: KE + PE
-        energy = area_sum(ke + 0.5 * self.consts.gravity * h**2, grid)
-        # Potential enstrophy: 0.5 * q^2 * h
-        h_on_X = self.ops.interpolate(h, src="T", dst="X")
-        enstrophy = area_sum(0.5 * q**2 * h_on_X, grid)
-        # Mass/volume (flux-form invariant) and the q^3 Casimir.
-        mass = area_sum(h, grid)
-        casimir_q3 = area_sum(q**3 * h_on_X, grid)
+        # K = ½ (u² + v²), at T
+        kinetic = kinetic_energy(zonal, meridional, grid)
+        # ζ = ∂ₓv − ∂ᵧu, at X
+        relative_vorticity = self.ops.curl(zonal, meridional)
+        # q = (ζ + f)/h, at X
+        potential_vorticity = self.ops.sw_potential_vorticity(
+            zonal, meridional, thickness, self.f_field
+        )
+        # ∫ (K + ½ g h²) dA
+        energy_density = kinetic + 0.5 * self.consts.gravity * thickness**2
+        energy = area_sum(energy_density, grid)
+        # ∫ ½ q² h dA, with h at X
+        thickness_at_x = self.ops.interpolate(thickness, src="T", dst="X")
+        enstrophy = area_sum(0.5 * potential_vorticity**2 * thickness_at_x, grid)
+        # ∫ h dA, the flux-form invariant
+        mass = area_sum(thickness, grid)
+        # ∫ q³ h dA
+        casimir = area_sum(potential_vorticity**3 * thickness_at_x, grid)
 
         return NonlinearSW2DDiagnostics(
             energy=energy,
             enstrophy=enstrophy,
             mass=mass,
-            casimir_q3=casimir_q3,
-            potential_vorticity=q,
-            relative_vorticity=zeta,
-            kinetic_energy_field=ke,
+            casimir_q3=casimir,
+            potential_vorticity=potential_vorticity,
+            relative_vorticity=relative_vorticity,
+            kinetic_energy_field=kinetic,
         )
 
     @staticmethod
@@ -345,37 +453,31 @@ class NonlinearShallowWater2D(SumOfTerms):
         aspect: float = 1.0,
         **create_kw: Any,
     ) -> tuple[NonlinearShallowWater2D, Scales]:
-        r"""Build the model from dimensionless numbers instead of SI coefficients.
+        """Build the model from dimensionless numbers instead of SI coefficients.
 
-        Non-dimensional form
-        --------------------
-        Scale set: **inertial** (:meth:`sesmax_core.Scales.inertial`), with
-        ``L = f0 = H = 1`` so that ``T = 1/f0 = 1`` and the velocity
-        scale is ``U = f0 L Ro = Ro``. The model's own velocity fields
-        are therefore ``O(Ro)``; wrap it in a
-        :class:`~sesmax_core.ScaledModel` built from the returned ``Scales``
-        to work in ``O(1)`` state instead.
+        The scale set is inertial (:meth:`sesmax_core.Scales.inertial`), with
+        L = f₀ = H = 1, so that T = 1/f₀ = 1 and the velocity scale is
+        U = f₀ L Ro = Ro. The model's own velocities are therefore O(Ro); wrap it
+        in a :class:`~sesmax_core.ScaledModel` built from the returned ``Scales``
+        to work with an O(1) state instead. The dimensionless numbers and what
+        each sets in ``create``:
 
-        ==================  ==============================  ====================
-        Input               Definition                      ``create()`` kwarg
-        ==================  ==============================  ====================
-        ``rossby``          :math:`Ro = U/(f_0 L)`          sets ``U``
-        ``burger``          :math:`Bu = gH/(f_0 L)^2`       ``g``
-        ``froude``          :math:`Fr = U/\sqrt{gH}`         ``g`` (via ``Bu``)
-        ``beta_hat``        :math:`\beta L/f_0`              ``beta``
-        ``ekman``           :math:`\kappa/f_0`               ``bottom_drag``
-        ``ekman_lateral``   :math:`\nu/(f_0 L^2)`            ``lateral_viscosity``
-        ``wind_hat``        :math:`\tau_0/(f_0 U)`           ``wind_amplitude``
-        ==================  ==============================  ====================
+        - ``rossby``: Ro = U/(f₀ L), which sets U.
+        - ``burger``: Bu = g H/(f₀ L)², which sets ``g``.
+        - ``froude``: Fr = U/√(g H), which sets ``g`` through Bu.
+        - ``beta_hat``: β̂ = β L/f₀, which sets ``beta``.
+        - ``ekman``: κ/f₀, which sets ``bottom_drag``.
+        - ``ekman_lateral``: ν/(f₀ L²), which sets ``lateral_viscosity``.
+        - ``wind_hat``: τ̂ = τ₀/(f₀ U), which sets ``wind_amplitude``.
 
         Args:
             nx: Interior cells in x.
             ny: Interior cells in y.
-            rossby: Rossby number; sets the velocity scale.
-            burger: Burger number. Give this or ``froude``, not both.
-            froude: Froude number. Equivalent to ``burger`` through
-                ``Bu = (Ro/Fr)**2``.
-            beta_hat: Dimensionless planetary vorticity gradient. Zero
+            rossby: The Rossby number Ro, which sets the velocity scale.
+            burger: The Burger number Bu. Give this or ``froude``, not both.
+            froude: The Froude number Fr, equivalent to ``burger`` through
+                Bu = (Ro/Fr)².
+            beta_hat: β̂, the dimensionless planetary vorticity gradient. Zero
                 (the default) is an f-plane.
             ekman: Linear bottom-drag Ekman number.
             ekman_lateral: Lateral-viscosity Ekman number.
@@ -390,6 +492,24 @@ class NonlinearShallowWater2D(SumOfTerms):
         Raises:
             ValueError: If an input is out of range, or if neither or
                 both of ``burger`` and ``froude`` is given.
+
+        Examples:
+            >>> from sesmax_ocean.swm import NonlinearShallowWater2D
+            >>> model, scales = NonlinearShallowWater2D.from_nondimensional(
+            ...     nx=8, ny=8, rossby=0.1, burger=1.0
+            ... )
+            >>> float(model.consts.gravity), scales.kind
+            (1.0, 'inertial')
+
+            Burger and Froude numbers say the same thing, so only one is taken:
+
+            >>> build = NonlinearShallowWater2D.from_nondimensional
+            >>> build(
+            ...     rossby=0.1, burger=1.0, froude=0.1
+            ... )  # doctest: +IGNORE_EXCEPTION_DETAIL
+            Traceback (most recent call last):
+            ...
+            ValueError: give burger or froude, not both
         """
         context = "NonlinearShallowWater2D.from_nondimensional"
         reject_derived_kwargs(
@@ -417,10 +537,11 @@ class NonlinearShallowWater2D(SumOfTerms):
         )
         bu = resolve_burger(context, burger, froude, rossby)
 
-        # Unit scales: L = f0 = H0 = 1, so every coefficient below is
+        # Unit scales: L = f₀ = H₀ = 1, so every coefficient below is
         # the dimensionless group itself. The exception is the wind,
         # which enters the momentum equation as an acceleration and so
-        # carries the velocity scale U = Ro.
+        # carries the velocity scale U = Ro: τ₀ = τ̂ Ro.
+        wind_amplitude = wind_hat * rossby
         model = NonlinearShallowWater2D.create(
             nx=nx,
             ny=ny,
@@ -432,7 +553,7 @@ class NonlinearShallowWater2D(SumOfTerms):
             H0=1.0,
             lateral_viscosity=ekman_lateral,
             bottom_drag=ekman,
-            wind_amplitude=wind_hat * rossby,
+            wind_amplitude=wind_amplitude,
             **create_kw,
         )
         scales = Scales.inertial(L=1.0, f0=1.0, H=1.0, rossby=rossby, g=bu)
@@ -442,18 +563,16 @@ class NonlinearShallowWater2D(SumOfTerms):
     def from_reduced_gravity(
         g_prime: float, H: float, **create_kw: Any
     ) -> NonlinearShallowWater2D:
-        r"""Build the one-layer model of a thermocline over a deep resting layer.
+        """Build the one-layer model of a thermocline over a deep resting layer.
 
         The layer below is deep and at rest, so the fast external wave goes and
-        the model is the same system with the reduced gravity :math:`g'` in
-        place of :math:`g` and the depth :math:`H` of the upper layer in place
-        of ``H0``. No equation changes. The gravity waves travel at
-        :math:`c = \sqrt{g' H}`, which bounds the step by
-        :math:`\Delta t \le \Delta x / \sqrt{g' H}` up to the constant of
-        the scheme, so against the free-surface model of
-        the same depth, whose waves travel at :math:`\sqrt{g H}`, the stable
-        step grows by :math:`\sqrt{g / g'}`. The deformation radius is
-        :math:`R_d = \sqrt{g' H} / f_0`. For more than one moving layer, use
+        the model is the same system with the reduced gravity g′ in place of g
+        and the depth H of the upper layer in place of ``H0``. No equation
+        changes. The gravity waves travel at c = √(g′ H), which bounds the step
+        by Δt ≤ Δx / √(g′ H) up to the constant of the scheme, so against the
+        free-surface model of the same depth, whose waves travel at √(g H), the
+        stable step grows by √(g / g′). The deformation radius is
+        R_d = √(g′ H) / f₀. For more than one moving layer, use
         :class:`~sesmax_ocean.swm.MultilayerShallowWater2D`, whose ``g_prime``
         holds one reduced gravity per interface.
 
@@ -461,8 +580,8 @@ class NonlinearShallowWater2D(SumOfTerms):
         reaches it as it reaches ``g``.
 
         Args:
-            g_prime: Reduced gravity :math:`g' = g \Delta\rho / \rho_0` across
-                the thermocline (m/s²).
+            g_prime: The reduced gravity g′ = g Δρ / ρ₀ across the
+                thermocline (m/s²).
             H: Resting depth of the upper layer (m).
             **create_kw: Forwarded to :meth:`create` (the grid, ``f0``,
                 ``beta``, the friction, the wind, ``bc``, ``scheme``, ``mask``).
@@ -519,22 +638,27 @@ class NonlinearShallowWater2D(SumOfTerms):
             ny: Number of interior cells in y.
             Lx: Domain length in x (m).
             Ly: Domain length in y (m).
-            g: Gravitational acceleration (m/s^2).
-            f0: Reference Coriolis parameter (1/s).
-            beta: Meridional gradient of f (1/(m*s)).
-            H0: Mean layer depth (m).
-            lateral_viscosity: Harmonic viscosity (m^2/s).
-            bottom_drag: Linear bottom drag (1/s).
-            wind_amplitude: Wind stress amplitude (m/s^2).
-            wind_profile: Wind stress pattern. ``"doublegyre"``
-                gives tau_x = -cos(2*pi*y/Ly), ``"single"`` gives
-                tau_x = -cos(pi*y/Ly).
+            g: The gravitational acceleration g (m/s²).
+            f0: The reference Coriolis parameter f₀ (1/s).
+            beta: β, the meridional gradient of f (1/(m s)).
+            H0: The mean depth H₀ of the layer (m).
+            lateral_viscosity: The harmonic viscosity ν (m²/s).
+            bottom_drag: The linear bottom drag κ (1/s).
+            wind_amplitude: The amplitude τ₀ of the wind stress (m/s²).
+            wind_profile: The pattern of the wind stress. ``"doublegyre"``
+                gives τˣ = −cos(2πy/L_y), ``"single"`` τˣ = −cos(πy/L_y).
             bc: Boundary condition type.
             scheme: Scheme of the face values in the mass equation.
             mask: Optional Arakawa C-grid mask (``None`` = all-ocean).
 
         Returns:
             A ``NonlinearShallowWater2D`` model instance.
+
+        Examples:
+            >>> from sesmax_ocean.swm import NonlinearShallowWater2D
+            >>> model = NonlinearShallowWater2D.create(nx=8, ny=8, bc="wall")
+            >>> model.grid.shape, model.bc_type
+            ((10, 10), 'wall')
         """
         grid = CartesianCGrid2D.from_interior(nx, ny, Lx, Ly)
         params = NonlinearSW2DParams(
@@ -544,18 +668,21 @@ class NonlinearShallowWater2D(SumOfTerms):
         )
         consts = NonlinearSW2DPhysConsts(gravity=g, f0=f0, beta=beta, H0=H0)
 
-        y = jnp.arange(grid.Ny) * grid.spacing("y")
-        y0 = Ly / 2.0
-        Y = jnp.broadcast_to(y[:, None], (grid.Ny, grid.Nx))
-        y_offset = Y - y0
-        f_field = beta_plane(y_offset, f0=f0, beta=beta, y0=0.0)
+        # y = j Δy
+        northward = jnp.arange(grid.Ny) * grid.spacing("y")
+        y_points = einx.id("y -> y x", northward, x=grid.Nx)
+        # y − y₀, from the middle of the domain
+        y_offset = y_points - Ly / 2.0
+        # f = f₀ + β (y − y₀)
+        coriolis = beta_plane(y_offset, f0=f0, beta=beta, y0=0.0)
 
-        # Wind stress pattern (normalised)
+        # The normalised pattern of the wind stress
         if wind_profile == "single":
-            wind_stress_x = -jnp.cos(jnp.pi * Y / Ly)
+            # τˣ = −cos(πy / L_y)
+            wind_stress_x = -jnp.cos(jnp.pi * y_points / Ly)
         else:
-            # Double gyre: tau_x = -cos(2*pi*y/Ly)
-            wind_stress_x = -jnp.cos(2.0 * jnp.pi * Y / Ly)
+            # τˣ = −cos(2πy / L_y), the double gyre
+            wind_stress_x = -jnp.cos(2.0 * jnp.pi * y_points / Ly)
         wind_stress_y = jnp.zeros_like(wind_stress_x)
 
         return NonlinearShallowWater2D(
@@ -569,7 +696,7 @@ class NonlinearShallowWater2D(SumOfTerms):
                 grid,
                 mask,
                 BCS[bc]["h"],
-                f_field,
+                coriolis,
                 walls=WALLS[bc],
             ),
             wind_stress_x=wind_stress_x,
