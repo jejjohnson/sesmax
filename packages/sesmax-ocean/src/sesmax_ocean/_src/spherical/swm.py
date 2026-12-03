@@ -1,10 +1,16 @@
-"""Single-layer shallow water on a sphere (vector-invariant form)."""
+"""Single-layer shallow water on a sphere (vector-invariant form), and its state.
+
+∂ₜh = −∇·(h u), ∂ₜu = q (h v)‾ − (1/(R cos φ)) ∂_λP + ν ∇²u − κ u and
+∂ₜv = −q (h u)‾ − (1/R) ∂_φP + ν ∇²v − κ v, with q = (ζ + f)/h, f = 2Ω sin φ and
+P = K + g h.
+"""
 
 from __future__ import annotations
 
 import operator
 from typing import Any
 
+import einx
 import equinox as eqx
 import jax.numpy as jnp
 from geophysix.earth import SPHERE
@@ -67,38 +73,54 @@ _WRAP = BC(x=Periodic())
 class SphericalSWMState(State):
     """State for the spherical shallow water model.
 
-    Args:
-        h: Layer thickness at T-points, shape ``(Ny, Nx)``.
-        u: Zonal velocity at U-points, shape ``(Ny, Nx)``.
-        v: Meridional velocity at V-points, shape ``(Ny, Nx)``.
+    Attributes:
+        h: The thickness h of the layer, at T-points.
+        u: The zonal velocity u, at U-points.
+        v: The meridional velocity v, at V-points.
+
+    Examples:
+        >>> import jax.numpy as jnp
+        >>> from sesmax_ocean.spherical import SphericalSWMState
+        >>> zeros = jnp.zeros((6, 10))
+        >>> SphericalSWMState(h=zeros + 1000.0, u=zeros, v=zeros).h.shape
+        (6, 10)
     """
 
-    h: Float[Array, "Ny Nx"] | CField
-    u: Float[Array, "Ny Nx"] | CField
-    v: Float[Array, "Ny Nx"] | CField
+    h: Float[Array, "y x"] | CField
+    u: Float[Array, "y x"] | CField
+    v: Float[Array, "y x"] | CField
 
 
 class SphericalSWMParams(Params):
     """Differentiable parameters for the spherical shallow water model.
 
-    Args:
-        lateral_viscosity: Harmonic viscosity coefficient nu (m^2/s).
-        bottom_drag: Linear bottom drag coefficient kappa (1/s).
-        wind_amplitude: Wind stress amplitude (m/s^2).
+    Attributes:
+        lateral_viscosity: The harmonic viscosity ν (m²/s).
+        bottom_drag: The linear bottom drag κ (1/s).
+        wind_amplitude: The amplitude τ₀ of the wind stress (m/s²).
+
+    Examples:
+        ``create`` builds them as leaves that ``jax.grad`` reaches:
+
+        >>> import jax.numpy as jnp
+        >>> from sesmax_ocean.spherical import SphericalSWM
+        >>> model = SphericalSWM.create(nx=8, ny=4, bottom_drag=1e-7)
+        >>> bool(jnp.isclose(model.params.bottom_drag, 1e-7))
+        True
     """
 
-    lateral_viscosity: Array
-    bottom_drag: Array
-    wind_amplitude: Array
+    lateral_viscosity: Float[Array, ""]
+    bottom_drag: Float[Array, ""]
+    wind_amplitude: Float[Array, ""]
 
 
 class SphericalSWMPhysConsts(PhysConsts):
     """Physical constants for the spherical shallow water model.
 
     Note the absence of ``f0`` and ``beta``. On a sphere the Coriolis
-    parameter is a *field*, ``f(phi) = 2 Omega sin(phi)``, and its
-    meridional gradient follows from the geometry rather than being a
-    free constant — which is the whole point of leaving the beta plane.
+    parameter is a *field*, f(φ) = 2Ω sin φ, and its meridional gradient
+    follows from the geometry rather than being a free constant, which is
+    the whole point of leaving the β-plane.
 
     ``gravity``, ``omega`` and ``H0`` are array leaves that ``jax.grad``
     reaches. ``radius`` stays static: the grid's metric terms are built from
@@ -106,47 +128,68 @@ class SphericalSWMPhysConsts(PhysConsts):
     silently zero and a new value would change nothing. Rebuild the model to
     change the radius.
 
-    Args:
-        gravity: Gravitational acceleration g (m/s^2).
-        omega: Planet angular velocity (rad/s).
-        radius: Planet radius (m), static; the grid holds it.
-        H0: Mean layer depth (m).
+    Attributes:
+        gravity: The gravitational acceleration g (m/s²).
+        omega: The angular velocity Ω of the planet (rad/s).
+        radius: The radius R of the planet (m), static; the grid holds it.
+        H0: The mean depth H₀ of the layer (m).
+
+    Examples:
+        >>> from sesmax_ocean.spherical import SphericalSWMPhysConsts
+        >>> consts = SphericalSWMPhysConsts(H0=4000.0)
+        >>> float(consts.H0), consts.omega.shape
+        (4000.0, ())
     """
 
-    gravity: Array = eqx.field(converter=jnp.asarray, default=9.81)
-    omega: Array = eqx.field(converter=jnp.asarray, default=SPHERE.rotation_rate)
+    gravity: Float[Array, ""] = eqx.field(converter=jnp.asarray, default=9.81)
+    omega: Float[Array, ""] = eqx.field(
+        converter=jnp.asarray, default=SPHERE.rotation_rate
+    )
     radius: float = eqx.field(static=True, default=SPHERE.semi_major)
-    H0: Array = eqx.field(converter=jnp.asarray, default=1000.0)
+    H0: Float[Array, ""] = eqx.field(converter=jnp.asarray, default=1000.0)
 
 
 class SphericalSWMDiagnostics(Diagnostics):
     """Diagnostics for the spherical shallow water model.
 
-    Integrals use the spherical cell area ``R^2 cos(lat) dlon dlat``
-    rather than a uniform ``dx dy``, so a conservation statement means
-    the same thing at every latitude.
+    Integrals use the spherical cell area dA = R² cos φ Δλ Δφ rather than a
+    uniform Δx Δy, so a conservation statement means the same thing at every
+    latitude.
 
-    Args:
-        energy: Area-integrated total energy,
-            ``h * KE + g h^2 / 2``.
-        enstrophy: Area-integrated potential enstrophy.
-        mass: Area-integrated mass.
-        casimir_q3: PV Casimir, the ``q^3`` moment.
-        potential_vorticity: PV at X-points.
-        relative_vorticity: Relative vorticity at X-points.
-        kinetic_energy_field: Kinetic energy at T-points.
+    Attributes:
+        energy: ∫ (h K + ½ g h²) dA, the total energy.
+        enstrophy: ∫ ½ q² h dA, the potential enstrophy.
+        mass: ∫ h dA.
+        casimir_q3: ∫ q³ h dA, a Casimir of the PV.
+        potential_vorticity: q = (ζ + f)/h, at X-points.
+        relative_vorticity: ζ, at X-points.
+        kinetic_energy_field: K = ½ (u² + v²), at T-points.
+
+    Examples:
+        A layer at rest has no relative vorticity:
+
+        >>> import jax.numpy as jnp
+        >>> from sesmax_ocean.spherical import SphericalSWM, SphericalSWMState
+        >>> model = SphericalSWM.create(nx=8, ny=4)
+        >>> h = jnp.full(model.grid.shape, 1000.0)
+        >>> rest = SphericalSWMState(h=h, u=jnp.zeros_like(h), v=jnp.zeros_like(h))
+        >>> diagnostics = model.diagnose(rest)
+        >>> float(jnp.abs(diagnostics.relative_vorticity).max())
+        0.0
+        >>> sorted(diagnostics.invariants())
+        ['casimir_q3', 'mass', 'potential_enstrophy', 'total_energy']
     """
 
-    energy: Array
-    enstrophy: Array
-    mass: Array
-    casimir_q3: Array
-    potential_vorticity: Float[Array, "Ny Nx"]
-    relative_vorticity: Float[Array, "Ny Nx"]
-    kinetic_energy_field: Float[Array, "Ny Nx"]
+    energy: Float[Array, ""]
+    enstrophy: Float[Array, ""]
+    mass: Float[Array, ""]
+    casimir_q3: Float[Array, ""]
+    potential_vorticity: Float[Array, "y x"]
+    relative_vorticity: Float[Array, "y x"]
+    kinetic_energy_field: Float[Array, "y x"]
 
-    def invariants(self) -> dict[str, Array]:
-        """Mass (tight), total energy, potential enstrophy, PV Casimir."""
+    def invariants(self) -> dict[str, Float[Array, ""]]:
+        """The mass (tight), the total energy, the potential enstrophy, the Casimir."""
         return {
             "mass": self.mass,
             "total_energy": self.energy,
@@ -156,27 +199,21 @@ class SphericalSWMDiagnostics(Diagnostics):
 
 
 class SphericalSWM(SumOfTerms):
-    r"""Shallow water on a sphere, vector-invariant form.
+    """Shallow water on a sphere, in vector-invariant form, on a C-grid.
 
-    Solves the rotating shallow-water equations on a spherical Arakawa
-    C-grid::
+    ∂ₜh = −∇·(h u),
+    ∂ₜu = q (h v)‾ − (1/(R cos φ)) ∂_λP + ν ∇²u − κ u,
+    ∂ₜv = −q (h u)‾ − (1/R) ∂_φP + ν ∇²v − κ v,
+    with q = (ζ + f)/h the potential vorticity and P = K + g h the Bernoulli
+    potential. Every horizontal derivative carries the spherical metric, the
+    factor 1/(R cos φ) in longitude and 1/R in latitude, supplied by the grid.
 
-        dh/dt = -div_sphere(h u)
-        du/dt = +q (h v)_bar - (1/(R cos(phi))) dP/dlon + nu lap(u) - kappa u
-        dv/dt = -q (h u)_bar - (1/R) dP/dlat            + nu lap(v) - kappa v
+    The Coriolis parameter is the full f(φ) = 2Ω sin φ, not a β-plane expansion
+    about a reference latitude. The planetary vorticity gradient
+    β = 2Ω cos φ / R is then implicit in the field and varies correctly from
+    the equator to the pole.
 
-    with ``q = (zeta + f)/h`` the potential vorticity and
-    ``P = KE + g h`` the Bernoulli potential. Every horizontal
-    derivative carries the spherical metric: the ``1/(R cos(phi))``
-    factor in longitude and ``1/R`` in latitude, supplied by the
-    grid.
-
-    Coriolis is the full ``f(phi) = 2 Omega sin(phi)``, not a beta-plane
-    expansion about a reference latitude. The planetary vorticity
-    gradient ``beta = 2 Omega cos(phi)/R`` is then implicit in the field
-    and varies correctly from equator to pole.
-
-    Args:
+    Attributes:
         params: Differentiable parameters.
         consts: Physical constants; all but ``radius`` are leaves that
             ``jax.grad`` reaches, and ``radius`` is static, since the grid
@@ -184,12 +221,33 @@ class SphericalSWM(SumOfTerms):
         grid: Spherical Arakawa C-grid.
         ops: gridax's operations on the grid and the mask.
         mask: Optional land/ocean mask (``None`` = all-ocean).
-        sin_lat: ``sin(lat)`` at T-points; ``2 Omega`` times it is the Coriolis
-            field, which the PV averages to its corners.
+        sin_lat: sin φ at T-points; 2Ω times it is the Coriolis parameter,
+            which the PV averages to its corners.
         free_slip: The potential vorticity on the walls and coasts.
         wind_stress_x: Normalised zonal wind-stress pattern.
         wind_stress_y: Normalised meridional wind-stress pattern.
         scheme: Scheme of the face values in the mass equation.
+
+    Examples:
+        A layer at rest stays at rest:
+
+        >>> import jax.numpy as jnp
+        >>> from sesmax_ocean.spherical import SphericalSWM, SphericalSWMState
+        >>> model = SphericalSWM.create(nx=16, ny=8)
+        >>> h = jnp.full(model.grid.shape, 1000.0)
+        >>> rest = SphericalSWMState(h=h, u=jnp.zeros_like(h), v=jnp.zeros_like(h))
+        >>> tendency = model.vector_field(
+        ...     0.0, model.apply_boundary_conditions(rest)
+        ... )
+        >>> float(jnp.abs(tendency.u).max()), float(jnp.abs(tendency.h).max())
+        (0.0, 0.0)
+
+        The wind spins up the zonal flow:
+
+        >>> windy = SphericalSWM.create(nx=16, ny=8, wind_amplitude=1e-6)
+        >>> spun = windy.vector_field(0.0, windy.apply_boundary_conditions(rest))
+        >>> bool(jnp.abs(spun.u).max() > 0.0)
+        True
     """
 
     params: SphericalSWMParams
@@ -197,18 +255,18 @@ class SphericalSWM(SumOfTerms):
     grid: SphericalCGrid2D
     ops: GridOps
     mask: Mask2D | None
-    sin_lat: Float[Array, "Ny Nx"]
+    sin_lat: Float[Array, "y x"]
     free_slip: FreeSlip
-    wind_stress_x: Float[Array, "Ny Nx"]
-    wind_stress_y: Float[Array, "Ny Nx"]
+    wind_stress_x: Float[Array, "y x"]
+    wind_stress_y: Float[Array, "y x"]
     scheme: Scheme = eqx.field(static=True, default=UPWIND)
 
     @property
-    def f_field(self) -> Float[Array, "Ny Nx"]:
-        """The Coriolis field ``2 Omega sin(lat)`` at T-points, from ``consts``."""
+    def f_field(self) -> Float[Array, "y x"]:
+        """The Coriolis parameter f = 2Ω sin φ at T-points, from ``consts``."""
         return 2.0 * self.consts.omega * self.sin_lat
 
-    def _masked(self, field: Float[Array, "Ny Nx"], at: str) -> Float[Array, "Ny Nx"]:
+    def _masked(self, field: Float[Array, "y x"], at: str) -> Float[Array, "y x"]:
         """``field`` zeroed on land at the given C-grid stagger."""
         return field if self.mask is None else apply_mask(field, self.mask, at=at)
 
@@ -217,11 +275,15 @@ class SphericalSWM(SumOfTerms):
         return wrap(field, self.grid, _WRAP, at)
 
     def _potential_vorticity(self, u: Any, v: Any, h: Any) -> Any:
-        """``(zeta + f) / h`` at X-points, with ``f / h`` on walls and coasts."""
-        f = self.f_field
-        q = self.ops.sw_potential_vorticity(u, v, h, placed(f, h, "T"))
-        q = each(lambda array: self.free_slip(array, values(h), f), q)
-        return self._wrap(q, "X")
+        """q = (ζ + f)/h at X-points, with f / h on walls and coasts."""
+        coriolis = self.f_field
+        # q = (ζ + f)/h
+        vorticity = self.ops.sw_potential_vorticity(u, v, h, placed(coriolis, h, "T"))
+        # q = f / h on the walls and coasts, where ζ = 0
+        slipped = each(
+            lambda array: self.free_slip(array, values(h), coriolis), vorticity
+        )
+        return self._wrap(slipped, "X")
 
     def _laplacian(self, velocity: Any, at: str) -> Any:
         """The Laplacian of a velocity component, with free slip along coasts."""
@@ -230,12 +292,12 @@ class SphericalSWM(SumOfTerms):
         )
 
     def _mass_tendency(self, h: Any, u: Any, v: Any) -> Any:
-        """``-div(h u)``, with the boundary condition of ``h`` at the edge faces."""
+        """−∇·(h u), with the boundary condition of h at the edge faces."""
         return self.ops.advect(h, u, v, scheme=self.scheme, bc=_BAND["h"])
 
     @property
     def terms(self) -> Term:
-        """The right-hand side as a sum: ``dynamics + wind + viscosity + drag``.
+        """The right-hand side as a sum: dynamics + wind + viscosity + drag.
 
         Each piece is a property that reads the model's leaves, so a subclass
         replaces one law by overriding one property; ``vector_field`` holds the
@@ -253,60 +315,83 @@ class SphericalSWM(SumOfTerms):
         self, t: float, state: PyTree, args: PyTree | None = None
     ) -> SphericalSWMState:
         """Mass, PV flux and pressure on the sphere: the resolved dynamics."""
-        h, u, v = state.h, state.u, state.v
-        g = self.consts.gravity
+        thickness, zonal, meridional = state.h, state.u, state.v
+        gravity = self.consts.gravity
 
-        # 1. Mass: dh/dt = -div_sphere(h u)
-        dh_dt = self._mass_tendency(h, u, v)
+        # --- mass ---
+        # ∂ₜh = −∇·(h u), on the sphere
+        thickness_tendency = self._mass_tendency(thickness, zonal, meridional)
 
-        # 2. Potential vorticity q = (zeta + f)/h at X-points.
-        q = self._potential_vorticity(u, v, h)
-
-        # 3. Mass fluxes, then the cross-velocity PV fluxes (vector-invariant
-        # Coriolis term).
-        uh = each(operator.mul, self.ops.interpolate(h, src="T", dst="U"), u)
-        vh = each(operator.mul, self.ops.interpolate(h, src="T", dst="V"), v)
+        # --- potential vorticity flux ---
+        # q = (ζ + f)/h, at X
+        potential_vorticity = self._potential_vorticity(zonal, meridional, thickness)
+        # h̄ u, at U
+        thickness_at_u = self.ops.interpolate(thickness, src="T", dst="U")
+        zonal_flux = each(operator.mul, thickness_at_u, zonal)
+        # h̄ v, at V
+        thickness_at_v = self.ops.interpolate(thickness, src="T", dst="V")
+        meridional_flux = each(operator.mul, thickness_at_v, meridional)
         # The next averages read the ghosts of these, which the operators leave
         # at zero.
-        uh, vh = self._wrap(uh, "U"), self._wrap(vh, "V")
-        q_on_U = self.ops.interpolate(q, src="X", dst="U")
-        q_on_V = self.ops.interpolate(q, src="X", dst="V")
-        vh_on_U = self.ops.interpolate(vh, src="V", dst="U")
-        uh_on_V = self.ops.interpolate(uh, src="U", dst="V")
+        zonal_flux = self._wrap(zonal_flux, "U")
+        meridional_flux = self._wrap(meridional_flux, "V")
+        vorticity_at_u = self.ops.interpolate(potential_vorticity, src="X", dst="U")
+        vorticity_at_v = self.ops.interpolate(potential_vorticity, src="X", dst="V")
+        # (h v)‾, at U: v drives u through the rotation
+        cross_flux_at_u = self.ops.interpolate(meridional_flux, src="V", dst="U")
+        # (h u)‾, at V: u drives v
+        cross_flux_at_v = self.ops.interpolate(zonal_flux, src="U", dst="V")
 
-        # 4. Bernoulli potential P = KE + g h.
-        ke = kinetic_energy(u, v, self.grid)
-        P = each(lambda k, thickness: k + g * thickness, ke, h)
+        # --- Bernoulli potential ---
+        # K = ½ (u² + v²), at T
+        kinetic = kinetic_energy(zonal, meridional, self.grid)
+        # P = K + g h
+        bernoulli = each(lambda k, depth: k + gravity * depth, kinetic, thickness)
+        bernoulli = self._wrap(bernoulli, "T")
 
-        # 5. Momentum: PV flux and pressure. The pressure gradients carry the
-        # spherical metric.
-        P = self._wrap(P, "T")
-        dP_dx = self.ops.difference(P, axis="x", src="T", dst="U")
-        dP_dy = self.ops.difference(P, axis="y", src="T", dst="V")
-        du_dt = each(lambda pv, flux, dP: pv * flux - dP, q_on_U, vh_on_U, dP_dx)
-        dv_dt = each(lambda pv, flux, dP: -pv * flux - dP, q_on_V, uh_on_V, dP_dy)
-        return SphericalSWMState(h=dh_dt, u=du_dt, v=dv_dt)
+        # --- momentum, whose pressure gradients carry the spherical metric ---
+        # (1/(R cos φ)) ∂_λP, at U
+        slope_x = self.ops.difference(bernoulli, axis="x", src="T", dst="U")
+        # (1/R) ∂_φP, at V
+        slope_y = self.ops.difference(bernoulli, axis="y", src="T", dst="V")
+        # ∂ₜu = q (h v)‾ − (1/(R cos φ)) ∂_λP
+        zonal_tendency = each(
+            lambda pv, flux, slope: pv * flux - slope,
+            vorticity_at_u,
+            cross_flux_at_u,
+            slope_x,
+        )
+        # ∂ₜv = −q (h u)‾ − (1/R) ∂_φP
+        meridional_tendency = each(
+            lambda pv, flux, slope: -pv * flux - slope,
+            vorticity_at_v,
+            cross_flux_at_v,
+            slope_y,
+        )
+        return SphericalSWMState(
+            h=thickness_tendency, u=zonal_tendency, v=meridional_tendency
+        )
 
     @property
     def wind(self) -> ForcingTerm:
-        """The wind stress ``τ₀ (τˣ, τʸ)``, masked at its stagger.
+        """The wind stress τ₀ (τˣ, τʸ), masked at its stagger.
 
         Every other operator here is masked, so an unmasked source would be
         the one thing giving dry U/V cells a velocity, and nothing projects it
         back out of the saved states.
         """
-        tau0 = self.params.wind_amplitude
-        field = jnp.stack(
-            [
-                tau0 * self._masked(self.wind_stress_x, "U"),
-                tau0 * self._masked(self.wind_stress_y, "V"),
-            ]
-        )
-        return ForcingTerm(ConstantForcing(field), place=add_vector_to(("u", "v")))
+        amplitude = self.params.wind_amplitude
+        # τ₀ τˣ, zero on dry U-points
+        zonal_stress = amplitude * self._masked(self.wind_stress_x, "U")
+        # τ₀ τʸ, zero on dry V-points
+        meridional_stress = amplitude * self._masked(self.wind_stress_y, "V")
+        stress = jnp.stack([zonal_stress, meridional_stress])
+        forcing = ConstantForcing(stress)
+        return ForcingTerm(forcing, place=add_vector_to(("u", "v")))
 
     @property
     def viscosity(self) -> LateralViscosity:
-        """The lateral viscosity ``nu ∇²u``, with the metric of the sphere."""
+        """The lateral viscosity ν ∇²u, with the metric of the sphere."""
         return LateralViscosity(
             self.params.lateral_viscosity,
             self._laplacian,
@@ -315,20 +400,20 @@ class SphericalSWM(SumOfTerms):
 
     @property
     def drag(self) -> BottomDrag:
-        """The linear bottom drag ``-κ u``."""
+        """The linear bottom drag −κ u."""
         return BottomDrag(self.params.bottom_drag, fields=("u", "v"))
 
     def vector_field(
         self, t: float, state: PyTree, args: PyTree | None = None
     ) -> SphericalSWMState:
-        """Compute tendencies: the sum :attr:`terms`, held at the walls."""
+        """The tendency: the sum :attr:`terms`, held at the walls."""
         tendency = self.terms(t, state, args)
 
-        def hold(dv: Array) -> Array:
+        def hold(dv: Float[Array, "y x"]) -> Float[Array, "y x"]:
             # Hold the constrained rows fixed. ``apply_boundary_conditions``
             # zeroes the wall-normal v before each evaluation, but the
-            # integrator projects only the RHS *input* — the returned and
-            # saved states are not projected — so a nonzero dv_dt on those
+            # integrator projects only the RHS *input* (the returned and
+            # saved states are not projected), so a nonzero ∂ₜv on those
             # rows would accumulate there and the snapshots would show
             # through-flow at a wall the model says is closed.
             return dv.at[0, :].set(0.0).at[-2, :].set(0.0).at[-1, :].set(0.0)
@@ -352,43 +437,58 @@ class SphericalSWM(SumOfTerms):
         )
 
     def diagnose(self, state: PyTree) -> SphericalSWMDiagnostics:
-        """Area-weighted invariants plus PV, vorticity and KE fields."""
-        g = self.consts.gravity
-        h, u, v = values(state.h), values(state.u), values(state.v)
+        """The area-weighted invariants, and the PV, vorticity and energy fields."""
+        gravity = self.consts.gravity
+        thickness, zonal, meridional = (
+            values(state.h),
+            values(state.u),
+            values(state.v),
+        )
         grid = self.grid
 
-        ke = kinetic_energy(u, v, grid)
-        zeta = self.ops.curl(u, v)
-        q = self.ops.sw_potential_vorticity(u, v, h, self.f_field)
+        # K = ½ (u² + v²), at T
+        kinetic = kinetic_energy(zonal, meridional, grid)
+        # ζ, at X
+        relative_vorticity = self.ops.curl(zonal, meridional)
+        # q = (ζ + f)/h, at X
+        potential_vorticity = self.ops.sw_potential_vorticity(
+            zonal, meridional, thickness, self.f_field
+        )
 
         # The PV invariants live at X-points, whose dual cells sit half
         # a latitude step north of the T-cells: their area goes as
-        # cos(lat_T + dlat/2), not cos(lat_T). Reusing the T weights
-        # biases enstrophy and the cubic Casimir, and increasingly so
-        # towards the poles.
-        interior = (slice(1, -1), slice(1, -1))
-        area_X = grid.area(at="X")[interior]
-        h_on_X = self.ops.interpolate(h, src="T", dst="X")[interior]
-        q_on_X = q[interior]
+        # cos(φ_T + Δφ/2), not cos φ_T. Reusing the T weights biases
+        # the enstrophy and the cubic Casimir, increasingly so towards
+        # the poles.
+        inside = (slice(1, -1), slice(1, -1))
+        area_at_x = grid.area(at="X")[inside]
+        thickness_at_x = self.ops.interpolate(thickness, src="T", dst="X")[inside]
+        vorticity_at_x = potential_vorticity[inside]
 
-        # ``kinetic_energy`` returns the *specific* KE, 0.5(u^2+v^2),
-        # so it has to be weighted by the layer thickness before it can
-        # be added to the potential term — otherwise the two have
-        # different units and the kinetic part is undercounted by a
-        # factor of h.
-        energy = area_sum(h * ke + 0.5 * g * h**2, grid)
-        enstrophy = 0.5 * jnp.sum(area_X * q_on_X**2 * h_on_X)
-        mass = area_sum(h, grid)
-        casimir_q3 = jnp.sum(area_X * q_on_X**3 * h_on_X)
+        # ``kinetic_energy`` returns the *specific* energy K, so it has to
+        # be weighted by the thickness before it can be added to the
+        # potential term; otherwise the two have different units and the
+        # kinetic part is undercounted by a factor of h.
+        # ∫ (h K + ½ g h²) dA
+        energy_density = thickness * kinetic + 0.5 * gravity * thickness**2
+        energy = area_sum(energy_density, grid)
+        # ∫ ½ q² h dA, on the dual cells
+        enstrophy_density = area_at_x * vorticity_at_x**2 * thickness_at_x
+        enstrophy = 0.5 * einx.sum("[y x]", enstrophy_density)
+        # ∫ h dA
+        mass = area_sum(thickness, grid)
+        # ∫ q³ h dA, on the dual cells
+        casimir_density = area_at_x * vorticity_at_x**3 * thickness_at_x
+        casimir = einx.sum("[y x]", casimir_density)
 
         return SphericalSWMDiagnostics(
             energy=energy,
             enstrophy=enstrophy,
             mass=mass,
-            casimir_q3=casimir_q3,
-            potential_vorticity=q,
-            relative_vorticity=zeta,
-            kinetic_energy_field=ke,
+            casimir_q3=casimir,
+            potential_vorticity=potential_vorticity,
+            relative_vorticity=relative_vorticity,
+            kinetic_energy_field=kinetic,
         )
 
     @staticmethod
@@ -408,35 +508,27 @@ class SphericalSWM(SumOfTerms):
         check_resolution: bool = True,
         **create_kw: Any,
     ) -> tuple[SphericalSWM, Scales]:
-        r"""Build the model from dimensionless numbers instead of SI coefficients.
+        """Build the model from dimensionless numbers instead of SI coefficients.
 
-        Non-dimensional form
-        --------------------
-        Scale set: **planetary** (:meth:`sesmax_core.Scales.planetary`), with
-        ``a = Omega = H = 1``. The planet radius is the length scale and
-        the rotation period the time scale, so ``T = 1/Omega = 1`` and
-        ``f0 = 2 Omega = 2``; the velocity scale follows from the Rossby
-        number as ``U = 2 Omega a Ro = 2 Ro``.
+        The scale set is planetary (:meth:`sesmax_core.Scales.planetary`), with
+        a = Ω = H = 1. The planet radius is the length scale and the rotation
+        period the time scale, so T = 1/Ω = 1 and f₀ = 2Ω = 2; the velocity
+        scale follows from the Rossby number as U = 2Ω a Ro = 2 Ro.
 
-        The factor of two is not cosmetic. On a sphere the Coriolis
-        parameter is ``f(phi) = 2 Omega sin(phi)``, so the quantity that
-        plays the role of a Cartesian ``f0`` is ``2 Omega``, and the
-        conventional spherical Rossby number is ``U/(2 Omega a)``.
-        Writing it that way keeps :attr:`Scales.rossby` the same
-        ``U/(f0 L)`` it is for every other family, at the cost of the
-        twos that appear in the table below.
+        The factor of two is not cosmetic. On a sphere the Coriolis parameter is
+        f(φ) = 2Ω sin φ, so the quantity that plays the role of a Cartesian f₀
+        is 2Ω, and the conventional spherical Rossby number is U/(2Ω a). Writing
+        it that way keeps :attr:`Scales.rossby` the same U/(f₀ L) it is for
+        every other family, at the cost of the twos in the list below, which
+        gives each dimensionless number and what it sets in ``create``:
 
-        ==================  ==================================  ====================
-        Input               Definition                          ``create()`` kwarg
-        ==================  ==================================  ====================
-        ``rossby``          :math:`Ro = U/(2\Omega a)`           sets ``U``
-        ``burger``          :math:`Bu = gH/(2\Omega a)^2`        ``g = 4Bu``
-        ``froude``          :math:`Fr = U/\sqrt{gH}`             ``g`` (via ``Bu``)
-        ``lamb``            :math:`\varepsilon = 1/Bu`           ``g = 4/\varepsilon``
-        ``ekman``           :math:`\kappa/(2\Omega)`             ``bottom_drag``
-        ``ekman_lateral``   :math:`\nu/(2\Omega a^2)`            ``lateral_viscosity``
-        ``wind_hat``        :math:`\tau_0/(2\Omega U)`           ``wind_amplitude``
-        ==================  ==================================  ====================
+        - ``rossby``: Ro = U/(2Ω a), which sets U.
+        - ``burger``: Bu = g H/(2Ω a)², which sets g = 4 Bu.
+        - ``froude``: Fr = U/√(g H), which sets ``g`` through Bu.
+        - ``lamb``: ε = 1/Bu, which sets g = 4/ε.
+        - ``ekman``: κ/(2Ω), which sets ``bottom_drag``.
+        - ``ekman_lateral``: ν/(2Ω a²), which sets ``lateral_viscosity``.
+        - ``wind_hat``: τ̂ = τ₀/(2Ω U), which sets ``wind_amplitude``.
 
         The latitude range stays in degrees: it is a geometric choice,
         not a scale, and a nondimensional sphere is still a sphere.
@@ -444,14 +536,12 @@ class SphericalSWM(SumOfTerms):
         Args:
             nx: Interior cells in longitude.
             ny: Interior cells in latitude.
-            rossby: Rossby number; sets the velocity scale.
-            burger: Burger number. Give exactly one of this,
+            rossby: The Rossby number Ro, which sets the velocity scale.
+            burger: The Burger number Bu. Give exactly one of this,
                 ``froude`` or ``lamb``.
-            froude: Froude number. Equivalent through
-                ``Bu = (Ro/Fr)**2``.
-            lamb: Lamb parameter ``eps = 4 Omega**2 a**2/(gH)``, the
-                inverse Burger number and the usual spelling in the
-                spherical literature.
+            froude: The Froude number Fr, equivalent through Bu = (Ro/Fr)².
+            lamb: The Lamb parameter ε = 4Ω² a²/(g H), the inverse Burger
+                number and the usual spelling in the spherical literature.
             ekman: Linear bottom-drag Ekman number.
             ekman_lateral: Lateral-viscosity Ekman number.
             wind_hat: Dimensionless wind acceleration.
@@ -472,7 +562,8 @@ class SphericalSWM(SumOfTerms):
             AssertionFailedError: If ``check_resolution`` is set and the
                 equatorial deformation radius is unresolved.
 
-        Example:
+        Examples:
+            >>> from sesmax_ocean.spherical import SphericalSWM
             >>> model, scales = SphericalSWM.from_nondimensional(
             ...     nx=128,
             ...     ny=64,
@@ -492,11 +583,18 @@ class SphericalSWM(SumOfTerms):
         )
         bu = resolve_burger_spherical(context, burger, froude, lamb, rossby)
 
-        # Unit scales: a = Omega = H0 = 1, so f0 = 2 and U = 2 Ro. Rate
-        # coefficients carry one factor of f0; the wind is an
-        # acceleration and so carries f0 * U.
+        # Unit scales: a = Ω = H₀ = 1, so f₀ = 2 and U = 2 Ro. Rate
+        # coefficients carry one factor of f₀; the wind is an
+        # acceleration and so carries f₀ U.
         f0 = 2.0
+        # U = f₀ Ro
         velocity = f0 * rossby
+        # g = f₀² Bu
+        gravity = f0**2 * bu
+        # ν = f₀ Ek_lateral, κ = f₀ Ek, τ₀ = τ̂ f₀ U
+        viscosity = f0 * ekman_lateral
+        drag = f0 * ekman
+        wind_amplitude = wind_hat * f0 * velocity
         model = SphericalSWM.create(
             nx=nx,
             ny=ny,
@@ -504,14 +602,14 @@ class SphericalSWM(SumOfTerms):
             lat_range=lat_range,
             radius=1.0,
             omega=1.0,
-            g=f0**2 * bu,
+            g=gravity,
             H0=1.0,
-            lateral_viscosity=f0 * ekman_lateral,
-            bottom_drag=f0 * ekman,
-            wind_amplitude=wind_hat * f0 * velocity,
+            lateral_viscosity=viscosity,
+            bottom_drag=drag,
+            wind_amplitude=wind_amplitude,
             **create_kw,
         )
-        scales = Scales.planetary(a=1.0, Omega=1.0, H=1.0, rossby=rossby, g=f0**2 * bu)
+        scales = Scales.planetary(a=1.0, Omega=1.0, H=1.0, rossby=rossby, g=gravity)
 
         if check_resolution:
             check_equatorial_deformation_radius(None, model)
@@ -534,8 +632,8 @@ class SphericalSWM(SumOfTerms):
         wind_profile: str = "zonal",
         scheme: Scheme = UPWIND,
         mask: Mask2D | None = None,
-        wind_stress_x: Float[Array, "Ny Nx"] | None = None,
-        wind_stress_y: Float[Array, "Ny Nx"] | None = None,
+        wind_stress_x: Float[Array, "y x"] | None = None,
+        wind_stress_y: Float[Array, "y x"] | None = None,
     ) -> SphericalSWM:
         """Convenience factory.
 
@@ -544,16 +642,15 @@ class SphericalSWM(SumOfTerms):
             ny: Interior cells in latitude.
             lon_range: ``(lon_min, lon_max)`` in degrees.
             lat_range: ``(lat_min, lat_max)`` in degrees.
-            radius: Planet radius (m).
-            omega: Planet angular velocity (rad/s).
-            g: Gravitational acceleration (m/s^2).
-            H0: Mean layer depth (m).
-            lateral_viscosity: Harmonic viscosity (m^2/s).
-            bottom_drag: Linear bottom drag (1/s).
-            wind_amplitude: Wind stress amplitude (m/s^2).
-            wind_profile: ``"zonal"`` gives a ``-cos(2 lat)`` zonal
-                stress (trades and westerlies); ``"none"`` gives no
-                pattern.
+            radius: The radius R of the planet (m).
+            omega: The angular velocity Ω of the planet (rad/s).
+            g: The gravitational acceleration g (m/s²).
+            H0: The mean depth H₀ of the layer (m).
+            lateral_viscosity: The harmonic viscosity ν (m²/s).
+            bottom_drag: The linear bottom drag κ (1/s).
+            wind_amplitude: The amplitude τ₀ of the wind stress (m/s²).
+            wind_profile: ``"zonal"`` gives the zonal stress τˣ = −cos 2φ
+                (trades and westerlies); ``"none"`` gives no pattern.
             scheme: Scheme of the face values in the mass equation.
             mask: Optional land/ocean mask.
             wind_stress_x: Precomputed zonal stress pattern on the
@@ -564,6 +661,23 @@ class SphericalSWM(SumOfTerms):
 
         Returns:
             A ``SphericalSWM`` instance.
+
+        Raises:
+            GeometryError: If ``lon_range`` is not the whole globe, or
+                ``lat_range`` reaches a pole.
+
+        Examples:
+            >>> from sesmax_ocean.spherical import SphericalSWM
+            >>> SphericalSWM.create(nx=16, ny=8).grid.shape
+            (10, 18)
+
+            The longitudes must close on themselves:
+
+            >>> build = SphericalSWM.create
+            >>> build(lon_range=(0.0, 90.0))  # doctest: +IGNORE_EXCEPTION_DETAIL
+            Traceback (most recent call last):
+            ...
+            GeometryError: SphericalSWM.create: lon_range=(0.0, 90.0) spans 90 degrees
         """
         context = "SphericalSWM.create"
         require_global_longitude(context, lon_range)
@@ -577,23 +691,23 @@ class SphericalSWM(SumOfTerms):
         )
         consts = SphericalSWMPhysConsts(gravity=g, omega=omega, radius=radius, H0=H0)
 
-        # Coriolis on T-points: f = 2 Omega sin(lat). The PV averages it to the
-        # corners, as it does the thickness.
-        lat_T = latitudes(grid)
-        sin_lat = jnp.sin(lat_T)
-        f_field = 2.0 * omega * sin_lat
+        latitude = latitudes(grid)
+        sin_lat = jnp.sin(latitude)
+        # f = 2Ω sin φ at T-points; the PV averages it to the corners, as it
+        # does the thickness.
+        coriolis = 2.0 * omega * sin_lat
 
         if wind_stress_x is None:
             if wind_profile == "none":
-                wind_stress_x = jnp.zeros_like(lat_T)
+                wind_stress_x = jnp.zeros_like(latitude)
             else:
-                # Trades / westerlies: eastward at mid-latitudes,
-                # westward at the equator and poles.
-                wind_stress_x = -jnp.cos(2.0 * lat_T)
+                # τˣ = −cos 2φ: the trades and the westerlies, eastward at
+                # mid-latitudes and westward at the equator and the poles.
+                wind_stress_x = -jnp.cos(2.0 * latitude)
         else:
             wind_stress_x = jnp.asarray(wind_stress_x)
         wind_stress_y = (
-            jnp.zeros_like(lat_T)
+            jnp.zeros_like(latitude)
             if wind_stress_y is None
             else jnp.asarray(wind_stress_y)
         )
@@ -605,7 +719,7 @@ class SphericalSWM(SumOfTerms):
             ops=GridOps(grid, mask),
             mask=mask,
             sin_lat=sin_lat,
-            free_slip=FreeSlip.build(grid, mask, _BAND["h"], f_field, walls="y"),
+            free_slip=FreeSlip.build(grid, mask, _BAND["h"], coriolis, walls="y"),
             wind_stress_x=wind_stress_x,
             wind_stress_y=wind_stress_y,
             scheme=scheme,
