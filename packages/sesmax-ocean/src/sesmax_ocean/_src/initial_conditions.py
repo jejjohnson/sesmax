@@ -195,7 +195,7 @@ def uniform_westerly(
         (True, 0.0)
     """
     _, y_points = _points(grid)
-    # ∂ᵧh = −U f₀ / g
+    # −∂ᵧh = U f₀ / g
     slope = U * f0 / g
     # h = H₀ − (U f₀ / g)(y − L_y/2)
     thickness = H0 - slope * (y_points - grid.Ly / 2.0)
