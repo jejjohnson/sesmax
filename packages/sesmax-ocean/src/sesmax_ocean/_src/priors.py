@@ -6,12 +6,13 @@ import dataclasses
 from collections.abc import Mapping
 from typing import Any
 
+import einx
 import jax
 import jax.core
 import jax.numpy as jnp
 import numpy as np
 from gridax import Mask2D, apply_mask
-from jaxtyping import Array, PyTree
+from jaxtyping import Array, Float, PyTree
 
 from sesmax_core import Model
 from sesmax_core.fields import each, is_field, values
@@ -43,24 +44,35 @@ OCEAN_MODELS = (
 _POINT = {"q": "T", "h": "T", "u": "U", "v": "V"}
 
 
-def _spread(field: Any, mask: Mask2D | None, point: str | None) -> Array:
+def _spread(
+    field: Any, mask: Mask2D | None, point: str | None
+) -> Float[Array, "*layer 1 1"]:
     """The standard deviation of a field over its interior cells, per layer.
 
-    With a mask, only the wet cells of the field's point count.
+    σ = √(Σᵢ wᵢ (xᵢ − x̄)² / Σᵢ wᵢ), with x̄ = Σᵢ wᵢ xᵢ / Σᵢ wᵢ over the interior
+    cells i, and wᵢ one on the wet cells of the field's point (every cell without
+    a mask).
     """
     interior = values(field)[..., 1:-1, 1:-1]
     if mask is None:
-        return jnp.std(interior, axis=(-2, -1), keepdims=True)
+        return einx.std("... [y x] -> ... 1 1", interior)
     ones = each(jnp.ones_like, field)
-    wet = values(apply_mask(ones, mask, at=None if is_field(field) else point))
+    at = None if is_field(field) else point
+    wet = values(apply_mask(ones, mask, at=at))
     weight = wet[..., 1:-1, 1:-1]
-    count = jnp.sum(weight, axis=(-2, -1), keepdims=True)
-    mean = jnp.sum(weight * interior, axis=(-2, -1), keepdims=True) / count
-    variance = jnp.sum(weight * (interior - mean) ** 2, axis=(-2, -1), keepdims=True)
-    return jnp.sqrt(variance / count)
+    # Σᵢ wᵢ
+    count = einx.sum("... [y x] -> ... 1 1", weight)
+    # x̄ = Σᵢ wᵢ xᵢ / Σᵢ wᵢ
+    weighted = weight * interior
+    mean = einx.sum("... [y x] -> ... 1 1", weighted) / count
+    # Σᵢ wᵢ (xᵢ − x̄)²
+    squared_anomaly = weight * (interior - mean) ** 2
+    variance = einx.sum("... [y x] -> ... 1 1", squared_anomaly) / count
+    # σ = √(Σᵢ wᵢ (xᵢ − x̄)² / Σᵢ wᵢ)
+    return jnp.sqrt(variance)
 
 
-def _check_spread(name: str, spread: Array) -> None:
+def _check_spread(name: str, spread: Float[Array, "*layer 1 1"]) -> None:
     """Refuse a field with no spread, when its values are concrete."""
     if isinstance(spread, jax.core.Tracer):
         return
@@ -75,12 +87,12 @@ def _check_spread(name: str, spread: Array) -> None:
 def ocean_priors(
     model: Model, background: PyTree, scales: Mapping[str, Any] | None = None
 ) -> dict[str, Gaussian]:
-    r"""The prior of an ocean model's initial state, centred on a background.
+    """The prior of an ocean model's initial state, centred on a background.
 
-    ``x0 ~ N(mu_x, sigma_x^2)`` per field: the mean :math:`\mu_x` is
-    ``background`` and :math:`\sigma_x` is the field's own spread, the standard
-    deviation of the background field over the interior cells (per layer in the
-    layered models), so each scale is in the field's own units. With a mask,
+    x₀ ~ 𝒩(μ_x, σ_x²) per field: the mean μ_x is ``background`` and σ_x is the
+    field's own spread, the standard deviation of the background field over the
+    interior cells (per layer in the layered models), so each scale is in the
+    field's own units. With a mask,
     only the wet cells of the field's point count. An entry of ``scales``
     replaces the derived scale of its field.
 
@@ -107,10 +119,12 @@ def ocean_priors(
         component.
 
     Raises:
-        ValueError: If a field without an entry in ``scales`` has no spread
+        PriorError: If a field without an entry in ``scales`` has no spread
             on a layer, or ``scales`` names a field the state does not have.
 
     Examples:
+        The background is the mean, and its spread the scale:
+
         >>> import jax.numpy as jnp
         >>> from sesmax_ocean.priors import ocean_priors
         >>> from sesmax_ocean.qg import BarotropicQG, BarotropicQGState
@@ -119,6 +133,17 @@ def ocean_priors(
         >>> prior = ocean_priors(model, BarotropicQGState(q=q))["state"]
         >>> prior.mean.q is q, prior.std.q.shape
         (True, (1, 1))
+
+        A field at rest has no spread, so its scale has to be given:
+
+        >>> rest = BarotropicQGState(q=jnp.zeros((10, 10)))
+        >>> ocean_priors(model, rest)  # doctest: +IGNORE_EXCEPTION_DETAIL
+        Traceback (most recent call last):
+        ...
+        PriorError: The background field 'q' has no spread
+        >>> prior = ocean_priors(model, rest, scales={"q": 1e-6})["state"]
+        >>> bool(jnp.allclose(prior.std.q, 1e-6))
+        True
     """
     if not isinstance(model, OCEAN_MODELS):
         return {}
@@ -132,9 +157,9 @@ def ocean_priors(
     for name in names:
         field = getattr(background, name)
         if name in scales:
-            spread = jnp.broadcast_to(
-                jnp.asarray(scales[name]), _spread(field, None, None).shape
-            )
+            per_layer = _spread(field, None, None)
+            scale = jnp.asarray(scales[name])
+            spread = jnp.broadcast_to(scale, per_layer.shape)
         else:
             spread = _spread(field, mask, _POINT.get(name))
             _check_spread(name, spread)

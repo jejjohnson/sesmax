@@ -3071,6 +3071,7 @@ version = "0.0.0"
 source = { editable = "packages/sesmax-ocean" }
 dependencies = [
     { name = "diagnostix" },
+    { name = "einx" },
     { name = "equinox" },
     { name = "gaussx" },
     { name = "geophysix" },
@@ -3094,6 +3095,7 @@ data = [
 requires-dist = [
     { name = "cyclopts", marker = "extra == 'data'", specifier = ">=4.0" },
     { name = "diagnostix", git = "https://github.com/jejjohnson/diagnostix?rev=v0.0.12" },
+    { name = "einx", specifier = ">=0.4.3" },
     { name = "equinox", specifier = ">=0.13.8" },
     { name = "gaussx", git = "https://github.com/jejjohnson/gaussx?rev=v0.8.5" },
     { name = "geophysix", git = "https://github.com/jejjohnson/geophysix?tag=v0.0.12" },
