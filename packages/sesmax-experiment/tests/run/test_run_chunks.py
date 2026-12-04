@@ -12,8 +12,8 @@ import diffrax as dfx
 import jax
 import jax.numpy as jnp
 import numpy as np
-import pytest
 import pipekit_ops
+import pytest
 from pipekit_ops import Branch, Deadline, Retry, Sink, StopOnSignal, Tap, Try
 
 from sesmax_core import Model
@@ -455,7 +455,7 @@ def test_a_deadline_in_the_stages_stops_the_run_resumably() -> None:
     model, state = _lorenz()
     ticks = iter(range(100))
     seen: list[int] = []
-    with pytest.raises(RunStopped, match="deadline of 1.5 s") as caught:
+    with pytest.raises(RunStopped, match=r"deadline of 1\.5 s") as caught:
         run_chunks(
             model,
             state,
@@ -499,7 +499,11 @@ def test_a_stop_that_does_not_carry_the_frame_is_refused() -> None:
 
     with pytest.raises(TypeError, match="must carry the ChunkFrame"):
         run_chunks(
-            model, state, Timeline.build(0.0, 0.2, chunk=0.1), dt=0.01, stages=[Tap(stop)]
+            model,
+            state,
+            Timeline.build(0.0, 0.2, chunk=0.1),
+            dt=0.01,
+            stages=[Tap(stop)],
         )
 
 

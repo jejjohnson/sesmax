@@ -497,9 +497,9 @@ class SignalMonitor(BaseMonitor):
     the run and closed at its end, which puts back the handlers that were there
     before. A handler can only be installed from the main thread of the
     interpreter, so a run elsewhere raises ``ValueError`` at its start. In a
-    pipeline of your own, put ``StopOnSignal`` in the stages instead. ``sesmax-experiment``
-    installs this monitor on every run; ``simulate`` called from Python does not,
-    unless it is given one.
+    pipeline of your own, put ``StopOnSignal`` in the stages instead.
+    ``sesmax-experiment`` installs this monitor on every run; ``simulate`` called
+    from Python does not, unless it is given one.
 
     Args:
         signals: The signals that stop the run.
