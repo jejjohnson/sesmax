@@ -2333,8 +2333,8 @@ dependencies = [
 
 [[package]]
 name = "pipekit-experiment"
-version = "0.2.2"
-source = { git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-experiment&rev=pipekit-experiment-v0.2.2#143391c4bb9e0d11f12f73e5c25dab1618cdfb97" }
+version = "0.2.3"
+source = { git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-experiment&rev=pipekit-ops-v0.4.2#796076c7f686d07018337f014cb5afcdcd340fa7" }
 dependencies = [
     { name = "pipekit-ops" },
 ]
@@ -3053,7 +3053,7 @@ requires-dist = [
     { name = "orbax-checkpoint", marker = "extra == 'checkpoint'", specifier = ">=0.11.37" },
     { name = "paramax", specifier = ">=0.0.5" },
     { name = "pipekit-cycle", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-cycle&rev=pipekit-ops-v0.4.2" },
-    { name = "pipekit-experiment", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-experiment&rev=pipekit-experiment-v0.2.2" },
+    { name = "pipekit-experiment", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-experiment&rev=pipekit-ops-v0.4.2" },
     { name = "pipekit-ops", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-ops&rev=pipekit-ops-v0.4.2" },
     { name = "pyyaml", marker = "extra == 'sim'", specifier = ">=6.0.2" },
     { name = "sesmax-core", editable = "packages/sesmax-core" },

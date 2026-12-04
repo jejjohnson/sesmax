@@ -32,7 +32,7 @@ dependencies = [
     "pipekit-cycle @ git+https://github.com/jejjohnson/pipekit.git@pipekit-ops-v0.4.2#subdirectory=packages/pipekit-cycle",
     # The MetricWriter protocol a run's metrics are written through
     # (sesmax_experiment.sim); its own release tag, the first with MetricWriter.
-    "pipekit-experiment @ git+https://github.com/jejjohnson/pipekit.git@pipekit-experiment-v0.2.2#subdirectory=packages/pipekit-experiment",
+    "pipekit-experiment @ git+https://github.com/jejjohnson/pipekit.git@pipekit-ops-v0.4.2#subdirectory=packages/pipekit-experiment",
     # The priors of the terms and the Gaussian of sesmax_experiment.problem.
     "sesmax-param",
     # The minimisers of Minimise.
