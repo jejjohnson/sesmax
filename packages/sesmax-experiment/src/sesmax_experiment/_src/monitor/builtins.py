@@ -51,6 +51,7 @@ import jax.numpy as jnp
 import numpy as np
 import paramax
 from gridax import SphericalCGrid2D
+from pipekit_ops import Stop, StopOnSignal
 
 from sesmax_core.fields import is_field, values
 from sesmax_experiment._src.monitor.base import BaseMonitor
@@ -492,11 +493,13 @@ class SignalMonitor(BaseMonitor):
     and ``sesmax-experiment`` exits with 75; the rest of the run, from that
     checkpoint, takes the steps of the uninterrupted one.
 
-    The handlers that were there before are put back at the end of the run. A
-    handler can only be installed from the main thread of the interpreter, so a
-    run elsewhere raises ``ValueError`` at its start. ``sesmax-experiment``
-    installs this monitor on every run; ``simulate`` called from Python does not,
-    unless it is given one.
+    The handlers are those of ``pipekit_ops.StopOnSignal``, opened at the start of
+    the run and closed at its end, which puts back the handlers that were there
+    before. A handler can only be installed from the main thread of the
+    interpreter, so a run elsewhere raises ``ValueError`` at its start. In a
+    pipeline of your own, put ``StopOnSignal`` in the stages instead.
+    ``sesmax-experiment`` installs this monitor on every run; ``simulate`` called
+    from Python does not, unless it is given one.
 
     Args:
         signals: The signals that stop the run.
@@ -522,32 +525,21 @@ class SignalMonitor(BaseMonitor):
     def __init__(
         self, signals: Sequence[signal.Signals] = (signal.SIGTERM, signal.SIGINT)
     ) -> None:
-        self.signals = tuple(signals)
-        self._received: int | None = None
-        self._previous: dict[int, Any] = {}
-
-    def _note(self, number: int, frame: Any) -> None:
-        if self._received is None:
-            self._received = number
+        self._guard = StopOnSignal(signals)
+        self.signals = self._guard.signals
 
     def on_run_start(self, model: Any, state0: Any, *, spec: Any) -> None:
-        self._received = None
-        for number in self.signals:
-            self._previous[number] = signal.signal(number, self._note)
+        self._guard.open()
 
     def on_chunk_end(self, model: Any, state: Any, info: ChunkInfo) -> MonitorVerdict:
-        if self._received is None:
-            return MonitorVerdict()
-        return MonitorVerdict(
-            terminate=True,
-            reason=f"received {signal.Signals(self._received).name}",
-            resumable=True,
-        )
+        try:
+            self._guard(state)
+        except Stop as stop:
+            return MonitorVerdict(terminate=True, reason=stop.reason, resumable=True)
+        return MonitorVerdict()
 
     def on_run_end(self, model: Any, final_state: Any, *, ok: bool) -> None:
-        for number, previous in self._previous.items():
-            signal.signal(number, previous)
-        self._previous = {}
+        self._guard.close(ok)
 
 
 class CostMonitor(BaseMonitor):

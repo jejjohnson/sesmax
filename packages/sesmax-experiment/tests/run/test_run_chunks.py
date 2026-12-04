@@ -12,8 +12,9 @@ import diffrax as dfx
 import jax
 import jax.numpy as jnp
 import numpy as np
+import pipekit_ops
 import pytest
-from pipekit_ops import Branch, Retry, Sink, Tap, Try
+from pipekit_ops import Branch, Deadline, Retry, Sink, StopOnSignal, Tap, Try
 
 from sesmax_core import Model
 from sesmax_core.solvers import imex_solver, imex_stepsize_controller
@@ -385,8 +386,10 @@ def test_a_stop_is_complete_if_every_monitor_says_so(
 
     info = ChunkInfo(0, 2, 0.0, 0.1, 0.0, False)
     stage = RunMonitors(None, [Stop(f"m{i}", kind) for i, kind in enumerate(kinds)])
-    with pytest.raises(RunStopped, match="m0") as caught:
-        stage(ChunkFrame(state=None, info=info))
+    frame = ChunkFrame(state=None, info=info)
+    with pytest.raises(pipekit_ops.Stop, match="m0") as caught:
+        stage(frame)
+    assert caught.value.carrier.info == frame.info
     assert (caught.value.complete, caught.value.resumable) == (complete, resumable)
     copy = pickle.loads(pickle.dumps(caught.value))
     assert (copy.complete, copy.resumable) == (complete, resumable)
@@ -445,3 +448,79 @@ def test_a_monitor_whose_start_raises_ends_the_ones_already_started() -> None:
         )
     after = (signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT))
     assert after == before
+
+
+def test_a_deadline_in_the_stages_stops_the_run_resumably() -> None:
+    """pipekit's Deadline is opened with the run and its Stop becomes RunStopped."""
+    model, state = _lorenz()
+    ticks = iter(range(100))
+    seen: list[int] = []
+    with pytest.raises(RunStopped, match=r"deadline of 1\.5 s") as caught:
+        run_chunks(
+            model,
+            state,
+            Timeline.build(0.0, 0.5, chunk=0.1),
+            dt=0.01,
+            monitors=[_Events(seen)],
+            stages=[Deadline(1.5, clock=lambda: next(ticks))],
+        )
+    stop = caught.value
+    # opened at tick 0; the chunks call it at 1 and 2, and 2 is past 1.5 s
+    assert stop.resumable and not stop.complete
+    assert stop.frame.info.index == 1
+    assert seen == ["start", 0, 1, ("end", False)]
+
+
+def test_stop_on_signal_in_the_stages_stops_the_run_and_restores_handlers() -> None:
+    model, state = _lorenz()
+    before = signal.getsignal(signal.SIGTERM)
+
+    def kill(frame) -> None:
+        if frame.info.index == 0:
+            os.kill(os.getpid(), signal.SIGTERM)
+
+    with pytest.raises(RunStopped, match="received SIGTERM") as caught:
+        run_chunks(
+            model,
+            state,
+            Timeline.build(0.0, 0.5, chunk=0.1),
+            dt=0.01,
+            stages=[StopOnSignal(["SIGTERM"]), Tap(kill)],
+        )
+    assert caught.value.resumable and caught.value.frame.info.index == 1
+    assert signal.getsignal(signal.SIGTERM) == before
+
+
+def test_a_stop_that_does_not_carry_the_frame_is_refused() -> None:
+    model, state = _lorenz()
+
+    def stop(frame) -> None:
+        raise pipekit_ops.Stop("no frame", None, resumable=True)
+
+    with pytest.raises(TypeError, match="must carry the ChunkFrame"):
+        run_chunks(
+            model,
+            state,
+            Timeline.build(0.0, 0.2, chunk=0.1),
+            dt=0.01,
+            stages=[Tap(stop)],
+        )
+
+
+class _Events(BaseMonitor):
+    """Records when it starts, which chunks it sees, and how the run ends."""
+
+    name = "recorder_events"
+
+    def __init__(self, seen: list) -> None:
+        self.seen = seen
+
+    def on_run_start(self, model: Any, state0: Any, *, spec: Any) -> None:
+        self.seen.append("start")
+
+    def on_chunk_end(self, model: Any, state: Any, info: ChunkInfo) -> MonitorVerdict:
+        self.seen.append(info.index)
+        return MonitorVerdict()
+
+    def on_run_end(self, model: Any, final_state: Any, *, ok: bool) -> None:
+        self.seen.append(("end", ok))
