@@ -31,10 +31,10 @@ overrides = [
     { name = "geonnax", git = "https://github.com/jejjohnson/geonnax.git?rev=v0.1.0" },
     { name = "gridax", extras = ["jax", "pipekit"], git = "https://github.com/jejjohnson/gridax?subdirectory=packages%2Fgridax&rev=gridax-v0.4.4" },
     { name = "integrix", git = "https://github.com/jejjohnson/integrix?rev=v0.0.11" },
-    { name = "pipekit-array", extras = ["numpy", "compat"], git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-array&rev=pipekit-array-v0.3.3" },
-    { name = "pipekit-cycle", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-cycle&rev=pipekit-array-v0.3.3" },
-    { name = "pipekit-jax", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-jax&rev=pipekit-array-v0.3.3" },
-    { name = "pipekit-ops", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-ops&rev=pipekit-array-v0.3.3" },
+    { name = "pipekit-array", extras = ["numpy", "compat"], git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-array&rev=pipekit-ops-v0.4.2" },
+    { name = "pipekit-cycle", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-cycle&rev=pipekit-ops-v0.4.2" },
+    { name = "pipekit-jax", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-jax&rev=pipekit-ops-v0.4.2" },
+    { name = "pipekit-ops", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-ops&rev=pipekit-ops-v0.4.2" },
     { name = "spectraldiffx", git = "https://github.com/jejjohnson/spectraldiffx.git?rev=0.1.2" },
 ]
 
@@ -2310,7 +2310,7 @@ wheels = [
 [[package]]
 name = "pipekit-array"
 version = "0.3.3"
-source = { git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-array&rev=pipekit-array-v0.3.3#868c0ed2952b2b9c8bc9629a63d2dd1ced8b3691" }
+source = { git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-array&rev=pipekit-ops-v0.4.2#796076c7f686d07018337f014cb5afcdcd340fa7" }
 dependencies = [
     { name = "pipekit-ops" },
 ]
@@ -2325,8 +2325,8 @@ numpy = [
 
 [[package]]
 name = "pipekit-cycle"
-version = "0.3.1"
-source = { git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-cycle&rev=pipekit-array-v0.3.3#868c0ed2952b2b9c8bc9629a63d2dd1ced8b3691" }
+version = "0.3.2"
+source = { git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-cycle&rev=pipekit-ops-v0.4.2#796076c7f686d07018337f014cb5afcdcd340fa7" }
 dependencies = [
     { name = "pipekit-ops" },
 ]
@@ -2341,8 +2341,8 @@ dependencies = [
 
 [[package]]
 name = "pipekit-jax"
-version = "0.4.1"
-source = { git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-jax&rev=pipekit-array-v0.3.3#868c0ed2952b2b9c8bc9629a63d2dd1ced8b3691" }
+version = "0.4.2"
+source = { git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-jax&rev=pipekit-ops-v0.4.2#796076c7f686d07018337f014cb5afcdcd340fa7" }
 dependencies = [
     { name = "equinox" },
     { name = "jax" },
@@ -2353,8 +2353,8 @@ dependencies = [
 
 [[package]]
 name = "pipekit-ops"
-version = "0.4.0"
-source = { git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-ops&rev=pipekit-array-v0.3.3#868c0ed2952b2b9c8bc9629a63d2dd1ced8b3691" }
+version = "0.4.2"
+source = { git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-ops&rev=pipekit-ops-v0.4.2#796076c7f686d07018337f014cb5afcdcd340fa7" }
 
 [[package]]
 name = "platformdirs"
@@ -2987,10 +2987,10 @@ requires-dist = [
     { name = "lineax", specifier = ">=0.1.1" },
     { name = "optimistix", specifier = ">=0.1" },
     { name = "paramax", specifier = ">=0.0.5" },
-    { name = "pipekit-array", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-array&rev=pipekit-array-v0.3.3" },
-    { name = "pipekit-cycle", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-cycle&rev=pipekit-array-v0.3.3" },
-    { name = "pipekit-jax", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-jax&rev=pipekit-array-v0.3.3" },
-    { name = "pipekit-ops", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-ops&rev=pipekit-array-v0.3.3" },
+    { name = "pipekit-array", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-array&rev=pipekit-ops-v0.4.2" },
+    { name = "pipekit-cycle", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-cycle&rev=pipekit-ops-v0.4.2" },
+    { name = "pipekit-jax", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-jax&rev=pipekit-ops-v0.4.2" },
+    { name = "pipekit-ops", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-ops&rev=pipekit-ops-v0.4.2" },
     { name = "vardax", marker = "extra == 'da'", git = "https://github.com/jejjohnson/vardax?rev=v0.5.0" },
     { name = "xarray", marker = "extra == 'xarray'", specifier = ">=2026.4.0" },
     { name = "zarr", marker = "extra == 'xarray'", specifier = ">=3.1.6" },
@@ -3052,9 +3052,9 @@ requires-dist = [
     { name = "optimistix", specifier = ">=0.1" },
     { name = "orbax-checkpoint", marker = "extra == 'checkpoint'", specifier = ">=0.11.37" },
     { name = "paramax", specifier = ">=0.0.5" },
-    { name = "pipekit-cycle", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-cycle&rev=pipekit-array-v0.3.3" },
+    { name = "pipekit-cycle", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-cycle&rev=pipekit-ops-v0.4.2" },
     { name = "pipekit-experiment", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-experiment&rev=pipekit-experiment-v0.2.2" },
-    { name = "pipekit-ops", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-ops&rev=pipekit-array-v0.3.3" },
+    { name = "pipekit-ops", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-ops&rev=pipekit-ops-v0.4.2" },
     { name = "pyyaml", marker = "extra == 'sim'", specifier = ">=6.0.2" },
     { name = "sesmax-core", editable = "packages/sesmax-core" },
     { name = "sesmax-core", extras = ["da"], marker = "extra == 'da'", editable = "packages/sesmax-core" },
@@ -3167,8 +3167,8 @@ requires-dist = [
     { name = "gridax", extras = ["jax", "pipekit"], git = "https://github.com/jejjohnson/gridax?subdirectory=packages%2Fgridax&tag=gridax-v0.4.4" },
     { name = "jax", specifier = ">=0.10.2" },
     { name = "jaxtyping", specifier = ">=0.3.9" },
-    { name = "pipekit-array", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-array&rev=pipekit-array-v0.3.3" },
-    { name = "pipekit-jax", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-jax&rev=pipekit-array-v0.3.3" },
+    { name = "pipekit-array", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-array&rev=pipekit-ops-v0.4.2" },
+    { name = "pipekit-jax", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-jax&rev=pipekit-ops-v0.4.2" },
     { name = "sesmax-core", editable = "packages/sesmax-core" },
     { name = "spectraldiffx", git = "https://github.com/jejjohnson/spectraldiffx.git?tag=0.1.2" },
 ]

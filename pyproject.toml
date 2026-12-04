@@ -20,7 +20,7 @@ members = ["packages/*"]
 # the graph. vardax v0.5.0 pins pipekit at pipekit-train-v0.3.3, and gridax
 # 0.4.4, geophysix 0.0.12 and diagnostix 0.0.12 at pipekit-evaluate-v0.4.1, an
 # ancestor of sesmax-core's tag that lacks the order checks sesmax-testing
-# imports: force sesmax-core's one tag, pipekit-array-v0.3.3, everywhere (bump
+# imports: force sesmax-core's one tag, pipekit-ops-v0.4.2, everywhere (bump
 # these with packages/sesmax-core/pyproject.toml).
 override-dependencies = [
     "gaussx @ git+https://github.com/jejjohnson/gaussx@v0.8.5",
@@ -43,12 +43,12 @@ override-dependencies = [
     # v0.5.0 needs v0.1.0, the first with ConvLSTMCell and ConvGRUCell. Hold
     # one URL form across the graph.
     "geonnax @ git+https://github.com/jejjohnson/geonnax.git@v0.1.0",
-    "pipekit-ops @ git+https://github.com/jejjohnson/pipekit.git@pipekit-array-v0.3.3#subdirectory=packages/pipekit-ops",
+    "pipekit-ops @ git+https://github.com/jejjohnson/pipekit.git@pipekit-ops-v0.4.2#subdirectory=packages/pipekit-ops",
     # An override replaces the requirement, extras included: the backend that
     # gridax and geophysix import needs both.
-    "pipekit-array[numpy,compat] @ git+https://github.com/jejjohnson/pipekit.git@pipekit-array-v0.3.3#subdirectory=packages/pipekit-array",
-    "pipekit-cycle @ git+https://github.com/jejjohnson/pipekit.git@pipekit-array-v0.3.3#subdirectory=packages/pipekit-cycle",
-    "pipekit-jax @ git+https://github.com/jejjohnson/pipekit.git@pipekit-array-v0.3.3#subdirectory=packages/pipekit-jax",
+    "pipekit-array[numpy,compat] @ git+https://github.com/jejjohnson/pipekit.git@pipekit-ops-v0.4.2#subdirectory=packages/pipekit-array",
+    "pipekit-cycle @ git+https://github.com/jejjohnson/pipekit.git@pipekit-ops-v0.4.2#subdirectory=packages/pipekit-cycle",
+    "pipekit-jax @ git+https://github.com/jejjohnson/pipekit.git@pipekit-ops-v0.4.2#subdirectory=packages/pipekit-jax",
 ]
 
 [tool.uv.sources]
