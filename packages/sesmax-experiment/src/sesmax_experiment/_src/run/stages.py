@@ -16,11 +16,11 @@ import jax
 import jax.numpy as jnp
 import jax.tree_util as jtu
 import numpy as np
-from pipekit_ops import Operator, StatefulOperator
+from pipekit_ops import Operator, StatefulOperator, Stop
 
 from sesmax_core import Model
 from sesmax_experiment._src.monitor import ChunkInfo, Monitor
-from sesmax_experiment._src.run.frame import ChunkFrame, RunStopped
+from sesmax_experiment._src.run.frame import ChunkFrame
 from sesmax_experiment._src.run.timeline import Timeline
 
 
@@ -261,25 +261,42 @@ class RunMonitors(Operator):
     live at the start of the chunk and succeeded in it: a held member is still
     integrated, but its steps are not counted.
 
+    Under ``pipekit_ops.opened`` the monitors start when the stage opens, with
+    ``state0`` and ``spec``, and end when it closes, with the state of the last
+    frame it was given. A stop is a ``pipekit_ops.Stop`` whose carrier is the
+    frame, which ``Cycle`` catches; ``run_chunks`` turns it into ``RunStopped``.
+
     Args:
         model: The model the monitors see.
         monitors: The monitors.
         members: The members on the leading axis of the state, or ``None`` for
             one state.
+        state0: The state the monitors start with when the stage opens.
+        spec: Handed to the monitors when the stage opens.
 
     Raises:
-        RunStopped: If a monitor asks to terminate.
+        pipekit_ops.Stop: If a monitor asks to terminate, or every member has
+            failed, with the frame as its carrier.
     """
 
     __config_mixin_auto__ = False
     forbid_in_yaml = True
 
     def __init__(
-        self, model: Model, monitors: Sequence[Monitor], members: int | None = None
+        self,
+        model: Model,
+        monitors: Sequence[Monitor],
+        members: int | None = None,
+        *,
+        state0: Any = None,
+        spec: Any = None,
     ) -> None:
         self.model = model
         self.monitors = tuple(monitors)
         self.members = members
+        self.state0 = state0
+        self.spec = spec
+        self._last: Any = state0
         each = [m for m in self.monitors if getattr(m, "per_member", True)]
         self._whole = tuple(m for m in self.monitors if m not in each)
         self._each = tuple(
@@ -313,6 +330,21 @@ class RunMonitors(Operator):
                 monitor.on_run_start(self.model, member(host, index), spec=spec)
                 self._started.append((monitor, index))
 
+    def open(self) -> None:
+        """Start the monitors with ``state0``; end those started if one raises."""
+        self._last = self.state0
+        try:
+            self.start(self.state0, spec=self.spec)
+        except BaseException:
+            # opened() closes only the stages whose open returned, so the
+            # monitors started before the one that raised are ended here.
+            self.end(self.state0, ok=False)
+            raise
+
+    def close(self, ok: bool) -> None:
+        """End the monitors with the state of the last frame this stage saw."""
+        self.end(self._last, ok=ok)
+
     def end(self, state: Any, *, ok: bool) -> None:
         """End the monitors that started, each member's with its own state."""
         started, self._started = self._started, []
@@ -326,6 +358,7 @@ class RunMonitors(Operator):
             monitor.on_run_end(self.model, seen, ok=ok)
 
     def _apply(self, frame: ChunkFrame) -> ChunkFrame:
+        self._last = frame.state
         if self.members is not None:
             return self._apply_members(frame)
         asked = _ask(self.monitors, self.model, frame.state, frame.info)
@@ -335,7 +368,7 @@ class RunMonitors(Operator):
             messages=(*frame.messages, *asked.messages),
         )
         if asked.reason is not None:
-            raise RunStopped(
+            raise Stop(
                 asked.reason,
                 frame,
                 resumable=asked.resumable,
@@ -399,9 +432,9 @@ class RunMonitors(Operator):
             failure_time=tuple(float(t) for t in self._failed_at),
         )
         if not self._alive.any():
-            raise RunStopped(f"every member failed; the last: {failure}", frame)
+            raise Stop(f"every member failed; the last: {failure}", frame)
         if whole.reason is not None:
-            raise RunStopped(
+            raise Stop(
                 whole.reason,
                 frame,
                 resumable=whole.resumable,
@@ -410,7 +443,7 @@ class RunMonitors(Operator):
         live = [int(i) for i in np.flatnonzero(self._alive)]
         if all(i in self._asked for i in live):
             stops = [self._asked[i] for i in live]
-            raise RunStopped(
+            raise Stop(
                 f"every member asks to stop; the first: {stops[0].reason}",
                 frame,
                 resumable=True,

@@ -11,11 +11,11 @@ import jax
 from jax.sharding import AxisType, Mesh, NamedSharding, PartitionSpec
 from jaxtyping import PyTree
 from pipekit_cycle import Cycle
-from pipekit_ops import Branch, Operator, Sequential, Sink, Tap
+from pipekit_ops import Branch, Operator, Sequential, Sink, opened
 
 from sesmax_core import Model
 from sesmax_experiment._src.monitor import ChunkInfo, Monitor
-from sesmax_experiment._src.run.frame import ChunkFrame
+from sesmax_experiment._src.run.frame import ChunkFrame, RunStopped
 from sesmax_experiment._src.run.schedules import at_snapshots
 from sesmax_experiment._src.run.stages import AdvanceChunk, RunMonitors
 from sesmax_experiment._src.run.timeline import Timeline
@@ -65,7 +65,11 @@ def run_chunks(
 
     It writes nothing itself. A stage is any pipekit operator on a
     :class:`ChunkFrame`, for example a ``Branch`` of a schedule on a ``Sink``, or a
-    ``Retry`` around one.
+    ``Retry`` around one. The pipeline runs under ``pipekit_ops.opened``, so a
+    stage with ``open`` and ``close`` is opened before the first chunk and closed
+    after the last, and a ``pipekit_ops.Stop`` raised by any stage ends the run as
+    a monitor's stop does: ``pipekit_ops.Deadline`` and
+    ``pipekit_ops.StopOnSignal`` are stages that end it resumably.
 
     With ``members`` the state is an ensemble: every field has a leading axis of
     that many members, and each chunk is one compiled call mapped over it, so the
@@ -106,7 +110,8 @@ def run_chunks(
         The last frame, and the snapshots unless ``on_snapshot`` took them.
 
     Raises:
-        RunStopped: If a monitor stops the run, or every member has failed.
+        RunStopped: If a monitor or a stage stops the run, or every member has
+            failed.
         ValueError: If a field has no leading axis of ``members``, or the mesh is
             not one automatic axis whose devices divide the members.
 
@@ -154,28 +159,36 @@ def run_chunks(
     )
     kept: list[ChunkFrame] = []
     take = kept.append if on_snapshot is None else on_snapshot
-    last = [first]
-    watch = RunMonitors(model, monitors, members=members)
     chunk = Sequential(
         [
             AdvanceChunk(model, timeline, dt, integrate_kwargs, members=members),
-            Tap(lambda frame: last.__setitem__(0, frame), name="last"),
-            watch,
+            RunMonitors(model, monitors, members=members, state0=state0, spec=spec),
             Branch(at_snapshots(), Sink(take, name="on_snapshot")),
             *stages,
         ]
     )
-    ok = False
-    try:
-        watch.start(state0, spec=spec)
+    cycle = Cycle(step_op=chunk, n_steps=timeline.n_chunks)
+    # The monitors start when the pipeline opens and end, with the state of the
+    # last chunk they saw, when it closes: with ok=False after a stop, as the
+    # RunStopped raised inside the block is an error.
+    with opened(chunk):
         if first.info.is_snapshot:
             take(first)
-        frame, _ = Cycle(step_op=chunk, n_steps=timeline.n_chunks)(first, 0)
-        ok = True
-    finally:
-        # Only the monitors whose start returned are ended, so one whose start
-        # raises does not leave an earlier one (a signal handler) installed.
-        watch.end(last[0].state, ok=ok)
+        frame, _ = cycle(first, 0)
+        stop = cycle.stop
+        if stop is not None:
+            if not isinstance(stop.carrier, ChunkFrame):
+                raise TypeError(
+                    f"a stage stopped the run ({stop.reason}) with a carrier of "
+                    f"type {type(stop.carrier).__name__}; a Stop raised in a run "
+                    "must carry the ChunkFrame the stage was given"
+                ) from stop
+            raise RunStopped(
+                stop.reason,
+                stop.carrier,
+                resumable=stop.resumable,
+                complete=stop.complete,
+            )
     return ChunkedRun(frame=frame, snapshots=tuple(kept))
 
 
