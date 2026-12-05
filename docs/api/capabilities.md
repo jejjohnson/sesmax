@@ -470,7 +470,7 @@ Every public name in `sesmax_core`, `sesmax_experiment`, `sesmax_ocean`, `sesmax
 
 | Name | Kind | What it does |
 |---|---|---|
-| `CheckpointStore` | class | The checkpoints of a run, ``<directory>/<step>.zarr``. |
+| `CheckpointStore` | class | The checkpoints of a run, ``<directory>/<step:08d>.zarr``. |
 | `Checkpointing` | class | When a run writes a checkpoint, and which ones it keeps. |
 
 ### The checks a spec asks for, before a run and after it. (`sesmax_experiment._src.sim.checks`)

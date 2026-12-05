@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import dataclasses
-import re
 import shutil
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from jaxtyping import PyTree
+from pipekit_experiment import StepStore
 from pipekit_ops import Branch, Identity, Operator, Retry, Sink, Try
 
 from sesmax_core import io
@@ -19,7 +19,6 @@ from sesmax_experiment._src.run.schedules import Due
 
 #: The directory of a run's checkpoints, and the one store somax overwrote.
 DIRECTORY, SOMAX_STORE = "checkpoints", "checkpoint.zarr"
-_COMPLETE = re.compile(r"(\d+)\.zarr")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -55,11 +54,13 @@ class Checkpointing:
 
 
 class CheckpointStore:
-    """The checkpoints of a run, ``<directory>/<step>.zarr``.
+    """The checkpoints of a run, ``<directory>/<step:08d>.zarr``.
 
-    Each is written as ``<step>.partial.zarr`` and renamed to a new name, so a crash
-    leaves a partial store and every older checkpoint as it was. Some network mounts
-    refuse a rename onto an existing store, so none is made.
+    A ``pipekit_experiment.StepStore`` names, finishes and prunes them: each is
+    written as ``<step:08d>.partial.zarr`` and renamed to a new name, so a crash
+    leaves a partial store and every older checkpoint as it was, and no rename is
+    made onto an existing store, which some network mounts refuse. This class only
+    turns a state into a zarr store.
 
     Args:
         directory: Where they are.
@@ -70,25 +71,26 @@ class CheckpointStore:
     def __init__(
         self, directory: Path, *, keep_last: int = 3, keep_every: int | None = None
     ) -> None:
-        self.directory = directory
-        self.keep_last = keep_last
-        self.keep_every = keep_every
+        self._steps = StepStore(
+            directory, suffix=".zarr", keep_last=keep_last, keep_every=keep_every
+        )
+
+    @property
+    def directory(self) -> Path:
+        """Where the checkpoints are."""
+        return self._steps.directory
 
     def path(self, step: int) -> Path:
         """The store of a step."""
-        return self.directory / f"{step:08d}.zarr"
+        return self._steps.path(step)
 
     def steps(self) -> list[int]:
         """The steps that have a complete checkpoint, in order."""
-        if not self.directory.is_dir():
-            return []
-        names = (_COMPLETE.fullmatch(p.name) for p in self.directory.iterdir())
-        return sorted(int(match[1]) for match in names if match)
+        return self._steps.steps()
 
     def latest(self) -> Path | None:
         """The newest complete checkpoint, or ``None`` if there is none."""
-        steps = self.steps()
-        return self.path(steps[-1]) if steps else None
+        return self._steps.latest()
 
     def save(
         self, state: PyTree, *, step: int, time: float, attrs: dict[str, Any]
@@ -105,23 +107,13 @@ class CheckpointStore:
         Returns:
             The store. One that is there already is left as it is.
         """
-        path = self.path(step)
-        if not path.exists():
-            partial = path.with_suffix(".partial.zarr")
-            if partial.exists():
-                shutil.rmtree(partial)
-            self.directory.mkdir(parents=True, exist_ok=True)
-            attrs = attrs | {"sesmax_sim_t": float(time), "sesmax_step": int(step)}
+        attrs = attrs | {"sesmax_sim_t": float(time), "sesmax_step": int(step)}
+
+        def write(partial: Path) -> None:
             ds = io.state_to_dataset(state, time=time, attrs=attrs)
             io.save_dataset(ds, partial, mode="w")
-            partial.rename(path)
-        self._prune()
-        return path
 
-    def _prune(self) -> None:
-        for step in self.steps()[: -self.keep_last]:
-            if self.keep_every is None or step % self.keep_every:
-                shutil.rmtree(self.path(step))
+        return self._steps.save(step, write)
 
 
 def resolve(path: Path) -> Path:
