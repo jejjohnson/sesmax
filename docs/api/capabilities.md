@@ -1097,7 +1097,7 @@ Every public name in `sesmax_core`, `sesmax_experiment`, `sesmax_ocean`, `sesmax
 
 <!-- upstream -->
 
-Listed at gridax 0.4.4, spectraldiffx 0.1.2, diffrax 0.7.2, lineax 0.1.1, paramax 0.0.5, gauss-flows-maps 0.2.1, pipekit-ops 0.4.0, functax 0.0.16.
+Listed at gridax 0.4.4, spectraldiffx 0.1.2, diffrax 0.7.2, lineax 0.1.1, paramax 0.0.5, gauss-flows-maps 0.2.1, pipekit-ops 0.4.2, functax 0.0.16.
 
 ## Upstream: `gridax`
 
@@ -1714,6 +1714,8 @@ Composable operators and pipelines: `ModelOp` and `OperatorTerm` are the bridges
 
 | Name | Kind | What it does |
 |---|---|---|
+| `AllOf` | class | Re-exported from `pipekit_ops`. |
+| `AnyOf` | class | Re-exported from `pipekit_ops`. |
 | `AssertCallable` | class | Re-exported from `pipekit_ops`. |
 | `AssertDType` | class | Re-exported from `pipekit_ops`. |
 | `AssertHasAttribute` | class | Re-exported from `pipekit_ops`. |
@@ -1736,8 +1738,12 @@ Composable operators and pipelines: `ModelOp` and `OperatorTerm` are the bridges
 | `ConvertingAdapter` | class | Re-exported from `pipekit_ops`. |
 | `Count` | class | Re-exported from `pipekit_ops`. |
 | `CountBy` | class | Re-exported from `pipekit_ops`. |
+| `Deadline` | class | Re-exported from `pipekit_ops`. |
 | `DirectoryStore` | class | Re-exported from `pipekit_ops`. |
 | `Dissoc` | class | Re-exported from `pipekit_ops`. |
+| `EveryInterval` | class | Re-exported from `pipekit_ops`. |
+| `EveryN` | class | Re-exported from `pipekit_ops`. |
+| `EveryWallSeconds` | class | Re-exported from `pipekit_ops`. |
 | `Failed` | class | Re-exported from `pipekit_ops`. |
 | `Fanout` | class | Re-exported from `pipekit_ops`. |
 | `Filter` | class | Re-exported from `pipekit_ops`. |
@@ -1786,6 +1792,8 @@ Composable operators and pipelines: `ModelOp` and `OperatorTerm` are the bridges
 | `Snapshot` | class | Re-exported from `pipekit_ops`. |
 | `SortBy` | class | Re-exported from `pipekit_ops`. |
 | `StatefulOperator` | class | Re-exported from `pipekit_ops`. |
+| `Stop` | class | Re-exported from `pipekit_ops`. |
+| `StopOnSignal` | class | Re-exported from `pipekit_ops`. |
 | `Store` | class | Re-exported from `pipekit_ops`. |
 | `Switch` | class | Re-exported from `pipekit_ops`. |
 | `Take` | class | Re-exported from `pipekit_ops`. |
@@ -1797,6 +1805,7 @@ Composable operators and pipelines: `ModelOp` and `OperatorTerm` are the bridges
 | `Until` | class | Re-exported from `pipekit_ops`. |
 | `UpdateIn` | class | Re-exported from `pipekit_ops`. |
 | `ValMap` | class | Re-exported from `pipekit_ops`. |
+| `When` | class | Re-exported from `pipekit_ops`. |
 | `Zip` | class | Re-exported from `pipekit_ops`. |
 | `allowed` | function | Re-exported from `pipekit_ops`. |
 | `backend_name` | function | Re-exported from `pipekit_ops`. |
@@ -1820,6 +1829,7 @@ Composable operators and pipelines: `ModelOp` and `OperatorTerm` are the bridges
 | `loads` | function | Re-exported from `pipekit_ops`. |
 | `loads_sandboxed` | function | Re-exported from `pipekit_ops`. |
 | `on_import` | function | Re-exported from `pipekit_ops`. |
+| `opened` | function | Re-exported from `pipekit_ops`. |
 | `pipe` | function | Re-exported from `pipekit_ops`. |
 | `pipeline_hash` | function | Re-exported from `pipekit_ops`. |
 | `register` | function | Re-exported from `pipekit_ops`. |
