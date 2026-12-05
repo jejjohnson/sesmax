@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import pytest
+from pipekit_ops import AllOf, AnyOf, Branch, Const, Identity
 
 from sesmax_experiment.monitor import ChunkInfo
 from sesmax_experiment.run import (
     ChunkFrame,
-    Due,
     at_snapshots,
     every_chunks,
     every_sim_seconds,
@@ -68,8 +68,8 @@ def test_every_wall_seconds_starts_again_when_due() -> None:
 def test_schedules_combine_and_keep_counting() -> None:
     now = [0.0]
     wall = every_wall_seconds(2.0, clock=lambda: now[0])
-    either = every_chunks(2) | wall
-    both = every_chunks(2) & every_chunks(3)
+    either = AnyOf(every_chunks(2), wall)
+    both = AllOf(every_chunks(2), every_chunks(3))
     out = []
     for k, frame in enumerate(_frames(6)):
         now[0] = float(k)
@@ -93,7 +93,28 @@ def test_a_schedule_that_is_never_or_always_due_is_rejected(make) -> None:
 
 
 def test_a_schedule_says_what_it_is() -> None:
-    assert every_chunks(20).label == "every_chunks(20)"
-    both = every_chunks(20) | every_wall_seconds(1800.0)
-    assert both.label == "every_chunks(20) | every_wall_seconds(1800)"
-    assert (at_snapshots() & Due(lambda frame: True)).label is None
+    assert repr(every_chunks(20)) == "EveryChunks(n=20)"
+    both = AnyOf(every_chunks(20), every_wall_seconds(1800.0))
+    assert repr(both) == "AnyOf(EveryChunks(n=20), EveryWallSeconds(seconds=1800.0))"
+    assert (
+        repr(every_sim_seconds(86400.0)) == "EverySimSeconds(interval=86400.0, t0=0.0)"
+    )
+
+
+@pytest.mark.parametrize("combine", [lambda a, b: a | b, lambda a, b: a & b])
+def test_or_and_and_are_refused(combine) -> None:
+    """``|`` on an operator is a pipe: it would hand one answer to the other."""
+    with pytest.raises(TypeError, match=r"AnyOf|AllOf"):
+        combine(every_chunks(2), at_snapshots())
+
+
+def test_a_frame_schedule_keeps_no_count() -> None:
+    """Two stages that share one schedule see the same answers."""
+    due = every_chunks(2)
+    frames = _frames(4)
+    assert [(due(f), due(f)) for f in frames] == [(k % 2 == 1,) * 2 for k in range(4)]
+
+
+def test_a_schedule_drives_a_branch() -> None:
+    taken = Branch(every_chunks(2), Const("due"), Identity())
+    assert [taken(f) == "due" for f in _frames(4)] == [False, True, False, True]

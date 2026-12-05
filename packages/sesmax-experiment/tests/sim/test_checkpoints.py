@@ -397,7 +397,7 @@ class TestLineage:
         assert options == {
             "diagnostics_per_save": 2,
             "checkpointing": {
-                "due": "every_chunks(3)",
+                "due": "EveryChunks(n=3)",
                 "keep_last": 2,
                 "keep_every": 6,
             },

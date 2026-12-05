@@ -269,7 +269,7 @@ flowchart TD
 | structure | `Timeline`, `ChunkFrame`, `ChunkInfo` | when, and what travels between stages |
 | structure | `RunSpec`, `SimulationResult` | a run as a file, and what it wrote |
 | primitive | `AdvanceChunk`, `RunMonitors` | one chunk of the model, one round of questions |
-| strategy | `Monitor`, `Due`, `Checkpointing`, `MetricWriter` | what to watch, when to act, what to keep, where numbers go |
+| strategy | `Monitor`, a schedule, `Checkpointing`, `MetricWriter` | what to watch, when to act, what to keep, where numbers go |
 | step | `run_chunks` | a model in chunks, with stages |
 | recipe | `simulate`, `spinup`, `restart`, the command | a spec to artifacts |
 
@@ -339,8 +339,9 @@ class MonitorVerdict:
     resumable: bool = False        # the state is good, only the time is up
 
 
-# today (sesmax-experiment): when a stage is due; they combine with | and &
-checkpoint_due = every_chunks(20) | every_wall_seconds(1800.0)
+# today (sesmax-experiment): when a stage is due, as pipekit operators on a frame
+# today (pipekit-ops): AnyOf and AllOf combine them; | on an operator is a pipe
+checkpoint_due = AnyOf(every_chunks(20), every_wall_seconds(1800.0))
 snapshot_due = at_snapshots()
 physics_due = every_sim_seconds(86400.0)
 ```
@@ -355,7 +356,7 @@ The fit loop of pipekit-train and this loop are the same design at two places:
 | its unit | a step, an epoch, an evaluation | a chunk |
 | a watcher | `Callback`, five hooks | `Monitor`, three hooks |
 | a stop | `EarlyStopping.should_stop` | `MonitorVerdict.terminate`, with `resumable` |
-| a cadence | `every_n_steps` | `Due`, in chunks, model time or wall time |
+| a cadence | `every_n_steps` | a schedule operator, in chunks, model time or wall time |
 | the numbers | `MetricWriter` (pipekit-experiment), `JSONLWriter` | `MetricWriter` and `JSONLWriter` (pipekit-experiment), `TrackerWriter` |
 | a tracker | `LogToExperiment` | `TrackerWriter`, a writer over `ExperimentTracker`, no longer proposed |
 | a checkpoint | `Checkpoint`, with orbax | `CheckpointStore`, with zarr and a rename |
@@ -526,13 +527,13 @@ except RunStopped as stop:
 ### A checkpoint that may fail
 
 ```python
-from pipekit_ops import Branch, Identity, Retry, Sink, Try
+from pipekit_ops import AnyOf, Branch, Identity, Retry, Sink, Try
 from sesmax_experiment.run import every_chunks, every_wall_seconds
 
 # today (pipekit-ops): try twice, then go on
 sturdy = Try(Retry(Sink(write), attempts=2, base_delay=1.0, on=(OSError,)), Identity(), on=(OSError,))
-# today (sesmax-experiment)
-due = every_chunks(20) | every_wall_seconds(1800.0)
+# today (sesmax-experiment and pipekit-ops)
+due = AnyOf(every_chunks(20), every_wall_seconds(1800.0))
 run = run_chunks(model, state, timeline, dt=0.01, stages=[Branch(due, sturdy)])
 ```
 
