@@ -43,7 +43,6 @@ from sesmax_experiment.problem import (
     estimate,
 )
 from sesmax_experiment.run import ChunkFrame, RunStopped, every_chunks
-
 from sesmax_testing import L96State, Lorenz96
 
 
