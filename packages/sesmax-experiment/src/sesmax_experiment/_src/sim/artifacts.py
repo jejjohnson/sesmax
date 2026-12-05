@@ -4,15 +4,13 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import platform
 import shutil
-import subprocess
-from importlib import metadata
 from pathlib import Path
 from typing import Any
 
 import jax
 import numpy as np
+from pipekit_experiment import provenance
 from pipekit_ops.saving import sha256_hex, stable_json
 
 from sesmax_core import io
@@ -239,30 +237,6 @@ def write_json(path: Path, data: dict[str, Any]) -> Path:
     return path
 
 
-def _version(distribution: str) -> str | None:
-    try:
-        return metadata.version(distribution)
-    except metadata.PackageNotFoundError:
-        return None
-
-
-def _git(directory: Path) -> dict[str, Any]:
-    """The commit and whether the tree is dirty, or ``None`` outside a checkout."""
-
-    def run(*args: str) -> str:
-        command = ["git", "-C", str(directory), *args]
-        out = subprocess.check_output(command, stderr=subprocess.DEVNULL)
-        return out.decode().strip()
-
-    try:
-        return {
-            "git_commit": run("rev-parse", "HEAD"),
-            "git_dirty": bool(run("status", "--porcelain")),
-        }
-    except (subprocess.SubprocessError, OSError):
-        return {"git_commit": None, "git_dirty": None}
-
-
 def manifest(
     spec: RunSpec,
     *,
@@ -299,14 +273,15 @@ def manifest(
     Returns:
         A mapping that JSON can hold.
     """
+    code = provenance(_LIBRARIES, repo=Path(__file__).resolve().parent)
     return {
         "mode": mode,
         "status": status,
         "reason": reason,
-        "versions": {name: _version(name) for name in _LIBRARIES},
+        "versions": code["packages"],
         "x64_enabled": bool(jax.config.read("jax_enable_x64")),
         "platform": jax.default_backend(),
-        "python": platform.python_version(),
+        "python": code["python"],
         "device_count": jax.device_count(),
         "config_sha256": sha256_hex(stable_json(spec.to_dict())),
         "t0": t0,
@@ -316,5 +291,6 @@ def manifest(
         "numerics": numerics,
         "parent": parent,
         "options": options or {},
-        **_git(Path(__file__).resolve().parent),
+        "git_commit": code["git_commit"],
+        "git_dirty": code["git_dirty"],
     }
