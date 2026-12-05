@@ -23,10 +23,10 @@ import jax
 import jax.numpy as jnp
 import optimistix as optx
 from jaxtyping import Array, Bool, Float, PyTree
+from pipekit_ops import Operator
 
 from sesmax_experiment._src.monitor.protocol import ChunkInfo, MonitorVerdict
 from sesmax_experiment._src.run.frame import ChunkFrame, RunStopped
-from sesmax_experiment._src.run.schedules import Due
 from sesmax_experiment._src.sim.record import HealthRecord
 
 
@@ -64,7 +64,7 @@ class FitCheckpointing:
         directory: Where.
     """
 
-    due: Due
+    due: Operator
     directory: Path
 
     def write(self, iterate: Iterate) -> Path:

@@ -14,7 +14,6 @@ from pipekit_ops import Branch, Identity, Operator, Retry, Sink, Try
 
 from sesmax_core import io
 from sesmax_experiment._src.run.frame import ChunkFrame
-from sesmax_experiment._src.run.schedules import Due
 
 
 #: The directory of a run's checkpoints, and the one store somax overwrote.
@@ -35,14 +34,15 @@ class Checkpointing:
         ValueError: If a number is not positive.
 
     Examples:
+        >>> from pipekit_ops import AnyOf
         >>> from sesmax_experiment.run import every_chunks, every_wall_seconds
         >>> from sesmax_experiment.sim import Checkpointing
-        >>> due = every_chunks(20) | every_wall_seconds(1800.0)
+        >>> due = AnyOf(every_chunks(20), every_wall_seconds(1800.0))
         >>> Checkpointing(due, keep_last=2, keep_every=100).keep_last
         2
     """
 
-    due: Due
+    due: Operator
     keep_last: int = 3
     keep_every: int | None = None
 
@@ -151,7 +151,7 @@ def remove_stale(output_dir: Path) -> None:
 
 def checkpoint_stage(
     write: Callable[[ChunkFrame], Any],
-    due: Due,
+    due: Operator,
     warn: Callable[[str], Any],
     *,
     delay: float = 1.0,

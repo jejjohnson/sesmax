@@ -17,7 +17,7 @@ import numpy as np
 import paramax
 from loguru import logger
 from pipekit_experiment import FanoutWriter, JSONLWriter, MetricWriter
-from pipekit_ops import Branch, Identity, Lambda, Operator, Tap
+from pipekit_ops import Branch, Const, Identity, Lambda, Operator, Tap
 
 from sesmax_core import Accumulated, Model, io
 from sesmax_core.component import BuiltRun, Component
@@ -33,7 +33,7 @@ from sesmax_experiment._src.monitor import (
 )
 from sesmax_experiment._src.run.chunks import run_chunks
 from sesmax_experiment._src.run.frame import ChunkFrame, RunStopped
-from sesmax_experiment._src.run.schedules import Due, at_snapshots
+from sesmax_experiment._src.run.schedules import at_snapshots
 from sesmax_experiment._src.run.timeline import Timeline, _multiples
 from sesmax_experiment._src.sim.artifacts import (
     SnapshotStore,
@@ -389,7 +389,7 @@ def _integrate(
     mode: Mode,
     monitors: Sequence[Monitor],
     seen: _Observers,
-    due: Due | None,
+    due: Operator | None,
     checkpoint: Callable[[ChunkFrame], Any],
     means: _Means | None = None,
     outputs: _Outputs | None = None,
@@ -535,7 +535,7 @@ def _run(
     if spec.output.writes_output() and not only_final:
         store = SnapshotStore(output_dir, attrs, name="output")
         outputs = _Outputs(spec, component, model, state0, store)
-    keep = checkpointing or Checkpointing(due=Due(lambda frame: False))
+    keep = checkpointing or Checkpointing(due=Const(False))
     checkpoints = CheckpointStore(
         output_dir / DIRECTORY, keep_last=keep.keep_last, keep_every=keep.keep_every
     )
@@ -841,7 +841,7 @@ def _describe(checkpointing: Checkpointing | None) -> dict[str, Any] | None:
     if checkpointing is None:
         return None
     return {
-        "due": checkpointing.due.label,
+        "due": repr(checkpointing.due),
         "keep_last": checkpointing.keep_last,
         "keep_every": checkpointing.keep_every,
     }

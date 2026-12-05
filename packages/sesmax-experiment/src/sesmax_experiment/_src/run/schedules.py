@@ -1,59 +1,103 @@
-"""When a stage of a run is due: predicates on a frame, for ``pipekit_ops.Branch``."""
+"""When a stage of a run is due: schedules on a frame, as pipekit operators.
+
+Each schedule here is a ``pipekit_ops.Operator`` from a :class:`ChunkFrame` to a
+``bool`` that reads only the frame, so it keeps no count and one schedule can be
+shared by several stages. Put one in a ``pipekit_ops.Branch``, combine several
+with ``pipekit_ops.AnyOf`` and ``pipekit_ops.AllOf``, and use
+``pipekit_ops.EveryWallSeconds``, which :func:`every_wall_seconds` returns, for
+wall time.
+"""
 
 from __future__ import annotations
 
 import math
 import time
 from collections.abc import Callable
+from typing import Any, ClassVar, NoReturn
+
+from pipekit_ops import EveryWallSeconds, Operator
 
 from sesmax_experiment._src.run.frame import ChunkFrame
 
 
-class Due:
-    """A predicate on a :class:`ChunkFrame` that combines with ``|`` and ``&``.
+class FrameSchedule(Operator):
+    """A schedule that reads a frame; ``|`` and ``&`` are refused.
 
-    Both sides of a combination are asked at each chunk, so a schedule that counts
-    keeps its count.
-
-    Args:
-        due: Whether a stage is due after this chunk.
-        label: What it says, for a manifest, as ``"every_chunks(20)"``; ``None`` if
-            it is not known.
+    ``|`` on an operator is a pipe, so ``a | b`` would hand ``a``'s answer to
+    ``b``; ``pipekit_ops.AnyOf(a, b)`` and ``AllOf(a, b)`` are "or" and "and".
     """
 
-    def __init__(
-        self, due: Callable[[ChunkFrame], bool], label: str | None = None
-    ) -> None:
-        self._due = due
-        self.label = label
+    traceable: ClassVar[bool] = False
 
-    def __call__(self, frame: ChunkFrame) -> bool:
-        return bool(self._due(frame))
-
-    def __or__(self, other: Due) -> Due:
-        return Due(
-            lambda frame: any([self(frame), other(frame)]), _join(self, "|", other)
+    def __or__(self, other: Any) -> NoReturn:
+        raise TypeError(
+            "`|` on an operator is a pipe, not 'or': combine schedules with "
+            "pipekit_ops.AnyOf(a, b)"
         )
 
-    def __and__(self, other: Due) -> Due:
-        return Due(
-            lambda frame: all([self(frame), other(frame)]), _join(self, "&", other)
+    def __and__(self, other: Any) -> NoReturn:
+        raise TypeError(
+            "`&` does not combine operators: combine schedules with "
+            "pipekit_ops.AllOf(a, b)"
         )
 
 
-def _join(left: Due, operator: str, right: Due) -> str | None:
-    """The label of a combination, if both sides have one."""
-    if left.label is None or right.label is None:
-        return None
-    return f"{left.label} {operator} {right.label}"
-
-
-def at_snapshots() -> Due:
+class AtSnapshots(FrameSchedule):
     """Due at the snapshots of the run's timeline."""
-    return Due(lambda frame: frame.info.is_snapshot, "at_snapshots()")
+
+    def _apply(self, frame: ChunkFrame) -> bool:
+        return bool(frame.info.is_snapshot)
 
 
-def every_chunks(n: int) -> Due:
+class EveryChunks(FrameSchedule):
+    """Due after every ``n``-th chunk of a run, by the frame's index.
+
+    Args:
+        n: A positive number of chunks.
+
+    Raises:
+        ValueError: If ``n`` is not positive.
+    """
+
+    def __init__(self, n: int) -> None:
+        if n < 1:
+            raise ValueError(f"every_chunks needs a positive number, got {n}")
+        self.n = n
+
+    def _apply(self, frame: ChunkFrame) -> bool:
+        return (frame.info.index + 1) % self.n == 0
+
+
+class EverySimSeconds(FrameSchedule):
+    """Due after the chunk in which a multiple of ``interval`` is reached.
+
+    Args:
+        interval: A positive simulation time.
+        t0: The time the multiples count from.
+
+    Raises:
+        ValueError: If ``interval`` is not positive.
+    """
+
+    def __init__(self, interval: float, t0: float = 0.0) -> None:
+        if not interval > 0.0:
+            raise ValueError(f"every_sim_seconds needs a positive time, got {interval}")
+        self.interval = interval
+        self.t0 = t0
+
+    def _count(self, t: float) -> int:
+        return math.floor((t - self.t0) / self.interval * (1.0 + 1e-9))
+
+    def _apply(self, frame: ChunkFrame) -> bool:
+        return self._count(frame.info.t1) > self._count(frame.info.t0)
+
+
+def at_snapshots() -> AtSnapshots:
+    """Due at the snapshots of the run's timeline."""
+    return AtSnapshots()
+
+
+def every_chunks(n: int) -> EveryChunks:
     """Due after every ``n``-th chunk.
 
     Args:
@@ -66,15 +110,16 @@ def every_chunks(n: int) -> Due:
         ValueError: If ``n`` is not positive.
 
     Examples:
+        >>> from pipekit_ops import AnyOf
         >>> from sesmax_experiment.run import every_chunks, every_wall_seconds
-        >>> checkpoint_due = every_chunks(20) | every_wall_seconds(1800.0)
+        >>> checkpoint_due = AnyOf(every_chunks(20), every_wall_seconds(1800.0))
+        >>> checkpoint_due
+        AnyOf(EveryChunks(n=20), EveryWallSeconds(seconds=1800.0))
     """
-    if n < 1:
-        raise ValueError(f"every_chunks needs a positive number, got {n}")
-    return Due(lambda frame: (frame.info.index + 1) % n == 0, f"every_chunks({n})")
+    return EveryChunks(n)
 
 
-def every_sim_seconds(interval: float, *, t0: float = 0.0) -> Due:
+def every_sim_seconds(interval: float, *, t0: float = 0.0) -> EverySimSeconds:
     """Due after the chunk in which a multiple of ``interval`` is reached.
 
     Args:
@@ -87,25 +132,17 @@ def every_sim_seconds(interval: float, *, t0: float = 0.0) -> Due:
     Raises:
         ValueError: If ``interval`` is not positive.
     """
-    if not interval > 0.0:
-        raise ValueError(f"every_sim_seconds needs a positive time, got {interval}")
-
-    def count(t: float) -> int:
-        return math.floor((t - t0) / interval * (1.0 + 1e-9))
-
-    return Due(
-        lambda frame: count(frame.info.t1) > count(frame.info.t0),
-        f"every_sim_seconds({interval:g}, t0={t0:g})",
-    )
+    return EverySimSeconds(interval, t0=t0)
 
 
 def every_wall_seconds(
     interval: float, *, clock: Callable[[], float] = time.monotonic
-) -> Due:
+) -> EveryWallSeconds:
     """Due after the first chunk that ends ``interval`` seconds of wall time later.
 
     For checkpoints and health records, which are not results: a snapshot must not
-    depend on how fast the machine ran.
+    depend on how fast the machine ran. It is ``pipekit_ops.EveryWallSeconds``,
+    which holds the time it was last due, so give each stage its own.
 
     Args:
         interval: A positive wall time. The clock starts when the schedule is made,
@@ -120,13 +157,4 @@ def every_wall_seconds(
     """
     if not interval > 0.0:
         raise ValueError(f"every_wall_seconds needs a positive time, got {interval}")
-    last = [clock()]
-
-    def due(frame: ChunkFrame) -> bool:
-        now = clock()
-        if now - last[0] < interval:
-            return False
-        last[0] = now
-        return True
-
-    return Due(due, f"every_wall_seconds({interval:g})")
+    return EveryWallSeconds(interval, clock=clock)

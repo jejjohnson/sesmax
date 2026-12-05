@@ -8,6 +8,7 @@ from typing import Annotated
 
 from cyclopts import App, Parameter
 from loguru import logger
+from pipekit_ops import AnyOf
 
 from sesmax_experiment._src.components import components
 from sesmax_experiment._src.monitor import (
@@ -108,7 +109,7 @@ def _checkpointing(
     due += [every_wall_seconds(seconds)] if seconds else []
     if not due:
         return None
-    both = due[0] if len(due) == 1 else due[0] | due[1]
+    both = due[0] if len(due) == 1 else AnyOf(*due)
     return Checkpointing(both, keep_last=keep_last, keep_every=keep_every)
 
 
