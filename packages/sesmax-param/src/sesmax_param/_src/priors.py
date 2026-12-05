@@ -15,7 +15,6 @@ from typing import Any
 
 import equinox as eqx
 import gaussx_infer
-import gaussx_linalg
 import jax
 import jax.numpy as jnp
 import jax.tree_util as jtu
@@ -128,7 +127,9 @@ class OperatorGaussian(eqx.Module):
         ...     jnp.array([[1.0, 0.0], [0.5, 2.0]]), lx.lower_triangular_tag
         ... )
         >>> L_s = lx.DiagonalLinearOperator(jnp.array([1.0, 2.0, 4.0]))
-        >>> g = OperatorGaussian(gaussx_linalg.Kronecker(L_t, L_s), mean=jnp.ones((2, 3)))
+        >>> g = OperatorGaussian(
+        ...     gaussx_linalg.Kronecker(L_t, L_s), mean=jnp.ones((2, 3))
+        ... )
         >>> g.size, g.decode(jnp.zeros(6)).shape
         (6, (2, 3))
         >>> g.decode(jnp.array([1.0, 0.0, 0.0, 0.0, 0.0, 0.0])).tolist()
