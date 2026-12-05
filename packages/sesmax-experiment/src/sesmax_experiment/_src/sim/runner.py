@@ -16,7 +16,7 @@ import jax
 import numpy as np
 import paramax
 from loguru import logger
-from pipekit_experiment import MetricWriter
+from pipekit_experiment import FanoutWriter, JSONLWriter, MetricWriter
 from pipekit_ops import Branch, Identity, Lambda, Operator, Tap
 
 from sesmax_core import Accumulated, Model, io
@@ -61,7 +61,7 @@ from sesmax_experiment._src.sim.progress import (
     start_run_log,
     stop_run_log,
 )
-from sesmax_experiment._src.sim.record import Fanout, HealthRecord, JsonLinesWriter
+from sesmax_experiment._src.sim.record import HealthRecord
 from sesmax_experiment._src.sim.report import chunk_line
 from sesmax_experiment._src.sim.spec import RunSpec, dump_yaml, stepper_kwargs
 from sesmax_experiment._src.sim.units import (
@@ -547,7 +547,7 @@ def _run(
         run_log.log.debug(f"checkpoint at t={format_time_seconds(t)}: {path.name}")
 
     run_log = start_run_log(output_dir, label=f"sesmax-experiment/{mode}")
-    writer = JsonLinesWriter(output_dir / "metrics.jsonl")
+    writer = _metrics_writer(output_dir / "metrics.jsonl")
     seen = _Observers(
         model=model,
         units=field_units(
@@ -556,7 +556,12 @@ def _run(
             nondimensional=built.coordinates == "nondimensional",
         ),
         log=run_log.log,
-        record=HealthRecord(Fanout([writer, *writers]), t1=t1, first_step=first_step),
+        record=HealthRecord(
+            # never closed: the caller owns ``writers``; ``writer`` is closed below
+            FanoutWriter([writer, *writers]),
+            t1=t1,
+            first_step=first_step,
+        ),
         store=snapshots if writes_snapshots else None,
     )
     run_log.log.debug(
@@ -1035,4 +1040,15 @@ def restart(
         diagnostics_per_save=diagnostics_per_save,
         writers=writers,
         parent=_parent(found, path, ds.attrs, Path(output_dir)),
+    )
+
+
+def _metrics_writer(path: Path) -> JSONLWriter:
+    """The writer of ``metrics.jsonl``: one flat line a step, flushed, ``null`` for NaN.
+
+    The file is emptied first, so a run that writes no line leaves an empty one.
+    """
+    path.write_text("")
+    return JSONLWriter(
+        path, flush_every=1, layout="flat", nonfinite="null", timestamp=False
     )

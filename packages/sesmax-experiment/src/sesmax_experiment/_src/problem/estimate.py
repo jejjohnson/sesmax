@@ -158,8 +158,8 @@ class Minimise(eqx.Module):
         posterior: Whether to compute the covariance and ``d_s``.
         monitors: Fit monitors, such as ``CostMonitor()`` and
             ``ExpectedCostMonitor(n_obs)`` (``sesmax_experiment.monitor``).
-        record: A ``MetricWriter``, such as ``JsonLinesWriter``, for a line
-            of numbers per iteration.
+        record: A ``MetricWriter``, such as ``pipekit_experiment.JSONLWriter``,
+            for a line of numbers per iteration.
         checkpointing: When and where to write ``(w_i, s_i)``.
         start: An iterate to continue from, as ``FitCheckpointing.latest`` or a
             stopped fit gives it.

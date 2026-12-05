@@ -1,55 +1,20 @@
 """The record of a run, one line of numbers per chunk.
 
 The writers are ``pipekit_experiment.MetricWriter``: ``write(step, metrics)`` and
-``close()``, the protocol pipekit-train's loop writes through too.
+``close()``, the protocol pipekit-train's loop writes through too. The run writes
+its own ``metrics.jsonl`` with ``pipekit_experiment.JSONLWriter``.
 """
 
 from __future__ import annotations
 
-import json
-import math
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
 from pipekit_experiment import ExperimentTracker, MetricWriter, Run
 
 from sesmax_experiment._src.run.frame import ChunkFrame
-
-
-class JsonLinesWriter:
-    """Writes a line of JSON per step; a number that is not finite is ``null``.
-
-    Each line is flushed as it is written, so the file can be read while the run
-    goes. It is a ``pipekit_experiment.MetricWriter``.
-
-    Args:
-        path: The file, which is emptied.
-
-    Examples:
-        >>> import json, tempfile
-        >>> from pathlib import Path
-        >>> path = Path(tempfile.mkdtemp()) / "metrics.jsonl"
-        >>> writer = JsonLinesWriter(path)
-        >>> writer.write(1, {"t": 10.0, "cfl": float("nan")})
-        >>> json.loads(path.read_text())
-        {'step': 1, 't': 10.0, 'cfl': None}
-        >>> writer.close()
-    """
-
-    def __init__(self, path: Path) -> None:
-        self._file = path.open("w")
-
-    def write(self, step: int, metrics: Mapping[str, float]) -> None:
-        """Append one line, with the step first, and flush it."""
-        values = {k: v if math.isfinite(v) else None for k, v in metrics.items()}
-        self._file.write(json.dumps({"step": step, **values}) + "\n")
-        self._file.flush()
-
-    def close(self) -> None:
-        """Close the file."""
-        self._file.close()
 
 
 class TrackerWriter:
@@ -133,22 +98,6 @@ class TrackerWriter:
     def __exit__(self, kind: type[BaseException] | None, *_: object) -> None:
         """End the run, as ``"failed"`` if the block raised."""
         self.end("completed" if kind is None else "failed")
-
-
-class Fanout:
-    """Writes each step to several writers; private to the run loop.
-
-    Args:
-        writers: Where each step goes, in order.
-    """
-
-    def __init__(self, writers: Sequence[MetricWriter]) -> None:
-        self._writers = tuple(writers)
-
-    def write(self, step: int, metrics: Mapping[str, float]) -> None:
-        """Hand the step to each writer."""
-        for writer in self._writers:
-            writer.write(step, metrics)
 
 
 class HealthRecord:

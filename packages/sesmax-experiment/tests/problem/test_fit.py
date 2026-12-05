@@ -19,6 +19,7 @@ import numpy as np
 import optimistix as optx
 import pytest
 from lorenz96_twin import N_Y, WINDOW, twin
+from pipekit_experiment import JSONLWriter
 
 from sesmax_core.train import rollout
 from sesmax_experiment._src.problem.fit import stepped_minimise
@@ -42,7 +43,7 @@ from sesmax_experiment.problem import (
     estimate,
 )
 from sesmax_experiment.run import ChunkFrame, RunStopped, every_chunks
-from sesmax_experiment.sim import JsonLinesWriter
+
 from sesmax_testing import L96State, Lorenz96
 
 
@@ -88,12 +89,17 @@ class _StopAt(BaseMonitor):
         return MonitorVerdict()
 
 
+def _jsonl(path):
+    """The writer of a run's ``metrics.jsonl``: flat lines, ``null`` for NaN."""
+    return JSONLWriter(path, layout="flat", nonfinite="null", timestamp=False)
+
+
 @pytest.mark.slow
 class TestAFitAnIterationAtATime:
     def test_stepped_from_the_host_is_the_compiled_call(
         self, problem, compiled, tmp_path
     ):
-        writer = JsonLinesWriter(tmp_path / "fit.jsonl")
+        writer = _jsonl(tmp_path / "fit.jsonl")
         watched = Minimise(
             SOLVER,
             posterior=False,
@@ -247,7 +253,7 @@ def _read(path) -> list[dict]:
 @pytest.mark.slow
 def test_a_run_and_an_estimate_write_the_same_record(tmp_path):
     """The gate of step E6, on a small problem: F of Lorenz-96 over 3 steps."""
-    run_writer = JsonLinesWriter(tmp_path / "run.jsonl")
+    run_writer = _jsonl(tmp_path / "run.jsonl")
     record = HealthRecord(run_writer, t1=2.0)
     for index in range(2):
         info = ChunkInfo(
@@ -273,7 +279,7 @@ def test_a_run_and_an_estimate_write_the_same_record(tmp_path):
             ),
             unknowns={"params.F": Gaussian(7.0, 1.0)},
         )
-        fit_writer = JsonLinesWriter(tmp_path / "fit.jsonl")
+        fit_writer = _jsonl(tmp_path / "fit.jsonl")
         estimate(
             problem,
             method=Minimise(

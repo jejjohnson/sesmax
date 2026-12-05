@@ -108,13 +108,13 @@ A minimiser of $\mathcal{J}(w)$ is a loop with a state, $(w_i, s_i) \mapsto (w_{
 ```python
 from sesmax_experiment.monitor import CostMonitor, ExpectedCostMonitor, InnovationMonitor
 from sesmax_experiment.run import every_chunks
-from sesmax_experiment.sim import JsonLinesWriter
+from pipekit_experiment import JSONLWriter
 
 checkpointing = sxe.FitCheckpointing(every_chunks(50), Path("fit"))
 method = sxe.Minimise(
     optx.BFGS(rtol=1e-8, atol=1e-8),
     monitors=(CostMonitor(), ExpectedCostMonitor(problem.count), InnovationMonitor()),
-    record=JsonLinesWriter(Path("fit.jsonl")),
+    record=JSONLWriter(Path("fit.jsonl"), layout="flat", nonfinite="null"),
     checkpointing=checkpointing,
 )
 result = sxe.estimate(problem, method=method)

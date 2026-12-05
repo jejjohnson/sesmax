@@ -28,7 +28,7 @@ from pipekit_experiment import MetricWriter
 from sesmax_experiment._src.sim.app import app, main
 from sesmax_experiment._src.sim.checkpoints import Checkpointing, CheckpointStore
 from sesmax_experiment._src.sim.checks import check_bounded_metric, check_cfl
-from sesmax_experiment._src.sim.record import JsonLinesWriter, TrackerWriter
+from sesmax_experiment._src.sim.record import TrackerWriter
 from sesmax_experiment._src.sim.runner import (
     IntegrationDivergedError,
     SimulationResult,
@@ -57,7 +57,6 @@ __all__ = [
     "Checkpointing",
     "DebugSpec",
     "IntegrationDivergedError",
-    "JsonLinesWriter",
     "MetricWriter",
     "ModelSpec",
     "OutputSpec",
