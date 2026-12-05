@@ -242,7 +242,7 @@ Three pieces of pipekit were looked at and left: `Until`, which loops to a predi
 
 Gaps, each with the package that should own it. None is filed.
 
-- **One writer of metrics (closed).** Both loops use `pipekit_experiment.MetricWriter`, with `write(step, metrics)` and `close`. `JsonLinesWriter` flushes each line in `write`. The flat line, with `null` for a number that is not finite, stays this package's format.
+- **One writer of metrics (closed).** Both loops use `pipekit_experiment.MetricWriter`, with `write(step, metrics)` and `close`. A run writes `metrics.jsonl` with pipekit-experiment's `JSONLWriter`, flushed at each line (`flush_every=1`), with the flat layout and `null` for a number that is not finite, which stays this package's format.
 - **A running integral along a solve.** The accumulator of the section on means is a model in more variables, so its home is the core, beside `ScaledModel` and the proposed `TransformedModel`. Nothing upstream is missing for it.
 - **The next step of an adaptive solve.** diffrax does not hand back the controller's state, so a chunk cannot continue the controller of the one before. Carrying it would be a change to integrix's `DiffraxForwardModel`. This page recommends not asking for it (open question SR-3).
 
@@ -356,7 +356,7 @@ The fit loop of pipekit-train and this loop are the same design at two places:
 | a watcher | `Callback`, five hooks | `Monitor`, three hooks |
 | a stop | `EarlyStopping.should_stop` | `MonitorVerdict.terminate`, with `resumable` |
 | a cadence | `every_n_steps` | `Due`, in chunks, model time or wall time |
-| the numbers | `MetricWriter` (pipekit-experiment), `JSONLWriter` | `MetricWriter` (pipekit-experiment), `JsonLinesWriter`, `TrackerWriter` |
+| the numbers | `MetricWriter` (pipekit-experiment), `JSONLWriter` | `MetricWriter` and `JSONLWriter` (pipekit-experiment), `TrackerWriter` |
 | a tracker | `LogToExperiment` | `TrackerWriter`, a writer over `ExperimentTracker`, no longer proposed |
 | a checkpoint | `Checkpoint`, with orbax | `CheckpointStore`, with zarr and a rename |
 
@@ -450,7 +450,7 @@ snapshots = open_run("runs/gyre-2")     # the snapshots of a run and of the runs
 method = sxe.Minimise(
     optx.BFGS(rtol=1e-8, atol=1e-8),
     monitors=[CostMonitor(), ExpectedCostMonitor(n_obs)],
-    record=JsonLinesWriter("fit.jsonl"),
+    record=JSONLWriter("fit.jsonl", layout="flat"),
     checkpointing=Checkpointing(every_chunks(50)),   # z_i and s_i
 )
 
@@ -609,7 +609,7 @@ import optimistix as optx
 # today (optimistix): the same solver, stepped from the host
 solver = optx.BFGS(rtol=1e-8, atol=1e-8)
 state = solver.init(cost, z0, None, {}, f_struct, None, frozenset())
-writer = JsonLinesWriter("fit.jsonl")       # today (sesmax-experiment), the writer of a run
+writer = JSONLWriter("fit.jsonl", layout="flat")  # today (pipekit-experiment), the writer of a run
 i = 0
 while True:
     # (z_i, s_i) ↦ (z_{i+1}, s_{i+1})

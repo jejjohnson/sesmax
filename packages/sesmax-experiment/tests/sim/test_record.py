@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
 
 import numpy as np
@@ -10,10 +11,11 @@ import pytest
 from pipekit_experiment import Run
 from run_specs import shallow_water
 
-from sesmax_experiment._src.sim.record import Fanout, HealthRecord
+from sesmax_experiment._src.sim.record import HealthRecord
+from sesmax_experiment._src.sim.runner import _metrics_writer
 from sesmax_experiment.monitor import ChunkInfo
 from sesmax_experiment.run import ChunkFrame
-from sesmax_experiment.sim import JsonLinesWriter, MetricWriter, TrackerWriter, simulate
+from sesmax_experiment.sim import MetricWriter, TrackerWriter, simulate
 
 
 def _frame(index: int, t0: float, t1: float, wall: float, **metrics) -> ChunkFrame:
@@ -62,11 +64,14 @@ def test_the_speed_leaves_the_first_chunk_out() -> None:
 
 
 def test_the_lines_are_json(tmp_path: Path) -> None:
-    writer = JsonLinesWriter(tmp_path / "m.jsonl")
+    path = tmp_path / "m.jsonl"
+    path.write_text("left by an earlier run\n")
+    writer = _metrics_writer(path)
+    assert path.read_text() == ""
     writer.write(1, {"a": 0.5, "b": np.nan, "c": -np.inf})
+    # flushed as written, so the file can be read while the run goes
+    assert json.loads(path.read_text()) == {"step": 1, "a": 0.5, "b": None, "c": None}
     writer.close()
-    line = json.loads((tmp_path / "m.jsonl").read_text())
-    assert line == {"step": 1, "a": 0.5, "b": None, "c": None}
 
 
 def test_a_run_writes_a_line_per_chunk(tmp_path: Path) -> None:
@@ -156,5 +161,24 @@ def test_the_tracker_gets_the_lines_of_metrics_jsonl(tmp_path: Path) -> None:
     assert tracker.ended == ["completed"]
 
 
-def test_the_fanout_does_not_close_the_writers_it_is_given() -> None:
-    assert not hasattr(Fanout, "close")
+def test_a_run_does_not_close_the_writers_it_is_given(tmp_path: Path) -> None:
+    class Writer:
+        def __init__(self) -> None:
+            self.steps: list[int] = []
+            self.closed = False
+
+        def write(self, step: int, metrics: Mapping[str, float]) -> None:
+            self.steps.append(step)
+
+        def close(self) -> None:
+            self.closed = True
+
+    writer = Writer()
+    simulate(
+        shallow_water(save_interval=200.0),
+        tmp_path,
+        diagnostics_per_save=2,
+        writers=[writer],
+    )
+    assert writer.steps == [1, 2, 3, 4, 5, 6]
+    assert not writer.closed

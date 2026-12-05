@@ -326,7 +326,7 @@ Every name below is public in the module named beside it. The [capability index]
 | `sesmax_experiment.monitor` | `BaseMonitor`, `MonitorVerdict`, `default_monitors`, `NonFiniteMonitor`, `EnergyGrowthMonitor`, `ConservationDriftMonitor`, `WatchdogMonitor`, `SteadyStateMonitor`, `SignalMonitor` | Watch a run between its chunks, and stop it |
 | `sesmax_experiment.monitor` | `CostMonitor`, `ExpectedCostMonitor`, `InnovationMonitor` | Watch a fit, an iteration at a time |
 | `sesmax_experiment.checkpoint` (`[checkpoint]`) | `SimulationCheckpointer` | Periodic checkpoints with orbax |
-| `sesmax_experiment.sim` (`[sim]`) | `RunSpec`, `simulate`, `spinup`, `restart`, `build_run`, `check_cfl`, `check_bounded_metric`, `JsonLinesWriter` | A run described by a YAML file, its artifacts and its checks |
+| `sesmax_experiment.sim` (`[sim]`) | `RunSpec`, `simulate`, `spinup`, `restart`, `build_run`, `check_cfl`, `check_bounded_metric`, `TrackerWriter` | A run described by a YAML file, its artifacts and its checks |
 | `sesmax_experiment.components` | `components`, `find_model` | The installed components and the models they offer |
 
 ## 📖 Documentation
