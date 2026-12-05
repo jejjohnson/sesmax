@@ -22,7 +22,7 @@ import pytest
 pytest.importorskip("vardax")
 
 import diffrax as dfx
-import gaussx
+import gaussx_linalg
 import lineax as lx
 from pipekit_cycle import DAState
 from pipekit_ops import Operator
@@ -48,7 +48,7 @@ def _structured_background(key, n: int) -> lx.AbstractLinearOperator:
     psd = lx.positive_semidefinite_tag
     u = jax.random.normal(key, (n, 2)) * 0.3
     base = lx.DiagonalLinearOperator(0.5 * jnp.ones(n))
-    b_struct = gaussx.LowRankUpdate(base, u, jnp.ones(2), tags=psd)
+    b_struct = gaussx_linalg.LowRankUpdate(base, u, jnp.ones(2), tags=psd)
     return lx.MatrixLinearOperator(b_struct.as_matrix(), psd)
 
 

@@ -33,7 +33,7 @@ from collections.abc import Callable
 from typing import Any, Literal
 
 import equinox as eqx
-import gaussx
+import gaussx_linalg
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -108,19 +108,19 @@ def _cg(
     Returns:
         The solution x, ``[Ny, Nx]``.
     """
-    operator = gaussx.as_linear_operator(
+    operator = gaussx_linalg.as_linear_operator(
         matvec,
         in_structure=jax.ShapeDtypeStruct(b.shape, b.dtype),
         negative_definite=True,
     )
     atol = _CG_ATOL_FLOAT64 if jnp.finfo(b.dtype).bits >= 64 else None
-    solver = gaussx.CGSolver(rtol=_CG_RTOL, atol=atol, max_steps=_CG_MAX_STEPS)
+    solver = gaussx_linalg.CGSolver(rtol=_CG_RTOL, atol=atol, max_steps=_CG_MAX_STEPS)
 
     def positive(r: Float[Array, "Ny Nx"]) -> Float[Array, "Ny Nx"]:
         # (-A)⁻¹ ≈ -M⁻¹
         return -preconditioner(r)
 
-    x, info = gaussx.linear_solve_with_info(
+    x, info = gaussx_linalg.linear_solve_with_info(
         operator, b, solver=solver, preconditioner=positive
     )
     return eqx.error_if(
@@ -693,11 +693,11 @@ def _lift_rhs(
     def _matvec(v: Float[Array, " n"]) -> Float[Array, " n"]:
         return masked_laplacian(v.reshape(shape), unmasked, dx, dy, lambda_).ravel()
 
-    operator = gaussx.as_linear_operator(
+    operator = gaussx_linalg.as_linear_operator(
         _matvec, shape=(rhs.size, rhs.size), dtype=rhs.dtype
     )
     # g̃ = g on K, f - A g̃ off K
-    lifted, value_lift = gaussx.lift_known_values(
+    lifted, value_lift = gaussx_linalg.lift_known_values(
         operator, rhs.ravel(), domain.all_known.ravel(), known_values.ravel()
     )
     # f̃[j, i] = f[j, i] - (∇² - λ) g̃ [j, i] on E, 0 elsewhere

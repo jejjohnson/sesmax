@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import equinox as eqx
-import gaussx
+import gaussx_linalg
 import jax
 import jax.numpy as jnp
 import jax.scipy.linalg as jsl
@@ -195,7 +195,7 @@ class TestOperatorGaussian:
     def _kronecker(self) -> tuple[OperatorGaussian, jnp.ndarray, jnp.ndarray]:
         L_t, L_s = _lower(3, 0), _lower(4, 1)
         mean = jax.random.normal(jax.random.key(2), (3, 4))
-        scale = gaussx.Kronecker(
+        scale = gaussx_linalg.Kronecker(
             lx.MatrixLinearOperator(L_t, lx.lower_triangular_tag),
             lx.MatrixLinearOperator(L_s, lx.lower_triangular_tag),
         )

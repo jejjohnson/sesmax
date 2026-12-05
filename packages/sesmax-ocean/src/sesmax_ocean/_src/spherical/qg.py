@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any, ClassVar
 
 import equinox as eqx
-import gaussx
+import gaussx_linalg
 import jax
 import jax.numpy as jnp
 from geophysix.earth import SPHERE
@@ -339,16 +339,16 @@ class SphericalQG(SumOfTerms):
         # A zero right-hand side has ψ = 0; dividing by its norm would
         # be 0/0, and CG would be handed NaNs.
         safe_scale = jnp.where(scale == 0.0, 1.0, scale)
-        operator = gaussx.as_linear_operator(
+        operator = gaussx_linalg.as_linear_operator(
             matvec,
             in_structure=jax.ShapeDtypeStruct(rhs.shape, rhs.dtype),
             negative_definite=True,
         )
-        solver = gaussx.CGSolver(
+        solver = gaussx_linalg.CGSolver(
             rtol=self.cg_tol, atol=self.cg_tol, max_steps=self.cg_max_steps
         )
         # A ∇²ψ̂ = b / ‖b‖
-        solution, _ = gaussx.linear_solve_with_info(
+        solution, _ = gaussx_linalg.linear_solve_with_info(
             operator, rhs / safe_scale, solver=solver
         )
         # ψ = ‖b‖ ψ̂

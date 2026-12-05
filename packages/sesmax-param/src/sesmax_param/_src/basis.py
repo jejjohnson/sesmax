@@ -297,12 +297,12 @@ class BasisForcing(ForcingProtocol):
     Examples:
         Two hats in time and three cells in space, with a Kronecker prior:
 
-        >>> import gaussx
+        >>> import gaussx_linalg
         >>> import jax.numpy as jnp
         >>> import lineax as lx
         >>> import paramax
         >>> from sesmax_param.priors import OperatorGaussian, priors, with_prior
-        >>> scale = gaussx.Kronecker(
+        >>> scale = gaussx_linalg.Kronecker(
         ...     lx.DiagonalLinearOperator(jnp.array([1.0, 2.0])),
         ...     lx.DiagonalLinearOperator(jnp.array([1.0, 0.5, 0.5])),
         ... )

@@ -11,7 +11,7 @@ from __future__ import annotations
 import dataclasses
 
 import diffrax as dfx
-import gaussx
+import gaussx_linalg
 import jax
 import jax.numpy as jnp
 import lineax as lx
@@ -72,7 +72,7 @@ def test_a_kronecker_scale_gives_the_cost_of_the_dense_factor():
     L_t, L_s = _factors()
     mean = jnp.full(12, 8.0)
     kronecker = OperatorGaussian(
-        gaussx.Kronecker(
+        gaussx_linalg.Kronecker(
             lx.MatrixLinearOperator(L_t, lx.lower_triangular_tag),
             lx.MatrixLinearOperator(L_s, lx.lower_triangular_tag),
         ),
@@ -149,7 +149,7 @@ def test_a_kronecker_prior_on_basis_coefficients_is_a_default_unknown():
     state = L96State(x=8.0 + jnp.sin(jnp.arange(12.0)))
     seen = WINDOW.run(model(truth_coeffs), state).x
     kron = OperatorGaussian(
-        gaussx.Kronecker(
+        gaussx_linalg.Kronecker(
             lx.MatrixLinearOperator(L_t, lx.lower_triangular_tag),
             lx.MatrixLinearOperator(L_s, lx.lower_triangular_tag),
         ),
