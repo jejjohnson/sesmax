@@ -16,14 +16,20 @@ members = ["packages/*"]
 
 [tool.uv]
 # filterax pins gaussx to a commit, vardax asks for a bare ``gaussx``, gridax
-# needs gaussx >= 0.8.1 and argminax v0.1.0 pins v0.8.3: force one tag across
-# the graph. vardax v0.5.0 pins pipekit at pipekit-train-v0.3.3, and gridax
+# needs gaussx >= 0.8.1 and argminax v0.1.0 pins v0.8.3: force one tag,
+# gaussx-v0.10.0, across the graph. vardax v0.5.0 pins pipekit at pipekit-train-v0.3.3, and gridax
 # 0.4.4, geophysix 0.0.12 and diagnostix 0.0.12 at pipekit-evaluate-v0.4.1, an
 # ancestor of sesmax-core's tag that lacks the order checks sesmax-testing
 # imports: force sesmax-core's one tag, pipekit-ops-v0.4.2, everywhere (bump
 # these with packages/sesmax-core/pyproject.toml).
 override-dependencies = [
-    "gaussx @ git+https://github.com/jejjohnson/gaussx@v0.8.5",
+    # Every gaussx package at the one tag gaussx-v0.10.0. The one-package
+    # ``gaussx`` stays as the thin re-exporter, for the dependencies below
+    # that still declare it.
+    "gaussx-sketch @ git+https://github.com/jejjohnson/gaussx@gaussx-v0.10.0#subdirectory=packages/gaussx-sketch",
+    "gaussx-linalg @ git+https://github.com/jejjohnson/gaussx@gaussx-v0.10.0#subdirectory=packages/gaussx-linalg",
+    "gaussx-infer @ git+https://github.com/jejjohnson/gaussx@gaussx-v0.10.0#subdirectory=packages/gaussx-infer",
+    "gaussx @ git+https://github.com/jejjohnson/gaussx@gaussx-v0.10.0#subdirectory=packages/gaussx",
     # diagnostix 0.0.12 sources gridax at gridax-v0.4.3; hold sesmax's tag.
     "gridax[jax,pipekit] @ git+https://github.com/jejjohnson/gridax@gridax-v0.4.4#subdirectory=packages/gridax",
     # vardax v0.5.0 sources argminax at v0.0.4; sesmax-experiment's v0.1.0 is

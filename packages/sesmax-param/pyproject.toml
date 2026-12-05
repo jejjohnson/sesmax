@@ -34,7 +34,8 @@ dependencies = [
     # The reference density the wind-stress operators default to.
     "geophysix @ git+https://github.com/jejjohnson/geophysix@v0.0.12",
     # The Gaussian priors and the linear solves of the bases.
-    "gaussx @ git+https://github.com/jejjohnson/gaussx@v0.8.5",
+    # Every gaussx package at the one tag gaussx-v0.10.0.
+    "gaussx-infer @ git+https://github.com/jejjohnson/gaussx@gaussx-v0.10.0#subdirectory=packages/gaussx-infer",
     "lineax>=0.1.1",
 ]
 

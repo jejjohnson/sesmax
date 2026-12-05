@@ -664,7 +664,7 @@ class TestSeparableKroneckerPrior:
     def test_diagonal_factors_whiten_as_vardax_model_error_basis(self):
         import lineax as lx
 
-        gaussx = pytest.importorskip("gaussx")
+        gaussx_linalg = pytest.importorskip("gaussx_linalg")
         vardax = pytest.importorskip("vardax")
         K, M, N = 3, 4, 6
         Phi = jax.random.normal(jax.random.key(0), (N, M))
@@ -672,7 +672,7 @@ class TestSeparableKroneckerPrior:
         var_s = jnp.array([0.25, 1.0, 4.0, 0.1])
         forcing = self._forcing(
             SpatialBasis.from_array(Phi),
-            gaussx.Kronecker(
+            gaussx_linalg.Kronecker(
                 lx.DiagonalLinearOperator(jnp.sqrt(var_t)),
                 lx.DiagonalLinearOperator(jnp.sqrt(var_s)),
             ),
@@ -703,7 +703,7 @@ class TestSeparableKroneckerPrior:
     def test_a_dense_spatial_covariance_gives_the_dense_kronecker_penalty(self):
         import lineax as lx
 
-        gaussx = pytest.importorskip("gaussx")
+        gaussx_linalg = pytest.importorskip("gaussx_linalg")
         K, N = 3, 5
         x = jnp.linspace(0.0, 1.0, N)
         sigma_s = jnp.exp(-jnp.abs(x[:, None] - x[None, :]) / 0.3)
@@ -712,7 +712,7 @@ class TestSeparableKroneckerPrior:
         L_s = jnp.linalg.cholesky(sigma_s)
         forcing = self._forcing(
             SpatialBasis.from_array(jnp.eye(N)),
-            gaussx.Kronecker(
+            gaussx_linalg.Kronecker(
                 lx.MatrixLinearOperator(L_t, lx.lower_triangular_tag),
                 lx.MatrixLinearOperator(L_s, lx.lower_triangular_tag),
             ),

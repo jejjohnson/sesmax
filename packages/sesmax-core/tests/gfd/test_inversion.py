@@ -20,7 +20,7 @@ dropped; the ``method="capacitance"`` raise is kept.
 
 from __future__ import annotations
 
-import gaussx
+import gaussx_linalg
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -44,15 +44,15 @@ from sesmax_core.gfd import (
 
 def _cg(matvec, b, *, preconditioner=None, rtol=1e-6, atol=1e-6, max_steps=500):
     """CG on a negative-definite grid operator, as gridax-jax's ``solve_cg`` ran it."""
-    operator = gaussx.as_linear_operator(
+    operator = gaussx_linalg.as_linear_operator(
         matvec,
         in_structure=jax.ShapeDtypeStruct(b.shape, b.dtype),
         negative_definite=True,
     )
     # gaussx solves (-A) x = -b, so it takes -M^-1
     positive = None if preconditioner is None else (lambda r: -preconditioner(r))
-    solver = gaussx.CGSolver(rtol=rtol, atol=atol, max_steps=max_steps)
-    return gaussx.linear_solve_with_info(
+    solver = gaussx_linalg.CGSolver(rtol=rtol, atol=atol, max_steps=max_steps)
+    return gaussx_linalg.linear_solve_with_info(
         operator, b, solver=solver, preconditioner=positive
     )
 

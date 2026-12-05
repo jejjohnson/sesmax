@@ -5,7 +5,7 @@
   <img alt="sesmax-ocean" src="../../docs/assets/packages/sesmax-ocean/logo-light.svg" width="412">
 </picture>
 
-**Simple ocean models for JAX: quasi-geostrophic, shallow-water and spherical models, with their scenarios and checks, on [`sesmax-core`](../sesmax-core/README.md), [`gridax`](https://github.com/jejjohnson/gridax), [`gaussx`](https://github.com/jejjohnson/gaussx), [`geophysix`](https://github.com/jejjohnson/geophysix) and [`diagnostix`](https://github.com/jejjohnson/diagnostix).**
+**Simple ocean models for JAX: quasi-geostrophic, shallow-water and spherical models, with their scenarios and checks, on [`sesmax-core`](../sesmax-core/README.md), [`gridax`](https://github.com/jejjohnson/gridax), [`gaussx-linalg`](https://github.com/jejjohnson/gaussx), [`geophysix`](https://github.com/jejjohnson/geophysix) and [`diagnostix`](https://github.com/jejjohnson/diagnostix).**
 
 [![Tests](https://github.com/jejjohnson/sesmax/actions/workflows/ci.yml/badge.svg)](https://github.com/jejjohnson/sesmax/actions/workflows/ci.yml)
 [![Lint](https://github.com/jejjohnson/sesmax/actions/workflows/lint.yml/badge.svg)](https://github.com/jejjohnson/sesmax/actions/workflows/lint.yml)
@@ -54,7 +54,7 @@ final = BarotropicQGState(potential_vorticity=solution.ys.potential_vorticity[-1
 metrics = compute_eval_metrics(run.model, final)
 ```
 
-Most of the numerics belongs to other libraries, and this package composes them. Every model is a [`sesmax-core`](../sesmax-core/README.md) `Model`, so it integrates with [`diffrax`](https://github.com/patrick-kidger/diffrax) and is an [`equinox`](https://github.com/patrick-kidger/equinox) module, and its right-hand side is a sum of core terms (`model.terms`) with the viscosity and drag as `Parameterization`s of `sesmax-param`. The grids, masks and C-grid operators are [`gridax`](https://github.com/jejjohnson/gridax), the elliptic inversion on the sphere is a [`gaussx`](https://github.com/jejjohnson/gaussx) solve, the Coriolis parameter and the radius of the Earth are [`geophysix`](https://github.com/jejjohnson/geophysix), and the scores of physical balance are [`diagnostix`](https://github.com/jejjohnson/diagnostix). The models and their run configs come from [somax](https://github.com/jejjohnson/somax) (commit `9cb19b3`), and each one reproduces somax's numbers to round-off, up to the fixes since, which the API pages list.
+Most of the numerics belongs to other libraries, and this package composes them. Every model is a [`sesmax-core`](../sesmax-core/README.md) `Model`, so it integrates with [`diffrax`](https://github.com/patrick-kidger/diffrax) and is an [`equinox`](https://github.com/patrick-kidger/equinox) module, and its right-hand side is a sum of core terms (`model.terms`) with the viscosity and drag as `Parameterization`s of `sesmax-param`. The grids, masks and C-grid operators are [`gridax`](https://github.com/jejjohnson/gridax), the elliptic inversion on the sphere is a [`gaussx-linalg`](https://github.com/jejjohnson/gaussx) solve, the Coriolis parameter and the radius of the Earth are [`geophysix`](https://github.com/jejjohnson/geophysix), and the scores of physical balance are [`diagnostix`](https://github.com/jejjohnson/diagnostix). The models and their run configs come from [somax](https://github.com/jejjohnson/somax) (commit `9cb19b3`), and each one reproduces somax's numbers to round-off, up to the fixes since, which the API pages list.
 
 ## 🌟 Highlights
 
@@ -96,7 +96,7 @@ where $`h`$ is the thickness and $`\mathbf{u} = (u, v)`$ the velocity. Gravity w
 
 ## 📥 Install
 
-sesmax-ocean is not on PyPI; it is installed from this repository with [uv](https://docs.astral.sh/uv/). It needs Python 3.12 or newer and brings in `sesmax-core`, `sesmax-param`, JAX, Equinox, paramax, gridax, gaussx, geophysix and diagnostix.
+sesmax-ocean is not on PyPI; it is installed from this repository with [uv](https://docs.astral.sh/uv/). It needs Python 3.12 or newer and brings in `sesmax-core`, `sesmax-param`, JAX, Equinox, paramax, gridax, gaussx-linalg, geophysix and diagnostix.
 
 The libraries of the stack pin each other at different git tags, so a plain `pip install` or `uv pip install` of the git URL stops at a conflict (on gaussx today). In your project, name the sources and copy the `override-dependencies` list of the [workspace `pyproject.toml`](../../pyproject.toml), which holds one tag for each:
 
@@ -251,7 +251,7 @@ sesmax-ocean is a component of the [sesmax workspace](https://github.com/jejjohn
 | Modules and filtered transforms | [`equinox`](https://github.com/patrick-kidger/equinox) |
 | Time integration | [`diffrax`](https://github.com/patrick-kidger/diffrax) |
 | Grids, masks, C-grid operators and the Poisson and Helmholtz solves | [`gridax`](https://github.com/jejjohnson/gridax) |
-| The elliptic inversion on the sphere | [`gaussx`](https://github.com/jejjohnson/gaussx) |
+| The elliptic inversion on the sphere | [`gaussx-linalg`](https://github.com/jejjohnson/gaussx) |
 | The Coriolis parameter and the radius of the Earth | [`geophysix`](https://github.com/jejjohnson/geophysix) |
 | Scores of physical balance | [`diagnostix`](https://github.com/jejjohnson/diagnostix) |
 | Constrained parameters | [`paramax`](https://github.com/danielward27/paramax) |

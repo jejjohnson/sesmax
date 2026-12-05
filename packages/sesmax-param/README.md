@@ -5,7 +5,7 @@
   <img alt="sesmax-param" src="../../docs/assets/packages/sesmax-param/logo-light.svg" width="412">
 </picture>
 
-**The parameterized parts of a sesmax model: the terms whose form we choose and learn (drag, diffusion, eddy viscosity, learned terms, reduced-order forcing and model error), each with its prior on the leaf, on functax, gridax and gaussx.**
+**The parameterized parts of a sesmax model: the terms whose form we choose and learn (drag, diffusion, eddy viscosity, learned terms, reduced-order forcing and model error), each with its prior on the leaf, on functax, gridax and gaussx-infer.**
 
 [![Tests](https://github.com/jejjohnson/sesmax/actions/workflows/ci.yml/badge.svg)](https://github.com/jejjohnson/sesmax/actions/workflows/ci.yml)
 [![Lint](https://github.com/jejjohnson/sesmax/actions/workflows/lint.yml/badge.svg)](https://github.com/jejjohnson/sesmax/actions/workflows/lint.yml)
@@ -53,7 +53,7 @@ model = Oscillator(terms=rotation + drag)
 paths = list(priors(model))
 ```
 
-Most of the numerics belongs to other libraries, and this package only composes them. The terms and the integration are [`sesmax-core`](../sesmax-core/README.md), the C-grid stencils of the diffusions, the drags and the wind-stress operators are [`gridax`](https://github.com/jejjohnson/gridax), the spatial dictionaries of a forcing are [`functax`](https://github.com/jejjohnson/functax), the Gaussian priors and their scale operators are [`gaussx`](https://github.com/jejjohnson/gaussx), a leaf that carries a prior is a [`paramax`](https://github.com/danielward27/paramax) wrapper, and the model error is handed to [`vardax`](https://github.com/jejjohnson/vardax) for weak-constraint 4D-Var.
+Most of the numerics belongs to other libraries, and this package only composes them. The terms and the integration are [`sesmax-core`](../sesmax-core/README.md), the C-grid stencils of the diffusions, the drags and the wind-stress operators are [`gridax`](https://github.com/jejjohnson/gridax), the spatial dictionaries of a forcing are [`functax`](https://github.com/jejjohnson/functax), the Gaussian priors and their scale operators are [`gaussx-infer`](https://github.com/jejjohnson/gaussx), a leaf that carries a prior is a [`paramax`](https://github.com/danielward27/paramax) wrapper, and the model error is handed to [`vardax`](https://github.com/jejjohnson/vardax) for weak-constraint 4D-Var.
 
 ## 🌟 Highlights
 
@@ -96,7 +96,7 @@ where $`\mathbf{E}`$ is the strain-rate tensor with its trace removed. Without a
 
 ## 📥 Install
 
-sesmax-param is not on PyPI; it is installed from this repository with [uv](https://docs.astral.sh/uv/). It needs Python 3.12 or newer and brings in `sesmax-core`, JAX, Equinox, paramax, functax, gridax, geophysix, gaussx and lineax.
+sesmax-param is not on PyPI; it is installed from this repository with [uv](https://docs.astral.sh/uv/). It needs Python 3.12 or newer and brings in `sesmax-core`, JAX, Equinox, paramax, functax, gridax, geophysix, gaussx-infer and lineax.
 
 The libraries of the stack pin each other at different git tags, so a plain `pip install` or `uv pip install` of the git URL stops at a conflict (on gaussx today). In your project, name the sources and copy the `override-dependencies` list of the [workspace `pyproject.toml`](../../pyproject.toml), which holds one tag for each. The package depends on `sesmax-core`, which is in the same repository, so both are sources:
 
@@ -246,7 +246,7 @@ sesmax-param is tier 1 of the [sesmax workspace](https://github.com/jejjohnson/s
 | Terms, `TermModel`, `ForcingTerm`, rollouts | [`sesmax-core`](../sesmax-core/README.md) |
 | Grids, masks, strain rates and the diffusion stencils | [`gridax`](https://github.com/jejjohnson/gridax) |
 | Spatial bases of a forcing | [`functax`](https://github.com/jejjohnson/functax) |
-| Gaussian priors, scale operators and linear solves | [`gaussx`](https://github.com/jejjohnson/gaussx) |
+| Gaussian priors, scale operators and linear solves | [`gaussx-infer`](https://github.com/jejjohnson/gaussx) |
 | Constrained and wrapped leaves | [`paramax`](https://github.com/danielward27/paramax) |
 | Reference density of the wind-stress operators | [`geophysix`](https://github.com/jejjohnson/geophysix) |
 | Weak-constraint 4D-Var (the `da` extra of the core) | [`vardax`](https://github.com/jejjohnson/vardax) |

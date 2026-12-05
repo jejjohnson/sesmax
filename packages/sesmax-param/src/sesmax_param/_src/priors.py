@@ -14,7 +14,7 @@ from collections.abc import Callable
 from typing import Any
 
 import equinox as eqx
-import gaussx
+import gaussx_infer
 import jax
 import jax.numpy as jnp
 import jax.tree_util as jtu
@@ -104,7 +104,7 @@ class OperatorGaussian(eqx.Module):
     The whitened control is ``ω = L⁻¹ (z - μ)``, of length ``N``, and
     ``decode`` is ``z = μ + L ω`` shaped like the mean, so the prior term is
     ``½‖ω‖²`` as for :class:`Gaussian`. Every map goes through the structure
-    of L (``gaussx.GaussianPrior``): a Kronecker product ``A ⊗ B`` works per
+    of L (``gaussx_infer.GaussianPrior``): a Kronecker product ``A ⊗ B`` works per
     factor and takes the control as the coefficient array flattened
     row-major, a low-rank update applies Woodbury, a diagonal divides. A
     diagonal ``L = diag(sigma)`` is :class:`Gaussian` ``(mu, sigma)``.
@@ -120,13 +120,16 @@ class OperatorGaussian(eqx.Module):
             without one.
 
     Examples:
-        >>> import gaussx
+        >>> import gaussx_infer
+        >>> import gaussx_linalg
         >>> import lineax as lx
         >>> L_t = lx.MatrixLinearOperator(
         ...     jnp.array([[1.0, 0.0], [0.5, 2.0]]), lx.lower_triangular_tag
         ... )
         >>> L_s = lx.DiagonalLinearOperator(jnp.array([1.0, 2.0, 4.0]))
-        >>> g = OperatorGaussian(gaussx.Kronecker(L_t, L_s), mean=jnp.ones((2, 3)))
+        >>> g = OperatorGaussian(
+        ...     gaussx_linalg.Kronecker(L_t, L_s), mean=jnp.ones((2, 3))
+        ... )
         >>> g.size, g.decode(jnp.zeros(6)).shape
         (6, (2, 3))
         >>> g.decode(jnp.array([1.0, 0.0, 0.0, 0.0, 0.0, 0.0])).tolist()
@@ -135,7 +138,7 @@ class OperatorGaussian(eqx.Module):
         [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]
     """
 
-    prior: gaussx.GaussianPrior
+    prior: gaussx_infer.GaussianPrior
     shape: tuple[int, ...] = eqx.field(static=True)
 
     def __init__(
@@ -153,7 +156,7 @@ class OperatorGaussian(eqx.Module):
                 ``N`` elements.
         """
         if mean is None:
-            self.prior = gaussx.GaussianPrior(scale=scale)
+            self.prior = gaussx_infer.GaussianPrior(scale=scale)
             self.shape = (scale.in_size(),)
             return
         mean = jnp.asarray(mean)
@@ -163,7 +166,7 @@ class OperatorGaussian(eqx.Module):
                 f"scale is {scale.out_size()} x {scale.in_size()}: give a mean "
                 "with one element per column of the scale."
             )
-        self.prior = gaussx.GaussianPrior(mean.reshape(-1), scale)
+        self.prior = gaussx_infer.GaussianPrior(mean.reshape(-1), scale)
         self.shape = tuple(mean.shape)
 
     @property
