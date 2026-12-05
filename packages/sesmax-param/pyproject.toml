@@ -39,6 +39,15 @@ dependencies = [
     "lineax>=0.1.1",
 ]
 
+[project.optional-dependencies]
+# vardax, for ``sesmax_param.da`` (the model error handed to weak-constraint
+# 4D-Var), through sesmax-core's extra.
+da = [
+    "sesmax-core[da]",
+    # Imported by ``sesmax_param.da`` itself, not only through the core.
+    "vardax @ git+https://github.com/jejjohnson/vardax@v0.5.0",
+]
+
 [project.urls]
 Repository = "https://github.com/jejjohnson/sesmax"
 
