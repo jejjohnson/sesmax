@@ -15,7 +15,7 @@ specific to Claude Code.
   - building: `add-guide-page`, `add-notebook`, and the core's extension
     points `add-term`, `add-forcing-basis`, `add-monitor`, `add-da-adapter`;
   - shipping: `pre-pr-check`, `sesmax-review`, `squash-commit`;
-  - GitHub housekeeping: `create-gh-issue`, `link-gh-issues`.
+  - GitHub housekeeping: `link-gh-issues`; the maintainer's `report` skill writes an issue body and `gh-issue` files it.
 - **Subagents** (`.claude/agents/`), both read-only, both used by
   `sesmax-review`; run them on any diff that adds code, before
   committing:
