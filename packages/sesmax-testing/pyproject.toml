@@ -1,6 +1,6 @@
 [project]
 name = "sesmax-testing"
-version = "0.0.0"
+version = "0.1.0"
 description = "Toy models for testing sesmax: the Lorenz systems, 1D and 2D PDE test problems and linear shallow water."
 authors = [
     {name = "J. Emmanuel Johnson", email = "jemanjohnson34@gmail.com"},
