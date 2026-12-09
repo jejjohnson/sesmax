@@ -1,5 +1,50 @@
 # Changelog
 
+## [0.4.0](https://github.com/jejjohnson/sesmax/compare/sesmax-core-v0.3.1...sesmax-core-v0.4.0) (2026-12-09)
+
+
+### ⚠ BREAKING CHANGES
+
+* **sesmax-core:** sesmax_core.positive and sesmax_core.interval are removed, with the private _inv_softplus and _IntervalTransform of sesmax_core._src.types. positive(v) -> gauss_flows_maps.reparam.Reparametrised("softplus").parameter(v) interval(v, a, b) -> gauss_flows_maps.reparam.Reparametrised("sigmoid", lower=a, upper=b).parameter(v)
+* **experiment:** the package, with the monitors and the `Component` type ([#197](https://github.com/jejjohnson/sesmax/issues/197))
+
+### Features
+
+* **core:** add Accumulated, a model that carries running means, and output.means in the run ([#334](https://github.com/jejjohnson/sesmax/issues/334)) ([4d09360](https://github.com/jejjohnson/sesmax/commit/4d0936030367303118658702e3083aecc0543124)), closes [#281](https://github.com/jejjohnson/sesmax/issues/281)
+* **core:** add Covariates, the known fields from outside a model, by name and in time ([#318](https://github.com/jejjohnson/sesmax/issues/318)) ([67d098e](https://github.com/jejjohnson/sesmax/commit/67d098e070d7b258f66d9c03a83c910150402a72)), closes [#238](https://github.com/jejjohnson/sesmax/issues/238)
+* **core:** add TransformedModel, a model seen through an encode and decode pair ([#370](https://github.com/jejjohnson/sesmax/issues/370)) ([3d1a6ec](https://github.com/jejjohnson/sesmax/commit/3d1a6ec315c312c497a4c57a314690360ac86084))
+* **core:** public validators, Burger-number helpers and located-field helpers ([#163](https://github.com/jejjohnson/sesmax/issues/163)) ([9825cea](https://github.com/jejjohnson/sesmax/commit/9825ceae887c7cf1f50b763f290fc854ee253941)), closes [#153](https://github.com/jejjohnson/sesmax/issues/153)
+* **core:** rollout and rollout_loss take an integrix adjoint ([#317](https://github.com/jejjohnson/sesmax/issues/317)) ([451986f](https://github.com/jejjohnson/sesmax/commit/451986f9b184e08d1b53b0e3e86d95c77435a252)), closes [#269](https://github.com/jejjohnson/sesmax/issues/269)
+* **experiment:** a Problem, a Result, simulate and estimate with Minimise ([#341](https://github.com/jejjohnson/sesmax/issues/341)) ([fbc3845](https://github.com/jejjohnson/sesmax/commit/fbc384522e9656c06298f4c6f0f4507391f9ad18)), closes [#270](https://github.com/jejjohnson/sesmax/issues/270)
+* **experiment:** end runs with pipekit's Stop, opened and run guards ([#422](https://github.com/jejjohnson/sesmax/issues/422)) ([9b0f3c9](https://github.com/jejjohnson/sesmax/commit/9b0f3c9361840a3b7df245910cc9ec9c7ad62bdb)), closes [#421](https://github.com/jejjohnson/sesmax/issues/421)
+* **experiment:** observables and observations at places and times ([#346](https://github.com/jejjohnson/sesmax/issues/346)) ([2a6be2c](https://github.com/jejjohnson/sesmax/commit/2a6be2cb6d4a85e29b0286446d39e7ad699ed5a6)), closes [#271](https://github.com/jejjohnson/sesmax/issues/271)
+* **experiment:** run specs, the component registry and a command ([#203](https://github.com/jejjohnson/sesmax/issues/203)) ([f3fd415](https://github.com/jejjohnson/sesmax/commit/f3fd415731b3bf9819803778d6e11034ef03f782))
+* **experiment:** the checks of a run, and a spec's model as an operator ([#208](https://github.com/jejjohnson/sesmax/issues/208)) ([6ee6f1c](https://github.com/jejjohnson/sesmax/commit/6ee6f1c197876b5992717f05b6d4bc7434755d82))
+* **experiment:** the package, with the monitors and the `Component` type ([#197](https://github.com/jejjohnson/sesmax/issues/197)) ([2dd5b83](https://github.com/jejjohnson/sesmax/commit/2dd5b83166a37cdd24fb829d815bd9dfcffed068))
+* **experiment:** unknowns named by path in the observation operator and its covariates ([#352](https://github.com/jejjohnson/sesmax/issues/352)) ([4e8ea8d](https://github.com/jejjohnson/sesmax/commit/4e8ea8d1c08dc24ebde3c8d01e0ed0c0799902ef)), closes [#323](https://github.com/jejjohnson/sesmax/issues/323)
+* **models:** physical constants as differentiable leaves in the monolithic models ([#358](https://github.com/jejjohnson/sesmax/issues/358)) ([f03339e](https://github.com/jejjohnson/sesmax/commit/f03339ebf5cd1c9656833894c0a90f25d265b138)), closes [#231](https://github.com/jejjohnson/sesmax/issues/231)
+* **ocean:** sesmax-ocean, with the resolution checks, the metrics and the forcing presets ([#164](https://github.com/jejjohnson/sesmax/issues/164)) ([2bf6494](https://github.com/jejjohnson/sesmax/commit/2bf6494436e2daa6b23e16ee6e8f428a2bc190eb)), closes [#154](https://github.com/jejjohnson/sesmax/issues/154)
+* **ocean:** the scenarios, the model registry and the configs, registered as a component ([#210](https://github.com/jejjohnson/sesmax/issues/210)) ([b44fad1](https://github.com/jejjohnson/sesmax/commit/b44fad1e4434736902ba43dc1f6d6aa3557dc9ad))
+* **param:** add the sesmax-param package with the bases, forcing terms and presets ([#337](https://github.com/jejjohnson/sesmax/issues/337)) ([a2a9d9a](https://github.com/jejjohnson/sesmax/commit/a2a9d9a188a0c60b8ce8a79643e09098f450904b)), closes [#261](https://github.com/jejjohnson/sesmax/issues/261)
+* **testing:** add Case, Report and the checks conservation, translation, boundary, contract and reference ([#345](https://github.com/jejjohnson/sesmax/issues/345)) ([2b96f0e](https://github.com/jejjohnson/sesmax/commit/2b96f0e53016154978e162bcd318a9b4d8aff9fe)), closes [#258](https://github.com/jejjohnson/sesmax/issues/258)
+
+
+### Bug Fixes
+
+* **deps:** declare gaussx-linalg and gaussx-infer in place of gaussx ([#431](https://github.com/jejjohnson/sesmax/issues/431)) ([848c660](https://github.com/jejjohnson/sesmax/commit/848c6608cfc174c0ed83c9d6e7b58ee9761b4281)), closes [#412](https://github.com/jejjohnson/sesmax/issues/412)
+* **deps:** move gridax to 0.4.3, geophysix to 0.0.12, diagnostix to 0.0.12 and functax to 0.0.16 ([#367](https://github.com/jejjohnson/sesmax/issues/367)) ([d3310bd](https://github.com/jejjohnson/sesmax/commit/d3310bdeef36dca2c38a185043bf90e6cf702616))
+* **deps:** pipekit at pipekit-array-v0.3.0, gridax v0.3.4 and geophysix v0.0.10 ([#242](https://github.com/jejjohnson/sesmax/issues/242)) ([4420115](https://github.com/jejjohnson/sesmax/commit/44201150bb439442c9edc092aa6bdbdefc5c62d6))
+* **deps:** pipekit-array 0.1.6, and DiffraxForwardModel from integrix ([#181](https://github.com/jejjohnson/sesmax/issues/181)) ([5c998e6](https://github.com/jejjohnson/sesmax/commit/5c998e6f8a3188875822ee95a32aa540f5411c5f))
+* **deps:** pipekit-array 0.2.0 ([#204](https://github.com/jejjohnson/sesmax/issues/204)) ([1d41f4b](https://github.com/jejjohnson/sesmax/commit/1d41f4bf3aea9a60a7b954de2ac37673ecfb5110))
+* **model:** compile `Model.integrate` once across calls ([#196](https://github.com/jejjohnson/sesmax/issues/196)) ([dfbda8a](https://github.com/jejjohnson/sesmax/commit/dfbda8a82624fc1013ef3d68439d801b753dc4dc))
+* **model:** the states a run returns have their boundary conditions ([#201](https://github.com/jejjohnson/sesmax/issues/201)) ([91de391](https://github.com/jejjohnson/sesmax/commit/91de391485df8a67648669134c16c9955ad1d459))
+* **param:** parameterizations work on states whose fields are located ([#392](https://github.com/jejjohnson/sesmax/issues/392)) ([5f24e2e](https://github.com/jejjohnson/sesmax/commit/5f24e2e4923b46c8c3382b22bb6735cfa6cca0f2)), closes [#391](https://github.com/jejjohnson/sesmax/issues/391)
+
+
+### Code Refactoring
+
+* **sesmax-core:** positive and interval from gauss-flows-maps ([#357](https://github.com/jejjohnson/sesmax/issues/357)) ([cc6ef88](https://github.com/jejjohnson/sesmax/commit/cc6ef881764892370da235c271feb0138f9eb18f))
+
 ## [0.3.1](https://github.com/jejjohnson/sesmax/compare/sesmax-core-v0.3.0...sesmax-core-v0.3.1) (2026-11-25)
 
 
