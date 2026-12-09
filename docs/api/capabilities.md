@@ -358,9 +358,9 @@ Every public name in `sesmax_core`, `sesmax_experiment`, `sesmax_ocean`, `sesmax
 
 | Name | Kind | What it does |
 |---|---|---|
-| `Method` | class | How a problem is solved. |
+| `EstimateResult` | class | An estimate, with what is needed to judge it. |
+| `EstimationMethod` | class | How a problem is solved. |
 | `Minimise` | class | Minimise ``J(w)`` with an optimistix minimiser, from ``w = 0``. |
-| `Result` | class | An estimate, with what is needed to judge it. |
 | `estimate` | function | ``z_hat = argmin J(z)``: the unknowns of a problem, by a method. |
 | `simulate` | function | ``x_t(mu_z)``, or ``x_t(z)`` at a whitened control, over the window. |
 
@@ -377,7 +377,7 @@ Every public name in `sesmax_core`, `sesmax_experiment`, `sesmax_ocean`, `sesmax
 |---|---|---|
 | `Ensemble` | class | An ensemble Kalman process of filterax over the whitened control. |
 | `LeastSquares` | class | Minimise ``J(w) = 1/2 \|\|(w, r(w))\|\|^2`` with a least-squares solver, from 0. |
-| `Variational` | class | vardax's 4D-Var on a problem whose one unknown is the initial state. |
+| `VariationalMethod` | class | vardax's 4D-Var on a problem whose one unknown is the initial state. |
 
 ### Observations at places and times, and the operator ``h = m ∘ L ∘ o``. (`sesmax_experiment._src.problem.observations`)
 
@@ -393,8 +393,8 @@ Every public name in `sesmax_core`, `sesmax_experiment`, `sesmax_ocean`, `sesmax
 | `ControlMap` | class | A map from the numbers a method moves to an unknown, with its penalty. |
 | `Observations` | class | ``y_t`` at every saved state of the window, with a diagonal error. |
 | `Problem` | class | What is known, what is unknown and how well. |
-| `Window` | class | The assimilation window: ``T`` steps of ``dt`` from ``t0``, or ``T`` given times. |
-| `priors` | function | All the priors the packages below declare for a model and a background. |
+| `TimeWindow` | class | The assimilation window: ``T`` steps of ``dt`` from ``t0``, or ``T`` given times. |
+| `default_priors` | function | All the priors the packages below declare for a model and a background. |
 
 ### Twin experiments: a truth, observations of it, an estimate and its error. (`sesmax_experiment._src.problem.twin`)
 

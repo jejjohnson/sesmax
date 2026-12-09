@@ -8,7 +8,7 @@ operator alone, with the whitened cost of ``build_cost_xi``
 
 with a diagonal background ``U = diag(std_b)``. radtrax is not a test
 dependency, so that cost is written here by hand, line for line, and a
-``Problem(model=None, window=Window.at(...))`` is checked against it.
+``Problem(model=None, window=TimeWindow.at(...))`` is checked against it.
 """
 
 from __future__ import annotations
@@ -29,8 +29,8 @@ from sesmax_experiment.problem import (
     Observations,
     PointObservations,
     Problem,
-    Variational,
-    Window,
+    TimeWindow,
+    VariationalMethod,
     estimate,
     simulate,
     twin,
@@ -79,7 +79,7 @@ def _problem(linear: bool = False, **kw) -> Problem:
     return Problem(
         model=None,
         state=background,
-        window=Window.at(t0=0.0),
+        window=TimeWindow.at(t0=0.0),
         observations=Observations(values=y[None], std=jnp.tile(std_y, 5), operator=h),
         unknowns={"state": Gaussian(background, std_b)},
         **kw,
@@ -111,23 +111,23 @@ def _analysis_by_hand(linear: bool = False):
 
 class TestWindowAt:
     def test_one_time_and_no_step(self):
-        window = Window.at(t0=3.0)
+        window = TimeWindow.at(t0=3.0)
         assert window.single
         assert window.size == 1
         np.testing.assert_array_equal(window.times, [3.0])
 
     def test_the_state_is_saved_as_it_is(self):
         state = {"a": jnp.arange(3.0), "b": jnp.ones((2, 2))}
-        saved = Window.at().run(None, state)
+        saved = TimeWindow.at().run(None, state)
         np.testing.assert_array_equal(saved["a"], state["a"][None])
         assert saved["b"].shape == (1, 2, 2)
 
     def test_a_window_of_steps_is_not_single(self):
-        assert not Window(dt=0.1, n_steps=3).single
+        assert not TimeWindow(dt=0.1, n_steps=3).single
 
     def test_negative_steps_are_refused(self):
         with pytest.raises(ValueError, match="0 or more"):
-            Window(dt=0.1, n_steps=-1)
+            TimeWindow(dt=0.1, n_steps=-1)
 
 
 class TestBuild:
@@ -143,8 +143,8 @@ class TestBuild:
             np.testing.assert_allclose(problem.cost(w), by_hand(w), rtol=1e-13)
 
     def test_no_model_needs_a_window_of_one_time(self):
-        with pytest.raises(ValueError, match=r"Window\.at"):
-            dataclasses.replace(_problem(), window=Window(dt=0.1, n_steps=2))
+        with pytest.raises(ValueError, match=r"TimeWindow\.at"):
+            dataclasses.replace(_problem(), window=TimeWindow(dt=0.1, n_steps=2))
 
     def test_no_model_needs_the_unknowns(self):
         with pytest.raises(ValueError, match="no default priors"):
@@ -186,7 +186,7 @@ class TestModelWithOneTime:
     def test_default_unknowns_are_refused(self, monkeypatch):
         # a model that declares a prior on a parameter brings it in by default
         monkeypatch.setattr(
-            "sesmax_experiment._src.problem.problem.priors",
+            "sesmax_experiment._src.problem.problem.default_priors",
             lambda model, state: {"params.F": Gaussian(7.0, 1.0)},
         )
         with pytest.raises(ValueError, match="never runs the model"):
@@ -237,13 +237,13 @@ class TestMethods:
     def test_variational_refuses_a_retrieval(self):
         vdx = pytest.importorskip("vardax")
         with pytest.raises(ValueError, match="Minimise or LeastSquares"):
-            estimate(_problem(), method=Variational(vdx.StrongFourDVar))
+            estimate(_problem(), method=VariationalMethod(vdx.StrongFourDVar))
 
     def test_variational_refuses_one_time_with_a_model(self):
         vdx = pytest.importorskip("vardax")
         problem = dataclasses.replace(_problem(), model=Lorenz96.create(F=8.0))
         with pytest.raises(ValueError, match="Minimise or LeastSquares"):
-            estimate(problem, method=Variational(vdx.StrongFourDVar))
+            estimate(problem, method=VariationalMethod(vdx.StrongFourDVar))
 
 
 class TestTwin:

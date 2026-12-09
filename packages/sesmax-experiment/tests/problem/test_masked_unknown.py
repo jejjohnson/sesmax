@@ -19,7 +19,7 @@ from sesmax_experiment.problem import (
     Minimise,
     Observations,
     Problem,
-    Window,
+    TimeWindow,
     estimate,
 )
 from sesmax_param import priors, with_prior
@@ -28,7 +28,7 @@ from sesmax_testing import L96State, Lorenz96
 
 ACTIVE = jnp.zeros(12, bool).at[jnp.array([0, 3, 4, 7, 10])].set(True)
 TRUE_F = jnp.where(ACTIVE, 8.0 + 0.5 * jnp.arange(12.0) / 12, 0.0)
-WINDOW = Window(dt=0.05, n_steps=5)
+WINDOW = TimeWindow(dt=0.05, n_steps=5)
 UNKNOWN = MaskedGaussian(mask=ACTIVE, prior=Gaussian(8.0, 1.0))
 
 #: each test runs the window of the truth, over a second

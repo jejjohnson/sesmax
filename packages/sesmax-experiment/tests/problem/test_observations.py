@@ -25,7 +25,7 @@ from sesmax_experiment.problem import (
     Observations,
     PointObservations,
     Problem,
-    Window,
+    TimeWindow,
     observation_operator,
 )
 from sesmax_testing import LinearShallowWater2D, LinearSW2DState
@@ -43,7 +43,7 @@ with jax.enable_x64(True):
     # (y, x): open sea, beside the coast, on land
     PLACES = jnp.array([[3.0, 2.5], [3.0, 5.4], [3.0, 7.5]])
 # two saved steps, at t = 1 and t = 2
-WINDOW = Window(dt=1.0, n_steps=2)
+WINDOW = TimeWindow(dt=1.0, n_steps=2)
 
 
 def _observable(at: str, mask=None) -> Observable:
@@ -114,7 +114,7 @@ class TestTheReading:
 
     @pytest.mark.slow
     def test_three_places_at_three_times_on_four_steps(self):
-        window = Window(dt=0.5, n_steps=4)
+        window = TimeWindow(dt=0.5, n_steps=4)
         steps = 0.5 * jnp.arange(1.0, 5.0)
         # grows by 10 per unit of time: 2x + y + 10 t
         trajectory = _plane("T")[None] + 10.0 * steps[:, None, None]
@@ -132,7 +132,7 @@ class TestTheReading:
 
     def test_rounding_to_a_step_is_off_and_the_blend_is_exact(self):
         """The vardax#319 case: a field that grows by 10 per unit of time."""
-        window = Window(dt=0.5, n_steps=4)
+        window = TimeWindow(dt=0.5, n_steps=4)
         steps = 0.5 * jnp.arange(1.0, 5.0)
         trajectory = jnp.zeros((4, *GRID.shape)) + 10.0 * steps[:, None, None]
         times = jnp.array([0.7, 1.25, 1.25])
@@ -154,7 +154,7 @@ class TestTheReading:
         times = jnp.linspace(1.03, 2.97, 64)
 
         def error(dt: float, in_time: str) -> float:
-            window = Window(dt=dt, n_steps=round(3.0 / dt))
+            window = TimeWindow(dt=dt, n_steps=round(3.0 / dt))
             steps = dt * jnp.arange(1, window.n_steps + 1)
             trajectory = jnp.zeros((window.n_steps, *GRID.shape))
             trajectory = trajectory + jnp.sin(steps)[:, None, None]
@@ -200,7 +200,7 @@ class TestTheReading:
         obs = _points(
             _observable("T"), times=jnp.array([1.0, 1.0, 1.5]), in_time=in_time
         )
-        reading = observation_operator(obs, None, Window(dt=1.0, n_steps=1))
+        reading = observation_operator(obs, None, TimeWindow(dt=1.0, n_steps=1))
         field = _plane("T")
         np.testing.assert_allclose(reading(field[None])[:2], [8.0, 13.8], rtol=1e-14)
         np.testing.assert_array_equal(reading.weight(field), [True, True, False])
@@ -228,7 +228,7 @@ def _swm_with_land():
 
 
 class TestOnAModelWithLand:
-    WINDOW = Window(dt=0.1, n_steps=4)
+    WINDOW = TimeWindow(dt=0.1, n_steps=4)
 
     def _track(self, name="ssh"):
         return _points(

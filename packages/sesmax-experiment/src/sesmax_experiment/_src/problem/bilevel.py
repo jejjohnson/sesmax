@@ -63,7 +63,7 @@ def with_prior_std(problem: Problem, path: str, std: Float[Array, "*shape"]) -> 
     """The problem with sigma of one Gaussian unknown replaced, and nothing else.
 
     The unknowns are those the problem resolves (its own, or the defaults of
-    ``priors``), so a problem with default unknowns comes back with them
+    ``default_priors``), so a problem with default unknowns comes back with them
     written out. ``std`` may be traced, so an outer problem can differentiate
     through it.
 
@@ -87,7 +87,7 @@ def with_prior_std(problem: Problem, path: str, std: Float[Array, "*shape"]) -> 
         >>> problem = sxe.Problem(
         ...     model=None,
         ...     state=background,
-        ...     window=sxe.Window.at(),
+        ...     window=sxe.TimeWindow.at(),
         ...     observations=sxe.Observations(
         ...         values=jnp.ones((1, 3)), std=0.5, operator=lambda x: x
         ...     ),
@@ -132,7 +132,7 @@ def misfit(
     Args:
         problem: The problem, with one ``Observations`` set.
         white: The whitened control w_hat of the estimate, such as
-            ``Result.white``.
+            ``EstimateResult.white``.
         mask: Which values count, shape ``(T, D_y)``.
 
     Returns:
@@ -149,7 +149,7 @@ def misfit(
         >>> problem = sxe.Problem(
         ...     model=None,
         ...     state=jnp.zeros(2),
-        ...     window=sxe.Window.at(),
+        ...     window=sxe.TimeWindow.at(),
         ...     observations=sxe.Observations(
         ...         values=jnp.array([[1.0, 3.0]]), std=1.0, operator=lambda x: x
         ...     ),
@@ -255,7 +255,7 @@ def bilevel(
         >>> problem = sxe.Problem(
         ...     model=None,
         ...     state=jnp.zeros(1),
-        ...     window=sxe.Window.at(),
+        ...     window=sxe.TimeWindow.at(),
         ...     observations=sxe.Observations(
         ...         values=jnp.array([[2.0, 2.0]]),
         ...         std=1.0,

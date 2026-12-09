@@ -30,7 +30,7 @@ from sesmax_experiment.problem import (
     Minimise,
     Observations,
     Problem,
-    Window,
+    TimeWindow,
     bilevel,
     estimate,
     misfit,
@@ -40,7 +40,7 @@ from sesmax_testing import L96State, Lorenz96
 
 
 N_X = 10
-WINDOW = Window(dt=0.05, n_steps=10)
+WINDOW = TimeWindow(dt=0.05, n_steps=10)
 TIGHT = Minimise(optx.BFGS(rtol=1e-10, atol=1e-10), posterior=False)
 
 
@@ -157,7 +157,7 @@ def test_misfit_reads_an_unknown_placed_in_the_observations():
     problem = Problem(
         model=None,
         state=jnp.zeros(2),
-        window=Window.at(),
+        window=TimeWindow.at(),
         observations=Observations(
             values=jnp.array([[2.0, 1.0, 2.5, 1.5]]),
             std=0.3,

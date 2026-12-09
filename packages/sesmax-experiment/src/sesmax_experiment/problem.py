@@ -1,17 +1,17 @@
 """The estimation half: a problem, its methods, ``simulate`` and ``estimate``.
 
 A :class:`Problem` holds a model, the state a window starts from, the
-:class:`Window`, the :class:`Observations` and the unknowns, each a path with
+:class:`TimeWindow`, the :class:`Observations` and the unknowns, each a path with
 its prior (``{"state": Gaussian(background, 1.0), "params.F": Gaussian(7.0,
 1.0)}``). Four kinds of work differ only in the unknowns, and several methods
-solve one problem. :func:`estimate` runs a :class:`Method` such as
+solve one problem. :func:`estimate` runs an :class:`EstimationMethod` such as
 :class:`Minimise`, :class:`LeastSquares`, :class:`Ensemble` or
-:class:`Variational` and returns a :class:`Result`; :func:`simulate` runs the
-window at the prior means. Observations scattered in space and time are
-:class:`PointObservations`, read through ``h = m ∘ L ∘ o`` by
+:class:`VariationalMethod` and returns an :class:`EstimateResult`;
+:func:`simulate` runs the window at the prior means. Observations scattered in
+space and time are :class:`PointObservations`, read through ``h = m ∘ L ∘ o`` by
 :func:`observation_operator` from an observable a component registers.
 :func:`twin` makes a truth, observations of it and an estimate, and scores
-the estimate against the truth. :func:`priors` merges the defaults that
+the estimate against the truth. :func:`default_priors` merges the defaults that
 ``sesmax_param`` and the components declare. ``Gaussian`` is re-exported from
 ``sesmax_param``, and so is :class:`MaskedGaussian`, an unknown on the active
 cells of a field that is zero elsewhere, and :class:`OperatorGaussian`, a
@@ -34,9 +34,9 @@ from sesmax_experiment._src.problem.bilevel import (
     with_prior_std,
 )
 from sesmax_experiment._src.problem.estimate import (
-    Method,
+    EstimateResult,
+    EstimationMethod,
     Minimise,
-    Result,
     estimate,
     simulate,
 )
@@ -44,7 +44,7 @@ from sesmax_experiment._src.problem.fit import FitCheckpointing, Iterate
 from sesmax_experiment._src.problem.methods import (
     Ensemble,
     LeastSquares,
-    Variational,
+    VariationalMethod,
 )
 from sesmax_experiment._src.problem.observations import (
     PointObservations,
@@ -54,8 +54,8 @@ from sesmax_experiment._src.problem.problem import (
     ControlMap,
     Observations,
     Problem,
-    Window,
-    priors,
+    TimeWindow,
+    default_priors,
 )
 from sesmax_experiment._src.problem.twin import TwinResult, twin
 from sesmax_param.priors import Gaussian, MaskedGaussian, OperatorGaussian
@@ -65,26 +65,26 @@ __all__ = [
     "BilevelResult",
     "ControlMap",
     "Ensemble",
+    "EstimateResult",
+    "EstimationMethod",
     "FitCheckpointing",
     "Gaussian",
     "Iterate",
     "LeastSquares",
     "MaskedGaussian",
-    "Method",
     "Minimise",
     "Observations",
     "OperatorGaussian",
     "PointObservations",
     "Problem",
-    "Result",
+    "TimeWindow",
     "TwinResult",
-    "Variational",
-    "Window",
+    "VariationalMethod",
     "bilevel",
+    "default_priors",
     "estimate",
     "misfit",
     "observation_operator",
-    "priors",
     "simulate",
     "twin",
     "with_prior_std",

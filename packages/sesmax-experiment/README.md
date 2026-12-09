@@ -60,8 +60,8 @@ Most of the numerics belongs to other libraries, and this package only composes 
 ## 🌟 Highlights
 
 - 🎯 **One problem, one verb**: a `Problem` names the unknowns by path (`"state"`, `"params.F"`, a leaf of a term) with a prior each, and `estimate` solves it, so the state, a parameter, a forcing or all of them together are one call.
-- 🔀 **Methods that swap**: `Minimise` (any optimistix minimiser), `LeastSquares`, `Ensemble` (ensemble Kalman inversion or a latent filter of filterax) and `Variational` (vardax) take the same `Problem` and return the same `Result`.
-- 📊 **An answer with its uncertainty**: a gradient method returns the Gauss-Newton posterior covariance in whitened coordinates and the degrees of freedom for signal, and `Result.diagnose` gives the cost ratio, the innovation statistics and the spread.
+- 🔀 **Methods that swap**: `Minimise` (any optimistix minimiser), `LeastSquares`, `Ensemble` (ensemble Kalman inversion or a latent filter of filterax) and `VariationalMethod` (vardax) take the same `Problem` and return the same `EstimateResult`.
+- 📊 **An answer with its uncertainty**: a gradient method returns the Gauss-Newton posterior covariance in whitened coordinates and the degrees of freedom for signal, and `EstimateResult.diagnose` gives the cost ratio, the innovation statistics and the spread.
 - 🧪 **Twin experiments**: `twin` makes a truth from another model, draws observations from it, estimates, and reports the error of the estimate and of the prior by unknown.
 - 🛰️ **Observations in space and time**: `PointObservations` reads an observable of the model at places and times through `observation_operator`, in place of a matrix of ones and zeros.
 - 🔁 **Bilevel problems**: `bilevel` learns the scale of a prior, set with `with_prior_std`, by the gradient of an outer loss such as the held-out `misfit` through the estimate.
@@ -74,7 +74,7 @@ Everything in the package is a way of building, solving or watching the problem 
 | Job | What is unknown | Names |
 |---|---|---|
 | Simulate | nothing | `simulate`, `run_chunks` |
-| Estimate a state | $`\mathbf{x}_0`$ | `Problem`, `estimate`, `Minimise`, `Variational` |
+| Estimate a state | $`\mathbf{x}_0`$ | `Problem`, `estimate`, `Minimise`, `VariationalMethod` |
 | Estimate a parameter or a forcing | $`\boldsymbol{\theta}`$ or $`\mathbf{w}`$ | `Problem`, `estimate`, `Minimise`, `LeastSquares`, `Ensemble` |
 | Estimate several at once | any of these together | the same, with more entries in `unknowns` |
 | Test a method | any, against a known truth | `twin`, `TwinResult` |
@@ -114,7 +114,7 @@ sesmax-core = { git = "https://github.com/jejjohnson/sesmax.git", subdirectory =
 sesmax-param = { git = "https://github.com/jejjohnson/sesmax.git", subdirectory = "packages/sesmax-param" }
 ```
 
-Three extras add the optional parts: `da` (filterax and vardax, for `Ensemble` and `Variational`), `checkpoint` (orbax, for `SimulationCheckpointer`) and `sim` (cyclopts, loguru, PyYAML, xarray and zarr, for `sesmax_experiment.sim` and the command line). An optional module used without its extra raises an `ImportError` that names it. To work on the package itself, a clone needs no overrides (see Development):
+Three extras add the optional parts: `da` (filterax and vardax, for `Ensemble` and `VariationalMethod`), `checkpoint` (orbax, for `SimulationCheckpointer`) and `sim` (cyclopts, loguru, PyYAML, xarray and zarr, for `sesmax_experiment.sim` and the command line). An optional module used without its extra raises an `ImportError` that names it. To work on the package itself, a clone needs no overrides (see Development):
 
 ```bash
 git clone https://github.com/jejjohnson/sesmax.git
@@ -137,7 +137,7 @@ from sesmax_experiment.problem import (
     Minimise,
     Observations,
     Problem,
-    Window,
+    TimeWindow,
     twin,
 )
 from sesmax_testing import L96State, Lorenz96
@@ -174,7 +174,7 @@ background = L96State(x=truth_state.x + noise)
 
 # today (sesmax-experiment)
 # t_n = n Δt, n = 1 … T
-window = Window(dt=0.05, n_steps=20)
+window = TimeWindow(dt=0.05, n_steps=20)
 # today (sesmax-experiment)
 # h(x) = every second variable, σ_ε = 0.5; `twin` draws the values
 # values: → (T, D_y)
@@ -217,7 +217,7 @@ print(
 
 This prints `8.0 7.93 1.1 0.29`: the true $`F`$ and its estimate, then the RMS error of the state at the start of the window, for the background and for the estimate. The estimate of $`F`$ is 0.07 from the truth, found from 400 noisy values, and the error of the state at the start of the window fell from 1.1 to 0.29. On a CPU the block takes about half a minute, most of it compiling the window and its gradient. It runs in float64, because 4D-Var on a chaotic model loses digits in float32.
 
-Nothing here is specific to Lorenz-96. A component's model, a forcing from `sesmax_param` as one of the unknowns, or `PointObservations` read through the model's observables change the `Problem` and leave `estimate` and `twin` as they are. Swapping `Minimise` for `LeastSquares` or `Ensemble` (which needs `[da]`) changes the method and leaves the problem. `Variational` (vardax's 4D-Var, also `[da]`) estimates the initial state only, so with it this problem drops `params.F` from its unknowns. The rest is in the [API reference](https://jejjohnson.github.io/sesmax/reference/) and the [design](https://jejjohnson.github.io/sesmax/sesmax-experiment/).
+Nothing here is specific to Lorenz-96. A component's model, a forcing from `sesmax_param` as one of the unknowns, or `PointObservations` read through the model's observables change the `Problem` and leave `estimate` and `twin` as they are. Swapping `Minimise` for `LeastSquares` or `Ensemble` (which needs `[da]`) changes the method and leaves the problem. `VariationalMethod` (vardax's 4D-Var, also `[da]`) estimates the initial state only, so with it this problem drops `params.F` from its unknowns. The rest is in the [API reference](https://jejjohnson.github.io/sesmax/reference/) and the [design](https://jejjohnson.github.io/sesmax/sesmax-experiment/).
 
 ## ⏱️ A run in chunks
 
@@ -317,10 +317,10 @@ Every name below is public in the module named beside it. The [capability index]
 
 | Module | Symbols | Notes |
 |---|---|---|
-| `sesmax_experiment.problem` | `Problem`, `Window`, `Observations`, `PointObservations`, `observation_operator`, `simulate`, `estimate`, `Result` | The problem, its window and observations, and the two verbs |
-| `sesmax_experiment.problem` | `Minimise`, `LeastSquares`, `Ensemble`, `Variational`, `Method` | The methods; `Ensemble` and `Variational` need `[da]` |
+| `sesmax_experiment.problem` | `Problem`, `TimeWindow`, `Observations`, `PointObservations`, `observation_operator`, `simulate`, `estimate`, `EstimateResult` | The problem, its window and observations, and the two verbs |
+| `sesmax_experiment.problem` | `Minimise`, `LeastSquares`, `Ensemble`, `VariationalMethod`, `EstimationMethod` | The methods; `Ensemble` and `VariationalMethod` need `[da]` |
 | `sesmax_experiment.problem` | `twin`, `TwinResult`, `bilevel`, `BilevelResult`, `misfit`, `with_prior_std` | Twin experiments and the tuning of a prior |
-| `sesmax_experiment.problem` | `Gaussian`, `MaskedGaussian`, `OperatorGaussian`, `priors`, `ControlMap` | Priors on unknowns, from `sesmax_param`, and unknowns in other coordinates |
+| `sesmax_experiment.problem` | `Gaussian`, `MaskedGaussian`, `OperatorGaussian`, `default_priors`, `ControlMap` | Priors on unknowns, from `sesmax_param`, and unknowns in other coordinates |
 | `sesmax_experiment.problem` | `Iterate`, `FitCheckpointing` | A fit stepped from the host, and its checkpoints |
 | `sesmax_experiment.run` | `run_chunks`, `Timeline`, `ChunkedRun`, `ChunkFrame`, `every_chunks`, `every_sim_seconds`, `every_wall_seconds`, `at_snapshots`, `RunStopped` | A model run in chunks, with stages between them |
 | `sesmax_experiment.monitor` | `BaseMonitor`, `MonitorVerdict`, `default_monitors`, `NonFiniteMonitor`, `EnergyGrowthMonitor`, `ConservationDriftMonitor`, `WatchdogMonitor`, `SteadyStateMonitor`, `SignalMonitor` | Watch a run between its chunks, and stop it |

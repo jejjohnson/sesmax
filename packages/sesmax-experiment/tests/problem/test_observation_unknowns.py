@@ -22,7 +22,7 @@ from sesmax_experiment.problem import (
     Minimise,
     Observations,
     Problem,
-    Window,
+    TimeWindow,
     estimate,
 )
 from sesmax_testing import L96State, Lorenz96
@@ -31,7 +31,7 @@ from sesmax_testing import L96State, Lorenz96
 #: each test runs the window and compiles its cost, over a second
 pytestmark = pytest.mark.slow
 
-WINDOW = Window(dt=0.05, n_steps=5)
+WINDOW = TimeWindow(dt=0.05, n_steps=5)
 BFGS = Minimise(optx.BFGS(rtol=1e-10, atol=1e-10))
 SHIFT = "observations.operator.shift"
 GAIN = "observations.operator.covariates.fields.gain"

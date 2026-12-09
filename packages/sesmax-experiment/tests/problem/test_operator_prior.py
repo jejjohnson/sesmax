@@ -25,7 +25,7 @@ from sesmax_experiment.problem import (
     Observations,
     OperatorGaussian,
     Problem,
-    Window,
+    TimeWindow,
     estimate,
 )
 from sesmax_param import with_prior
@@ -33,7 +33,7 @@ from sesmax_param.basis import BasisForcing, HatInTime, SpatialBasis
 from sesmax_testing import L96Params, L96State, Lorenz96
 
 
-WINDOW = Window(dt=0.05, n_steps=5)
+WINDOW = TimeWindow(dt=0.05, n_steps=5)
 
 #: each test runs the window, over a second
 pytestmark = pytest.mark.slow

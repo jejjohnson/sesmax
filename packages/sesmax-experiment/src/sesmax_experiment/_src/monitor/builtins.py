@@ -600,7 +600,7 @@ class InnovationMonitor(BaseMonitor):
     ``r(w_i)``, both in units of ``sigma_eps``, ``chi2 = d^T r(w_i) / N_y``
     (the statistic of filterax's ``chi2_normalized``) tends to the
     Desroziers et al. (2005) statistic of the analysis, ``chi2`` of
-    ``Result.diagnose``, which is near 1 when the priors and the error are
+    ``EstimateResult.diagnose``, which is near 1 when the priors and the error are
     right. It reads ``d`` at the start of the fit and runs the window once
     per iteration.
 

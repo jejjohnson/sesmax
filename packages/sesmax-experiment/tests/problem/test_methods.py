@@ -1,4 +1,4 @@
-"""One problem and several methods: LeastSquares, Ensemble, Variational (sesmax#272).
+"""One problem, several methods: LeastSquares, Ensemble, VariationalMethod (sesmax#272).
 
 The Lorenz-96 twin of ``test_problem.py`` (``tests/support/lorenz96_twin.py``):
 the joint problem of the state and F, with truth F = 8 and prior
@@ -29,8 +29,8 @@ from sesmax_experiment.problem import (
     Minimise,
     Observations,
     Problem,
-    Variational,
-    Window,
+    TimeWindow,
+    VariationalMethod,
     estimate,
 )
 from sesmax_testing import L96State, Lorenz96
@@ -157,7 +157,7 @@ def _linear_problem(std=3.0) -> tuple[Problem, jnp.ndarray]:
     problem = Problem(
         model=model,
         state=background,
-        window=Window(dt=0.1, n_steps=4),
+        window=TimeWindow(dt=0.1, n_steps=4),
         observations=Observations(values=values, std=std, operator=lambda s: s.x),
         unknowns={"state": Gaussian(background, 2.0)},
     )
@@ -188,7 +188,7 @@ class TestLinearGaussian:
             problem, minimum = _linear_problem(std=jnp.full((1, 5), 3.0))
             result = estimate(
                 problem,
-                method=Variational(
+                method=VariationalMethod(
                     vdx.StrongFourDVar, {"minimiser": BFGS, "max_steps": 10_000}
                 ),
             )
@@ -214,7 +214,7 @@ class TestVariational:
             reference = estimate(problem, method=Minimise(BFGS))
             result = estimate(
                 problem,
-                method=Variational(
+                method=VariationalMethod(
                     vdx.StrongFourDVar, {"minimiser": BFGS, "max_steps": 10_000}
                 ),
             )
@@ -228,7 +228,7 @@ class TestVariational:
             model_error = lx.DiagonalLinearOperator(jnp.full(40, 1e-3**2))
             result = estimate(
                 problem,
-                method=Variational(
+                method=VariationalMethod(
                     vdx.WeakFourDVar,
                     {
                         "model_err_cov_op": model_error,
@@ -253,7 +253,7 @@ class TestVariational:
         picked = Observations(
             values=obs.values[steps - 1], std=obs.std, operator=obs.operator
         )
-        method = Variational(
+        method = VariationalMethod(
             vdx.StrongFourDVar, {"minimiser": BFGS, "max_steps": 10_000}
         )
         with jax.enable_x64(True):
@@ -262,7 +262,7 @@ class TestVariational:
             )
             on_grid = dataclasses.replace(
                 problem,
-                window=Window(dt=WINDOW.dt, ts=WINDOW.dt * steps),
+                window=TimeWindow(dt=WINDOW.dt, ts=WINDOW.dt * steps),
                 observations=picked,
             )
             reference = estimate(every, method=method)
@@ -272,11 +272,11 @@ class TestVariational:
 
     def test_off_grid_times_are_refused(self, state_only):
         _, problem = state_only
-        off = dataclasses.replace(problem, window=Window(dt=0.05, ts=(0.07, 0.2)))
+        off = dataclasses.replace(problem, window=TimeWindow(dt=0.05, ts=(0.07, 0.2)))
         with pytest.raises(ValueError, match="on the step grid"):
-            estimate(off, method=Variational(vdx.StrongFourDVar))
+            estimate(off, method=VariationalMethod(vdx.StrongFourDVar))
 
     def test_only_the_state_is_accepted(self, joint):
         _, problem = joint
         with pytest.raises(ValueError, match="initial state only"):
-            estimate(problem, method=Variational(vdx.WeakFourDVar))
+            estimate(problem, method=VariationalMethod(vdx.WeakFourDVar))
