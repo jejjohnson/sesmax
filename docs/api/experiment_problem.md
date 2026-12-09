@@ -1,6 +1,6 @@
 # Experiment problems
 
-The estimation half of `sesmax-experiment`: a `Problem` says which of the state, the parameters and the forcing are unknown, with what priors, over which `Window` and against which `Observations` or `PointObservations`, and the verbs `simulate` and `estimate` use it. The unknowns map a path to a `Gaussian` or, for a prior whose square root is an operator (a Kronecker product, a low-rank update), an `OperatorGaussian` (both re-exported from `sesmax_param`); what is not listed is fixed, and with no unknowns given the problem reads the defaults that the terms (`sesmax_param.priors`) and the components (`Component.priors`) declare. The control every method takes is whitened, $z = \mu_z + \Sigma_z^{1/2} w$, so the cost is $\mathcal{J}(w) = \frac{1}{2} \Vert w \Vert^2 + \frac{1}{2} \Vert r(w) \Vert^2$ with $r$ the stacked misfits divided by the observation error.
+The estimation half of `sesmax-experiment`: a `Problem` says which of the state, the parameters and the forcing are unknown, with what priors, over which `TimeWindow` and against which `Observations` or `PointObservations`, and the verbs `simulate` and `estimate` use it. The unknowns map a path to a `Gaussian` or, for a prior whose square root is an operator (a Kronecker product, a low-rank update), an `OperatorGaussian` (both re-exported from `sesmax_param`); what is not listed is fixed, and with no unknowns given the problem reads the defaults that the terms (`sesmax_param.priors`) and the components (`Component.priors`) declare. The control every method takes is whitened, $z = \mu_z + \Sigma_z^{1/2} w$, so the cost is $\mathcal{J}(w) = \frac{1}{2} \Vert w \Vert^2 + \frac{1}{2} \Vert r(w) \Vert^2$ with $r$ the stacked misfits divided by the observation error.
 
 Run an estimation in float64 (`jax.enable_x64`): 4D-Var on a chaotic model loses digits in float32.
 
@@ -15,7 +15,7 @@ from sesmax_testing import Lorenz96
 jax.config.update("jax_enable_x64", True)
 
 model = Lorenz96.create(F=8.0)
-window = sxe.Window(dt=0.05, n_steps=20)
+window = sxe.TimeWindow(dt=0.05, n_steps=20)
 
 # Simulate: x_t at the prior means, no observations needed
 trajectory = sxe.simulate(sxe.Problem(model=model, state=state, window=window, observations=None))
@@ -42,7 +42,7 @@ print(result.estimate["params.F"], result.dof_signal)
 
 ## Compare methods on the same problem
 
-One problem goes to every method, so a difference in the answer is a difference in the method. `LeastSquares` takes the residual $(w, r)$ of `Problem.residual` with optimistix's `LevenbergMarquardt` or argminax's `GaussNewtonCG`; both need forward-mode products through the window, so the problem gets `adjoint=diffrax.DirectAdjoint()`. `Ensemble` hands the problem to a filterax process such as `filterax.EKI`, which moves members drawn from the whitened prior to fit $G(w) = -r(w)$ to zero, so the prior enters once, through the draw, and for a linear $r$ the members at pseudo-time 1 are the posterior; the members come back in `Result.members` and there is no covariance. `Variational` hands a problem whose one unknown is the initial state to vardax's `StrongFourDVar` or `WeakFourDVar` (with `model_err_cov_op`), through `sesmax_core.da.VardaxForwardModel`; it needs `sesmax-experiment[da]`.
+One problem goes to every method, so a difference in the answer is a difference in the method. `LeastSquares` takes the residual $(w, r)$ of `Problem.residual` with optimistix's `LevenbergMarquardt` or argminax's `GaussNewtonCG`; both need forward-mode products through the window, so the problem gets `adjoint=diffrax.DirectAdjoint()`. `Ensemble` hands the problem to a filterax process such as `filterax.EKI`, which moves members drawn from the whitened prior to fit $G(w) = -r(w)$ to zero, so the prior enters once, through the draw, and for a linear $r$ the members at pseudo-time 1 are the posterior; the members come back in `EstimateResult.members` and there is no covariance. `VariationalMethod` hands a problem whose one unknown is the initial state to vardax's `StrongFourDVar` or `WeakFourDVar` (with `model_err_cov_op`), through `sesmax_core.da.VardaxForwardModel`; it needs `sesmax-experiment[da]`.
 
 ```python
 import diffrax as dfx
@@ -62,7 +62,7 @@ for problem, method in (
 # the state alone: 4D-Var, with a model error of standard deviation 1e-3 per step
 state_only = dataclasses.replace(joint, model=Lorenz96.create(F=8.0), unknowns={"state": sxe.Gaussian(background, 1.0)})
 eta = lx.DiagonalLinearOperator(jnp.full(40, 1e-3**2))
-result = sxe.estimate(state_only, method=sxe.Variational(vdx.WeakFourDVar, {"model_err_cov_op": eta, "minimiser": optx.BFGS(rtol=1e-8, atol=1e-8), "max_steps": 10_000}))
+result = sxe.estimate(state_only, method=sxe.VariationalMethod(vdx.WeakFourDVar, {"model_err_cov_op": eta, "minimiser": optx.BFGS(rtol=1e-8, atol=1e-8), "max_steps": 10_000}))
 ```
 
 On the Lorenz-96 twin of the tests (40 variables, 20 steps of 0.05, 400 observations of standard deviation 0.5, truth F = 8, prior F ~ N(7, 1), seed 0, float64), measured on one CPU:
@@ -80,7 +80,7 @@ The three gradient methods find the same minimum of $\mathcal{J}$, the Gauss–N
 
 Whitening is one map from the numbers a method moves to the unknowns. An entry of the unknowns may be any `ControlMap`, the shape of vardax's `StateParameterization`: a map $z = g_\mathrm{dec}(\omega)$ with a penalty $\mathcal{R}(\omega)$, such as a reduced basis $z = \mu_z + \Phi \omega$ (`vardax.LinearParameterization`). `Gaussian` is the whitening map in the same shape, with `decode`, a penalty $\frac{1}{2} \Vert w \Vert^2$ and `init_control`. The problem takes the penalty to be a quadratic with a positive definite Hessian $H$, $\mathcal{R}(\omega) = \mathcal{R}(\hat\omega) + \frac{1}{2} (\omega - \hat\omega)^\top H (\omega - \hat\omega)$, and whitens it about its minimiser, $u = L^\top (\omega - \hat\omega)$ with $L L^\top = H$, so every method sees $\frac{1}{2} \Vert u \Vert^2$ and the problem has one control per mode. The minimiser $\hat\omega = \omega_0 - H^{-1} g$ comes from the gradient $g$ and the Hessian at $\omega_0$ = `init_control()`, and the problem checks the Hessian and the value of the penalty at a second point: a zero weight decay (a Hessian that is not positive definite) or a term of higher order is an error, not a penalty silently replaced by its quadratic. Every method starts at $u = 0$, which is $\hat\omega$ and not $\omega_0$; for a network with a weight decay about zero (`vardax.NeuralFieldParameterization`) that is the zero network, so centre its penalty on the weights it should start from. The trajectory is still that of the full model. `Problem.latent` gives $\omega$ back from the control, and `Problem.unknown_covariance` maps the covariance of the control to each unknown, $\Phi P \Phi^\top$ for a basis, so the part of the state outside the span has none.
 
-`Ensemble` with a latent filter such as `filterax.LatentETKF` runs through the window on a problem whose one unknown is the state. The members are drawn in the latent control, the forecast is the model in the latent coordinates (`sesmax_core.TransformedModel`, a Galerkin projection for a basis), the observation operator is lifted through the decoder, and `Result.trajectory` holds the analysis mean at each saved time.
+`Ensemble` with a latent filter such as `filterax.LatentETKF` runs through the window on a problem whose one unknown is the state. The members are drawn in the latent control, the forecast is the model in the latent coordinates (`sesmax_core.TransformedModel`, a Galerkin projection for a basis), the observation operator is lifted through the decoder, and `EstimateResult.trajectory` holds the analysis mean at each saved time.
 
 ```python
 modes = vdx.linear_basis(Phi, variance=1.0)  # Phi: (40, 12)
@@ -99,7 +99,7 @@ print(report.rmse, report.prior_rmse)
 print(report.result.diagnose())
 ```
 
-`Result.diagnose` adds, to the cost summaries, the mean and RMS of the innovation $d = r(0)$, the spread of the estimate, and $\chi^2 = d^\top S^{-1} d / N_y$ with $S = I + J_r J_r^\top$ in whitened units, which averages to 1 when the priors and the observation error are right. For a linear operator $S^{-1} d$ is the residual at the estimate, so $\chi^2 = d^\top r(\hat w) / N_y$ (filterax's `chi2_normalized`); it is also the diagnosis of the observation error by [Desroziers et al. (2005)](https://doi.org/10.1256/qj.05.108) in these units.
+`EstimateResult.diagnose` adds, to the cost summaries, the mean and RMS of the innovation $d = r(0)$, the spread of the estimate, and $\chi^2 = d^\top S^{-1} d / N_y$ with $S = I + J_r J_r^\top$ in whitened units, which averages to 1 when the priors and the observation error are right. For a linear operator $S^{-1} d$ is the residual at the estimate, so $\chi^2 = d^\top r(\hat w) / N_y$ (filterax's `chi2_normalized`); it is also the diagnosis of the observation error by [Desroziers et al. (2005)](https://doi.org/10.1256/qj.05.108) in these units.
 
 ## A fit, an iteration at a time
 
@@ -128,13 +128,13 @@ A monitor that asks to stop raises `RunStopped`, as in a run, with its reason; w
 
 ## A retrieval
 
-A retrieval estimates a field from one image through its observation operator alone, with no model and no time: radtrax's var3d is one. Its problem has `model=None` and `Window.at(t0)`, the window of one time, which saves the state as it is ($T = 1$) and runs nothing, so the cost is $\mathcal{J}(w) = \frac{1}{2} \Vert w \Vert^2 + \frac{1}{2} \Vert (y - h(x_b + \Sigma^{1/2} w)) / \sigma_\varepsilon \Vert^2$, radtrax's `build_cost_xi` with a diagonal background. A problem with no model needs its unknowns given (there are no defaults to read), names only the state or the observations in them, and takes `Observations`, not `PointObservations`, which read an observable of the model.
+A retrieval estimates a field from one image through its observation operator alone, with no model and no time: radtrax's var3d is one. Its problem has `model=None` and `TimeWindow.at(t0)`, the window of one time, which saves the state as it is ($T = 1$) and runs nothing, so the cost is $\mathcal{J}(w) = \frac{1}{2} \Vert w \Vert^2 + \frac{1}{2} \Vert (y - h(x_b + \Sigma^{1/2} w)) / \sigma_\varepsilon \Vert^2$, radtrax's `build_cost_xi` with a diagonal background. A problem with no model needs its unknowns given (there are no defaults to read), names only the state or the observations in them, and takes `Observations`, not `PointObservations`, which read an observable of the model.
 
 ```python
 problem = sxe.Problem(
     model=None,
     state=background,
-    window=sxe.Window.at(t0=0.0),
+    window=sxe.TimeWindow.at(t0=0.0),
     observations=sxe.Observations(values=cube.ravel()[None], std=std, operator=h),
     unknowns={"state": sxe.Gaussian(background, std_b)},
 )
@@ -143,7 +143,7 @@ result = sxe.estimate(problem, method=method)
 report = sxe.twin(None, problem, method=method, key=jax.random.key(0), start=true_field)
 ```
 
-`Minimise`, `LeastSquares` and `Ensemble` solve it as they solve any problem. `Variational` refuses it, because vardax's 4D-Var runs a window of steps of a model. `twin` takes `truth=None` and the true field as `start`, and refuses a truth model or a spin-up. With a model and `Window.at`, `twin` refuses a `spinup` too, since no model is run in a window of one time; and the problem refuses an unknown that is a leaf of the model, since the data would not constrain it (a model is still useful there for `PointObservations`, which read it exactly).
+`Minimise`, `LeastSquares` and `Ensemble` solve it as they solve any problem. `VariationalMethod` refuses it, because vardax's 4D-Var runs a window of steps of a model. `twin` takes `truth=None` and the true field as `start`, and refuses a truth model or a spin-up. With a model and `TimeWindow.at`, `twin` refuses a `spinup` too, since no model is run in a window of one time; and the problem refuses an unknown that is a leaf of the model, since the data would not constrain it (a model is still useful there for `PointObservations`, which read it exactly).
 
 ## Read a field along a track
 
@@ -191,6 +191,6 @@ tuned = sxe.bilevel(
 result = sxe.estimate(tuned.problem, method=sxe.Minimise(optx.BFGS(rtol=1e-8, atol=1e-8)))
 ```
 
-A `Result` holds the estimate by path, the whitened Gauss–Newton posterior covariance $P = (I + J_r^\top J_r)^{-1}$ and the degrees of freedom for signal $d_s = D_z - \operatorname{tr} P$ (both from argminax), and the cost at the start, at the end and its expectation $\frac{1}{2} N_y$.
+A `EstimateResult` holds the estimate by path, the whitened Gauss–Newton posterior covariance $P = (I + J_r^\top J_r)^{-1}$ and the degrees of freedom for signal $d_s = D_z - \operatorname{tr} P$ (both from argminax), and the cost at the start, at the end and its expectation $\frac{1}{2} N_y$.
 
 ::: sesmax_experiment.problem

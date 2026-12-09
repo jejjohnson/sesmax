@@ -21,7 +21,7 @@ from sesmax_experiment._src.problem.fit import (
 from sesmax_experiment._src.problem.problem import Problem
 
 
-class Result(eqx.Module):
+class EstimateResult(eqx.Module):
     """An estimate, with what is needed to judge it.
 
     Attributes:
@@ -111,10 +111,10 @@ class Result(eqx.Module):
         return out
 
 
-class Method(Protocol):
+class EstimationMethod(Protocol):
     """How a problem is solved. Nothing in here is an algorithm of ours."""
 
-    def __call__(self, problem: Problem) -> Result:
+    def __call__(self, problem: Problem) -> EstimateResult:
         """Solve the problem."""
         ...
 
@@ -190,7 +190,7 @@ class Minimise(eqx.Module):
         """
         return initial_iterate(problem, self.solver, white)
 
-    def __call__(self, problem: Problem) -> Result:
+    def __call__(self, problem: Problem) -> EstimateResult:
         """Solve the problem: the minimum, its cost and its posterior."""
         if not problem.observation_sets():
             raise ValueError("Minimise needs a problem with observations.")
@@ -235,14 +235,14 @@ def gauss_newton_result(
     converged: Bool[Array, ""],
     n_evaluations: int,
     posterior: bool,
-) -> Result:
-    """The ``Result`` of a gradient method at its minimum ``white``.
+) -> EstimateResult:
+    """The ``EstimateResult`` of a gradient method at its minimum ``white``.
 
     The covariance and ``d_s`` are the whitened Gauss-Newton posterior at the
     minimum, unless ``posterior`` is ``False``.
     """
     covariance, dof = _posterior(problem, white) if posterior else (None, None)
-    return Result(
+    return EstimateResult(
         estimate=problem.decode(white),
         white=white,
         covariance=covariance,
@@ -275,7 +275,7 @@ def simulate(problem: Problem, *, at: Float[Array, " control"] | None = None) ->
     return problem.run(white)
 
 
-def estimate(problem: Problem, *, method: Method) -> Result:
+def estimate(problem: Problem, *, method: EstimationMethod) -> EstimateResult:
     """``z_hat = argmin J(z)``: the unknowns of a problem, by a method.
 
     Args:

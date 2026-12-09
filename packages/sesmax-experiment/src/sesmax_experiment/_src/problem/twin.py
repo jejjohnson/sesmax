@@ -13,7 +13,11 @@ from jax.flatten_util import ravel_pytree
 from jaxtyping import Array, Float, PRNGKeyArray, PyTree
 
 from sesmax_core.train import rollout
-from sesmax_experiment._src.problem.estimate import Method, Result, estimate
+from sesmax_experiment._src.problem.estimate import (
+    EstimateResult,
+    EstimationMethod,
+    estimate,
+)
 from sesmax_experiment._src.problem.observations import (
     PointObservations,
     observation_operator,
@@ -34,7 +38,7 @@ class TwinResult(eqx.Module):
         observations: The synthetic observations the estimate was made from.
     """
 
-    result: Result
+    result: EstimateResult
     truth: dict[str, PyTree]
     rmse: dict[str, Float[Array, ""]]
     prior_rmse: dict[str, Float[Array, ""]]
@@ -68,7 +72,7 @@ def twin(
     truth: Any,
     problem: Problem,
     *,
-    method: Method,
+    method: EstimationMethod,
     key: PRNGKeyArray,
     start: PyTree | None = None,
     spinup: int = 0,
@@ -89,7 +93,7 @@ def twin(
     its state is compared with the truth there, and the prior mean of the
     state with the background run over the window by the problem's model.
 
-    A retrieval (``model=None``, ``Window.at``) has no model to make the
+    A retrieval (``model=None``, ``TimeWindow.at``) has no model to make the
     truth: ``truth`` is ``None``, the true state is ``start`` and is observed
     as it is, and there is no spin-up.
 
@@ -114,7 +118,7 @@ def twin(
     Raises:
         ValueError: If ``truth`` is the problem's model, the problem has no
             observations, a retrieval is given a truth model or a spin-up,
-            the window is one time (``Window.at``) and a ``spinup`` is given,
+            the window is one time (``TimeWindow.at``) and a ``spinup`` is given,
             or the state is an unknown and neither ``start``
             nor a ``spinup`` is given.
     """
@@ -126,7 +130,7 @@ def twin(
             )
     elif spinup and problem.window.single:
         raise ValueError(
-            "twin takes no spinup with a window of one time (Window.at): the "
+            "twin takes no spinup with a window of one time (TimeWindow.at): the "
             "truth is the state given as start=, and no model is run."
         )
     # False for another structure, else a boolean array of the leaves

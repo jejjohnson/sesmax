@@ -26,14 +26,14 @@ from gauss_flows_maps.reparam import Reparametrised
 from sesmax_core.train import rollout
 from sesmax_experiment.components import components
 from sesmax_experiment.problem import (
+    EstimateResult,
     Gaussian,
     Minimise,
     Observations,
     Problem,
-    Result,
-    Window,
+    TimeWindow,
+    default_priors,
     estimate,
-    priors,
     simulate,
 )
 from sesmax_param import WithPrior, with_prior
@@ -50,7 +50,7 @@ def _float64():
         yield
 
 
-WINDOW = Window(dt=0.05, n_steps=20)
+WINDOW = TimeWindow(dt=0.05, n_steps=20)
 BFGS = Minimise(optx.BFGS(rtol=1e-8, atol=1e-8))
 
 
@@ -103,7 +103,7 @@ def table():
     return truth, background, out
 
 
-def _start_rms(result: Result, background, truth) -> float:
+def _start_rms(result: EstimateResult, background, truth) -> float:
     return _rms(result.estimate.get("state", background).x, truth.x)
 
 
@@ -201,7 +201,7 @@ class TestProblem:
         return Problem(
             model=model,
             state=state,
-            window=Window(dt=0.05, n_steps=3),
+            window=TimeWindow(dt=0.05, n_steps=3),
             observations=obs,
             **kw,
         )
@@ -293,4 +293,4 @@ class TestProblem:
         """
         assert components()["testing"].priors is None
         model = Lorenz96.create(F=8.0)
-        assert priors(model, L96State(x=jnp.ones(40))) == {}
+        assert default_priors(model, L96State(x=jnp.ones(40))) == {}

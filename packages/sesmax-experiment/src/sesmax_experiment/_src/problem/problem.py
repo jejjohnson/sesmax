@@ -46,7 +46,7 @@ def _save_times(ts: Any) -> tuple[float, ...] | None:
     return None if ts is None else tuple(float(t) for t in jnp.ravel(jnp.asarray(ts)))
 
 
-class Window(eqx.Module):
+class TimeWindow(eqx.Module):
     """The assimilation window: ``T`` steps of ``dt`` from ``t0``, or ``T`` given times.
 
     With ``n_steps`` the states are saved after each step, at
@@ -55,11 +55,11 @@ class Window(eqx.Module):
     ``t0`` and stops at each save time with a shorter step, then carries on
     from the step grid. When every time is on the step grid (within
     ``ON_GRID`` of a step) no step is shortened, and the trajectory is that of
-    ``Window(dt, n_steps, t0)`` at those steps, to the bit.
+    ``TimeWindow(dt, n_steps, t0)`` at those steps, to the bit.
 
-    With ``n_steps=0`` (``Window.at(t0)``) the window is the one time ``t0``:
+    With ``n_steps=0`` (``TimeWindow.at(t0)``) the window is the one time ``t0``:
     the state is saved as it is, ``T = 1``, and no model is run, which is the
-    window of a retrieval from one image. ``Window(dt, n_steps=0)`` is the
+    window of a retrieval from one image. ``TimeWindow(dt, n_steps=0)`` is the
     same window, with a ``dt`` that is never used.
 
     Attributes:
@@ -86,39 +86,39 @@ class Window(eqx.Module):
 
     def __check_init__(self) -> None:
         if (self.n_steps is None) == (self.ts is None):
-            raise ValueError("A Window takes n_steps or ts, and not both.")
+            raise ValueError("A TimeWindow takes n_steps or ts, and not both.")
         if self.n_steps is not None and self.n_steps < 0:
             raise ValueError(
-                f"A Window's n_steps must be 0 or more; got {self.n_steps}."
+                f"A TimeWindow's n_steps must be 0 or more; got {self.n_steps}."
             )
         if self.ts is not None:
             edges = (self.t0, *self.ts)
             if not self.ts or any(b <= a for a, b in pairwise(edges)):
                 raise ValueError(
-                    "A Window's ts must be increasing and after t0; "
+                    "A TimeWindow's ts must be increasing and after t0; "
                     f"got t0={self.t0} and ts={self.ts}."
                 )
             # a time within ON_GRID steps of t0 would round to step 0, the state at t0
             if self.ts[0] - self.t0 <= ON_GRID * self.dt:
                 raise ValueError(
-                    "A Window's first save time must be more than ON_GRID steps "
+                    "A TimeWindow's first save time must be more than ON_GRID steps "
                     f"after t0, or it is the state at t0; got t0={self.t0}, "
                     f"dt={self.dt} and ts[0]={self.ts[0]}."
                 )
 
     @classmethod
-    def at(cls, t0: float = 0.0) -> Window:
+    def at(cls, t0: float = 0.0) -> TimeWindow:
         """The window of one time ``t0``, with no step: ``T = 1``, no model run.
 
         Args:
             t0: The time of the state.
 
         Returns:
-            ``Window(dt=0.0, n_steps=0, t0=t0)``.
+            ``TimeWindow(dt=0.0, n_steps=0, t0=t0)``.
 
         Examples:
             >>> import jax.numpy as jnp
-            >>> window = Window.at(t0=2.0)
+            >>> window = TimeWindow.at(t0=2.0)
             >>> window.single, window.size, window.times.tolist()
             (True, 1, [2.0])
             >>> window.run(None, jnp.ones(3)).shape
@@ -179,7 +179,7 @@ class Window(eqx.Module):
         """The states at the save times, stacked along a leading axis of ``T``.
 
         The time is carried, so a model with a forcing in time sees the time
-        of each step. A window of one time (``Window.at``) returns the state
+        of each step. A window of one time (``TimeWindow.at``) returns the state
         with a leading axis of 1 and does not run the model.
 
         Args:
@@ -529,7 +529,7 @@ class _Whitened(eqx.Module):
         return self.factor.T @ (ravel_pytree(theta)[0] - self.start)
 
 
-def priors(
+def default_priors(
     model: Any, state: PyTree
 ) -> dict[str, Gaussian | MaskedGaussian | OperatorGaussian]:
     """All the priors the packages below declare for a model and a background.
@@ -580,7 +580,7 @@ class Problem(eqx.Module):
     What is not listed is fixed. A ``Covariates`` entry is known unless a path
     names it (``"observations.operator.covariates.fields.gain"``), and then
     it is estimated like any leaf. Where it is
-    ``None`` it is ``priors(model, state)``, all that the packages below
+    ``None`` it is ``default_priors(model, state)``, all that the packages below
     declare; an entry given here replaces the default of the same path. A leaf
     that carries a prior (``sesmax_param.WithPrior``) is estimated in its
     stored coordinates. A ``MaskedGaussian`` holds one control per active
@@ -599,18 +599,18 @@ class Problem(eqx.Module):
     it with ``jax.enable_x64``.
 
     A retrieval has no model and one time: ``model=None`` with
-    ``Window.at(t0)``. The observations are read from the state itself, with
+    ``TimeWindow.at(t0)``. The observations are read from the state itself, with
     no rollout, so the cost is ``1/2 ||w||^2 + 1/2 ||(y - h(x_b + Sigma^(1/2)
     w)) / sigma_eps||^2``. Its unknowns are given (there are no defaults
     without a model) and name the state or the observations; its
     observations are ``Observations``, since ``PointObservations`` read an
-    observable of the model. A model with ``Window.at`` is allowed for
+    observable of the model. A model with ``TimeWindow.at`` is allowed for
     ``PointObservations``, which read it exactly, but then no unknown may be a
     leaf of the model, which is never run: the unknowns name the state or the
     observations.
 
     Attributes:
-        model: The model, or ``None`` for a retrieval with ``Window.at``.
+        model: The model, or ``None`` for a retrieval with ``TimeWindow.at``.
         state: The state the window starts from, and the background.
         window: The window.
         observations: The observations, a sequence of sets, or ``None`` to
@@ -625,7 +625,7 @@ class Problem(eqx.Module):
 
     model: Any
     state: PyTree
-    window: Window
+    window: TimeWindow
     observations: (
         Observations
         | PointObservations
@@ -643,7 +643,7 @@ class Problem(eqx.Module):
         if not self.window.single:
             raise ValueError(
                 "A Problem with no model cannot run a window of steps: give a "
-                "model, or Window.at(t0) for a retrieval at one time."
+                "model, or TimeWindow.at(t0) for a retrieval at one time."
             )
         if self.unknowns is None:
             raise ValueError(
@@ -664,7 +664,7 @@ class Problem(eqx.Module):
             if _parts(path)[0] not in (STATE, OBSERVATIONS):
                 raise ValueError(
                     f"The unknown {path!r} is a leaf of the model, and a window "
-                    "of one time (Window.at, n_steps=0) never runs the model, so "
+                    "of one time (TimeWindow.at, n_steps=0) never runs the model, so "
                     "the data would not constrain it: give unknowns that name "
                     "the state ('state...') or the observations "
                     "('observations...'), or a window of steps."
@@ -673,7 +673,7 @@ class Problem(eqx.Module):
     def resolved_unknowns(self) -> dict[str, Unknown]:
         """The unknowns: the given ones, or ``priors(model, state)``."""
         if self.unknowns is None:
-            return priors(self.model, self.state)
+            return default_priors(self.model, self.state)
         return dict(self.unknowns)
 
     def _target(self, path: str) -> Any:
@@ -819,7 +819,7 @@ class Problem(eqx.Module):
         Args:
             white: The control at which the decoders are linearised.
             covariance: ``P``, shape ``(D_z, D_z)``, such as
-                ``Result.covariance``.
+                ``EstimateResult.covariance``.
 
         Returns:
             A dict from each path to its ``(D, D)`` covariance, with ``D`` the

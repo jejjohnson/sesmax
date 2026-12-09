@@ -1,7 +1,7 @@
 """Least-squares, ensemble and variational methods: thin wrappers around the stack.
 
 Each hands a :class:`Problem` to a library that owns the algorithm (optimistix
-or argminax, filterax, vardax) and returns a :class:`Result`. None of them is
+or argminax, filterax, vardax) and returns an :class:`EstimateResult`. None of them is
 an algorithm of ours.
 """
 
@@ -19,7 +19,7 @@ from jax.flatten_util import ravel_pytree
 from jaxtyping import Array, Float
 
 from sesmax_core import TransformedModel
-from sesmax_experiment._src.problem.estimate import Result, gauss_newton_result
+from sesmax_experiment._src.problem.estimate import EstimateResult, gauss_newton_result
 from sesmax_experiment._src.problem.problem import (
     STATE,
     Observations,
@@ -57,7 +57,7 @@ class LeastSquares(eqx.Module):
     max_steps: int = eqx.field(static=True, default=10_000)
     posterior: bool = eqx.field(static=True, default=True)
 
-    def __call__(self, problem: Problem) -> Result:
+    def __call__(self, problem: Problem) -> EstimateResult:
         """Solve the problem: the minimum, its cost and its posterior."""
         _needs_observations(problem, "LeastSquares")
         solution = optx.least_squares(
@@ -141,7 +141,7 @@ class Ensemble(eqx.Module):
     fitting ``w`` as data as well would count the prior a second time. Each
     member is run through the window by ``Problem.misfit``. The estimate is
     the mean of the final members; the members themselves are kept in
-    ``Result.members``, and there is no covariance.
+    ``EstimateResult.members``, and there is no covariance.
 
     A latent filter, ``filterax.LatentETKF`` (any ``process`` with an
     ``assimilate`` method), runs instead through the window on a problem whose
@@ -156,7 +156,7 @@ class Ensemble(eqx.Module):
     problem's one ``Observations``, which filterax lifts through the decoder
     (``filterax.LiftedObs``). The forecast steps once from each saved time to
     the next, so the window must save after every step, and the observation
-    error must be constant in time and unmasked. ``Result.trajectory`` holds
+    error must be constant in time and unmasked. ``EstimateResult.trajectory`` holds
     the analysis mean at each saved time, ``estimate`` the state at the
     last, ``white`` and ``members`` the latent analysis at the last.
 
@@ -176,7 +176,7 @@ class Ensemble(eqx.Module):
     seed: int = eqx.field(static=True, default=0)
     settings: Mapping[str, Any] = eqx.field(default_factory=dict)
 
-    def __call__(self, problem: Problem) -> Result:
+    def __call__(self, problem: Problem) -> EstimateResult:
         """Solve the problem: the mean of the members, and the members."""
         _needs_observations(problem, "Ensemble")
         if hasattr(self.process, "assimilate"):
@@ -196,7 +196,7 @@ class Ensemble(eqx.Module):
         out = self.process(
             forward_fn=forward, obs=jnp.zeros(size), noise_cov=noise, **self.settings
         ).run(members)
-        return Result(
+        return EstimateResult(
             estimate=problem.decode(out.mean),
             white=out.mean,
             covariance=None,
@@ -211,7 +211,7 @@ class Ensemble(eqx.Module):
             analysis_residual=problem.misfit(out.mean),
         )
 
-    def _filter(self, problem: Problem) -> Result:
+    def _filter(self, problem: Problem) -> EstimateResult:
         """A latent filter through the window: the analysis at each saved time."""
         try:
             from sesmax_core.da import FilteraxDynamics
@@ -280,7 +280,7 @@ class Ensemble(eqx.Module):
         residual = jnp.ravel((obs.values - predicted) / std)
         start = jnp.zeros(problem.size)
         white = jnp.mean(out.particles_z, axis=0)
-        return Result(
+        return EstimateResult(
             estimate={STATE: unravel(means[-1])},
             white=white,
             covariance=None,
@@ -297,7 +297,7 @@ class Ensemble(eqx.Module):
         )
 
 
-class Variational(eqx.Module):
+class VariationalMethod(eqx.Module):
     """vardax's 4D-Var on a problem whose one unknown is the initial state.
 
     The problem's model is driven through ``sesmax_core.da.VardaxForwardModel``,
@@ -309,14 +309,14 @@ class Variational(eqx.Module):
     mask and a diagonal error that is the same at every step. The prior of
     ``"state"`` gives the background and a diagonal background covariance.
     ``WeakFourDVar`` also needs ``model_err_cov_op`` in ``settings``; its model
-    errors come back as ``Result.estimate["model_error"]``, shape
+    errors come back as ``EstimateResult.estimate["model_error"]``, shape
     ``(N, D_x)`` with ``N`` the last step.
 
     vardax reports no status or step count, so ``converged`` says only that
     the analysis is finite and ``n_evaluations`` is 0. ``cost_end`` is the
     problem's cost at the analysed initial state, without model error.
 
-    A retrieval (a window of one time, ``Window.at``, with or without a
+    A retrieval (a window of one time, ``TimeWindow.at``, with or without a
     model) has no window of steps for 4D-Var, so it is refused; its cost is
     the same least-squares cost, which ``Minimise`` and ``LeastSquares``
     solve.
@@ -333,12 +333,12 @@ class Variational(eqx.Module):
     variational: Any = eqx.field(static=True)
     settings: Mapping[str, Any] = eqx.field(default_factory=dict)
 
-    def __call__(self, problem: Problem) -> Result:
+    def __call__(self, problem: Problem) -> EstimateResult:
         """Solve the problem: the analysed initial state, and the model error."""
         if problem.model is None or problem.window.single:
             raise ValueError(
-                "Variational runs vardax's 4D-Var over a window of steps of a "
-                "model; a retrieval at one time (Window.at) is solved by "
+                "VariationalMethod runs vardax's 4D-Var over a window of steps of a "
+                "model; a retrieval at one time (TimeWindow.at) is solved by "
                 "Minimise or LeastSquares."
             )
         try:
@@ -347,33 +347,35 @@ class Variational(eqx.Module):
             from sesmax_core.da import VardaxForwardModel
         except ImportError as exc:
             raise ImportError(
-                "Variational needs vardax: install sesmax-experiment[da]."
+                "VariationalMethod needs vardax: install sesmax-experiment[da]."
             ) from exc
         unknowns = problem.resolved_unknowns()
         if list(unknowns) != [STATE]:
             raise ValueError(
-                "Variational estimates the initial state only: give "
+                "VariationalMethod estimates the initial state only: give "
                 f"unknowns={{'state': ...}}, not {sorted(unknowns)}."
             )
         steps = problem.window._on_grid()
         if steps is None or len(set(steps)) != len(steps):
             raise ValueError(
-                "Variational needs a window on the step grid: n_steps, or ts "
+                "VariationalMethod needs a window on the step grid: n_steps, or ts "
                 "that each fall on a different step of dt."
             )
         sets = problem.observation_sets()
         if len(sets) != 1 or not isinstance(sets[0], Observations):
-            raise ValueError("Variational needs one set of Observations.")
+            raise ValueError("VariationalMethod needs one set of Observations.")
         obs = sets[0]
         n_obs = obs.values.shape[-1]
         if obs.std.ndim == 2 and obs.std.shape[0] != 1:
-            raise ValueError("Variational needs an observation error constant in time.")
+            raise ValueError(
+                "VariationalMethod needs an observation error constant in time."
+            )
         std = obs.std[0] if obs.std.ndim == 2 else obs.std
         variance = jnp.broadcast_to(std, (n_obs,)) ** 2
 
         prior = unknowns[STATE]
         if not isinstance(prior, Gaussian):
-            raise ValueError("Variational needs a Gaussian prior on the state.")
+            raise ValueError("VariationalMethod needs a Gaussian prior on the state.")
         flat, unravel = ravel_pytree(problem.state)
         mean = jnp.broadcast_to(ravel_pytree(prior.mean)[0], flat.shape)
         std = jnp.broadcast_to(ravel_pytree(prior.std)[0], flat.shape)
@@ -406,7 +408,7 @@ class Variational(eqx.Module):
         estimate = {STATE: unravel(x0)}
         if weak:
             estimate["model_error"] = analysis[1][0]
-        return Result(
+        return EstimateResult(
             estimate=estimate,
             white=white,
             covariance=None,

@@ -1,4 +1,4 @@
-"""Twin experiments and the diagnostics of a Result (sesmax#274).
+"""Twin experiments and the diagnostics of an EstimateResult (sesmax#274).
 
 The Lorenz-96 twin of ``tests/support/lorenz96_twin.py``: the truth is
 Lorenz-96 with F = 8 from the spun-up state, and the joint problem assimilates
@@ -18,10 +18,10 @@ from lorenz96_twin import N_Y, WINDOW, twin as lorenz96_twin
 
 from sesmax_core.train import rollout
 from sesmax_experiment.problem import (
+    EstimateResult,
     Gaussian,
     Minimise,
     Problem,
-    Result,
     TwinResult,
     estimate,
     twin,
@@ -158,7 +158,7 @@ class TestDiagnose:
 
 
 def test_a_result_without_residuals_gives_the_cost_summaries():
-    result = Result(
+    result = EstimateResult(
         estimate={},
         white=jnp.zeros(0),
         covariance=None,
@@ -185,7 +185,7 @@ def test_chi2_of_a_linear_problem_is_the_innovation_statistic():
         d = jax.random.normal(key_d, (6,))
         # minimum of 1/2 |w|^2 + 1/2 |d - J w|^2
         white = jnp.linalg.solve(jnp.eye(3) + jacobian.T @ jacobian, jacobian.T @ d)
-        result = Result(
+        result = EstimateResult(
             estimate={},
             white=white,
             covariance=None,

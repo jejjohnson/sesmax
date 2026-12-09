@@ -13,11 +13,11 @@ import jax
 import jax.numpy as jnp
 
 from sesmax_core.train import rollout
-from sesmax_experiment.problem import Observations, Window
+from sesmax_experiment.problem import Observations, TimeWindow
 from sesmax_testing import L96State, Lorenz96
 
 
-WINDOW = Window(dt=0.05, n_steps=20)
+WINDOW = TimeWindow(dt=0.05, n_steps=20)
 N_Y = 400
 
 

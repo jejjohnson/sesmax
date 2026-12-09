@@ -39,7 +39,7 @@ from sesmax_experiment.problem import (
     Minimise,
     Observations,
     Problem,
-    Window,
+    TimeWindow,
     estimate,
 )
 from sesmax_experiment.run import ChunkFrame, RunStopped, every_chunks
@@ -272,7 +272,7 @@ def test_a_run_and_an_estimate_write_the_same_record(tmp_path):
         problem = Problem(
             model=Lorenz96.create(F=7.0),
             state=state,
-            window=Window(dt=0.05, n_steps=3),
+            window=TimeWindow(dt=0.05, n_steps=3),
             observations=Observations(
                 values=seen, std=0.5, operator=lambda s: s.x[::2]
             ),
