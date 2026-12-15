@@ -343,7 +343,7 @@ With [uv](https://docs.astral.sh/uv/) installed:
 
 ```bash
 make install    # every package and dependency group, plus the pre-commit hooks
-make test       # every test and doctest
+make test       # the unit tier: tests and doctests
 make lint       # ruff on the whole repository
 make typecheck  # ty on packages/*/src and scripts
 make docs       # build the documentation site into public/

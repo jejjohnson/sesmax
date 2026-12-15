@@ -185,8 +185,10 @@ strict_markers = true
 xfail_strict = true
 filterwarnings = ["error", "ignore::DeprecationWarning"]
 markers = [
-    "slow: takes over ~1 s; deselect with -m 'not slow'",
-    "integration: end-to-end workflows, optional dependencies, external tools",
+    "docs: reads a README, a docs page, a notebook or a skill card",
+    "slow: correct but over the 5 s unit budget; runs after the merge",
+    "integration: an end-to-end workflow, or several stack libraries together; runs after the merge",
+    "validation: compares with a reference outside the repository; runs weekly",
 ]
 # The moved gridax tests share one input module (grids, masks and fields),
 # which sits on the path as ``gridax_inputs``; the ocean's tests read their
@@ -199,20 +201,49 @@ pythonpath = [
     "packages/sesmax-param/tests/support",
 ]
 # importlib mode lets two packages each have a tests/test_public_api.py.
-addopts = """\
-    --import-mode=importlib \
-    --doctest-modules \
-    --cov=sesmax_core \
-    --cov=sesmax_experiment \
-    --cov=sesmax_ocean \
-    --cov=sesmax_param \
-    --cov=sesmax_testing \
-    --cov=sesmax \
-    --cov-report=term-missing \
-    --cov-report=xml:coverage.xml\
-"""
+addopts = "--import-mode=importlib --doctest-modules"
+
+# What this repository's CI does differently from the rest of the stack; the
+# options are listed in .github/scripts/ci.py.
+[tool.geostack.ci]
+pytest = ["-n", "auto", "--dist", "loadfile"]
+jax-cache = true
+
+# One lane per package, as the old test jobs were: a change runs the packages it
+# can reach (ci_paths.py reads the imports), each in a runner of its own.
+[[tool.geostack.ci.lanes]]
+name = "workspace"
+paths = ["tests"]
+
+[[tool.geostack.ci.lanes]]
+name = "sesmax-core"
+paths = ["packages/sesmax-core/tests", "packages/sesmax-core/src/sesmax_core"]
+
+[[tool.geostack.ci.lanes]]
+name = "sesmax-experiment"
+paths = ["packages/sesmax-experiment/tests", "packages/sesmax-experiment/src/sesmax_experiment"]
+
+[[tool.geostack.ci.lanes]]
+name = "sesmax-ocean"
+paths = ["packages/sesmax-ocean/tests", "packages/sesmax-ocean/src/sesmax_ocean"]
+
+[[tool.geostack.ci.lanes]]
+name = "sesmax-param"
+paths = ["packages/sesmax-param/tests", "packages/sesmax-param/src/sesmax_param"]
+
+[[tool.geostack.ci.lanes]]
+name = "sesmax-testing"
+paths = ["packages/sesmax-testing/tests", "packages/sesmax-testing/src/sesmax_testing"]
 
 [tool.coverage.run]
+source = [
+    "packages/sesmax/src/sesmax",
+    "packages/sesmax-core/src/sesmax_core",
+    "packages/sesmax-experiment/src/sesmax_experiment",
+    "packages/sesmax-ocean/src/sesmax_ocean",
+    "packages/sesmax-param/src/sesmax_param",
+    "packages/sesmax-testing/src/sesmax_testing",
+]
 omit = ["tests/*", "packages/*/tests/*"]
 
 [tool.coverage.report]

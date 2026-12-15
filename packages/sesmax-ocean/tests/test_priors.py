@@ -232,7 +232,7 @@ def test_the_prior_is_the_default_of_a_problem_and_a_fit_improves_on_it() -> Non
         background = model.apply_boundary_conditions(
             BarotropicQGState(potential_vorticity=truth.potential_vorticity + noise)
         )
-        window = problem.Window(dt=3600.0, n_steps=4)
+        window = problem.TimeWindow(dt=3600.0, n_steps=4)
 
         def operator(state: BarotropicQGState) -> jax.Array:
             return state.potential_vorticity[1:-1, 1:-1].ravel()

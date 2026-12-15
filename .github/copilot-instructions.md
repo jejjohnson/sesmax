@@ -15,7 +15,7 @@ The rules for every project:
 
 - Every docstring `Examples:` block runs (`--doctest-modules`): the expected
   output must be what the code prints.
-- Before committing, from the repo root: `make test`,
+- Before committing, from the repo root: `make test`, `make test-docs`,
   `uv run --group lint ruff check .`, `uv run --group lint ruff format --check .`,
   `make typecheck`; `make capabilities` after a public API change. Lint the
   whole repo, never a subdirectory.

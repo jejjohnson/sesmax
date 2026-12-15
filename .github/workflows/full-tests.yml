@@ -1,48 +1,26 @@
-name: Full Tests (slow + integration)
+name: Full tests
 
-# The PR job (ci.yml) runs only the fast tier (`-m "not slow and not integration"`). This workflow
-# runs the complete suite, including the slow gradient-through-integration
-# tests, on demand and once a week.
+# Once a week: every tier, validation included, on the lowest and the newest
+# Python, and on macOS where [tool.geostack.ci] asks for it. A failure files an
+# issue, as on main.
+#
+# Synced from pypackage_template; change it there.
+
 on:
-  workflow_dispatch:
-    inputs:
-      marker:
-        description: >-
-          pytest -m expression to select tests (default: the full suite).
-          Examples: "slow", "integration", "slow and not integration".
-        required: false
-        default: ""
   schedule:
-    - cron: "0 5 * * 1"
+    - cron: "0 4 * * 6"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  full-test:
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        python-version: ["3.12", "3.13"]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v7
-        with:
-          python-version: ${{ matrix.python-version }}
-      - name: Install dependencies
-        run: uv sync --group dev
-      - name: Run the full test suite with coverage
-        env:
-          MARKER: ${{ inputs.marker }}
-        run: |
-          if [ -n "$MARKER" ]; then
-            uv run pytest -n auto --dist loadfile --durations=25 -m "$MARKER"
-          else
-            uv run pytest -n auto --dist loadfile --durations=25
-          fi
-      - name: Upload coverage report
-        if: matrix.python-version == '3.12'
-        uses: actions/upload-artifact@v7
-        with:
-          name: coverage-report-full
-          path: coverage.xml
+  tests:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    secrets: inherit
+    with:
+      weekly: true

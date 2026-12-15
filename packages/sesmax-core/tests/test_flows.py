@@ -335,8 +335,9 @@ class TestOptionalExtraIsExercisedInCi:
 
     # sesmax installs every optional extra through the workspace's dev group
     # (somax put ``--extra flows`` on each ``uv sync`` line instead), so the
-    # check is: each test workflow syncs the dev group, and the dev group
-    # installs sesmax-core with the flows extra.
+    # check is: the test workflows run the tiers through the stack's runner,
+    # whose lanes sync the dev group, and the dev group installs sesmax-core
+    # with the flows extra.
     def root(self):
         from pathlib import Path
 
@@ -355,11 +356,11 @@ class TestOptionalExtraIsExercisedInCi:
         import tomllib
 
         for path in self.workflows():
-            syncs = [
-                line for line in path.read_text().splitlines() if "uv sync" in line
-            ]
-            assert any("--group dev" in line for line in syncs), path.name
+            assert "run-tier" in path.read_text() or "ci.yml" in path.read_text()
         config = tomllib.loads((self.root() / "pyproject.toml").read_text())
+        ci = config.get("tool", {}).get("geostack", {}).get("ci", {})
+        sync = ci.get("sync", ["--group", "dev"])
+        assert sync[-2:] == ["--group", "dev"], sync
         dev = config["dependency-groups"]["dev"]
         core = [dep for dep in dev if dep.startswith("sesmax-core[")]
         assert core, dev
