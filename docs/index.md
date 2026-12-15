@@ -90,5 +90,5 @@ From source, with [uv](https://docs.astral.sh/uv/):
 ```bash
 git clone https://github.com/jejjohnson/sesmax.git
 cd sesmax
-make install
+uv run poe install
 ```

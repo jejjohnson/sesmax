@@ -47,7 +47,7 @@ class MaxValueMonitor(BaseMonitor):
 
 ## 3. Export and document it
 
-Add the name to `__all__` in `_src/monitor/__init__.py` and in `sesmax_experiment/monitor.py`. `docs/api/experiment_monitor.md` renders it from there; if it is a built-in, update the row in `docs/api/index.md`, and add it to `default_monitors()` only if every run should have it. Then run `make capabilities`.
+Add the name to `__all__` in `_src/monitor/__init__.py` and in `sesmax_experiment/monitor.py`. `docs/api/experiment_monitor.md` renders it from there; if it is a built-in, update the row in `docs/api/index.md`, and add it to `default_monitors()` only if every run should have it. Then run `uv run poe capabilities`.
 
 ## 4. Test it
 
