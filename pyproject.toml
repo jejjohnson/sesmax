@@ -209,6 +209,32 @@ addopts = "--import-mode=importlib --doctest-modules"
 pytest = ["-n", "auto", "--dist", "loadfile"]
 jax-cache = true
 
+# One lane per package, as the old test jobs were: a change runs the packages it
+# can reach (ci_paths.py reads the imports), each in a runner of its own.
+[[tool.geostack.ci.lanes]]
+name = "workspace"
+paths = ["tests"]
+
+[[tool.geostack.ci.lanes]]
+name = "sesmax-core"
+paths = ["packages/sesmax-core/tests", "packages/sesmax-core/src/sesmax_core"]
+
+[[tool.geostack.ci.lanes]]
+name = "sesmax-experiment"
+paths = ["packages/sesmax-experiment/tests", "packages/sesmax-experiment/src/sesmax_experiment"]
+
+[[tool.geostack.ci.lanes]]
+name = "sesmax-ocean"
+paths = ["packages/sesmax-ocean/tests", "packages/sesmax-ocean/src/sesmax_ocean"]
+
+[[tool.geostack.ci.lanes]]
+name = "sesmax-param"
+paths = ["packages/sesmax-param/tests", "packages/sesmax-param/src/sesmax_param"]
+
+[[tool.geostack.ci.lanes]]
+name = "sesmax-testing"
+paths = ["packages/sesmax-testing/tests", "packages/sesmax-testing/src/sesmax_testing"]
+
 [tool.coverage.run]
 source = [
     "packages/sesmax/src/sesmax",
