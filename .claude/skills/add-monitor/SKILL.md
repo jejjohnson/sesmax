@@ -51,7 +51,7 @@ Add the name to `__all__` in `_src/monitor/__init__.py` and in `sesmax_experimen
 
 ## 4. Test it
 
-Tests join `packages/sesmax-experiment/tests/test_monitor.py`, using its lightweight fakes rather than an integration, so they stay in the fast tier. Check the quiet case, the triggering case with its `reason`, and each hook you overrode.
+Tests join `packages/sesmax-experiment/tests/test_monitor.py`, using its lightweight fakes rather than an integration, so they stay in the unit tier. Check the quiet case, the triggering case with its `reason`, and each hook you overrode.
 
 ```bash
 uv run pytest --no-cov packages/sesmax-experiment/tests/test_monitor.py -v

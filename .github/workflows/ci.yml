@@ -1,266 +1,184 @@
 name: Tests
 
+# The test tiers of the stack, the same file in every repository:
+#   unit        unmarked tests, at most 5 s each    pull requests
+#   docs        read a README, a page or a notebook pull requests
+#   extended    slow and integration tests          pushes to main, or the ci:full label
+#   validation  against an outside reference        weekly (full-tests.yml)
+#
+# `scope` decides from the changed paths which of them a pull request runs, and
+# a pull request that another one is stacked on leaves its tests to the top.
+# What differs between repositories is in [tool.geostack.ci] in pyproject.toml.
+#
+# For every tier but validation, on any branch:
+#   gh workflow run ci.yml --ref <branch>
+# The ci:full label counts from the next push, or from a re-run.
+#
+# Synced from pypackage_template; change it there.
+
 on:
   push:
     branches: [main]
-  pull_request:
+  pull_request: # every base, so the top of a stack is tested
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      weekly:
+        type: boolean
+        default: false
+
+# A push to a pull request cancels its older run; runs on main never cancel.
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
-# A new push to a pull request cancels the run of its previous commit; runs on
-# main are never cancelled, so every merged commit is tested.
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
-  # Decide which packages' tests run, and on which Python versions.
-  #
-  # On main every package runs on 3.12 and 3.13. On a pull request only the
-  # packages its changes can reach run, on 3.13. A package's tests run when its
-  # own sources, tests or pyproject change, or those of a package they import:
-  #   - shared config (pyproject.toml, uv.lock, .python-version, this workflow),
-  #     sesmax-core or sesmax-testing runs every package (every package's tests
-  #     import the core, and the core's tests import sesmax_testing's toys);
-  #   - sesmax-param runs param, experiment and ocean;
-  #   - sesmax-ocean runs ocean and experiment (experiment's tests run ocean
-  #     models);
-  #   - sesmax-experiment runs experiment.
-  # The workspace checks (tests/: tiers, the capability index, the docs build
-  # script, the ocean run configs) run on any change to a package, tests/,
-  # scripts/ or the docs configuration. A README, a CHANGELOG or a docs page
-  # alone runs no tests.
-  changes:
-    runs-on: ubuntu-latest
+  scope:
+    uses: ./.github/workflows/stack-top.yml
     permissions:
       contents: read
       pull-requests: read
-    outputs:
-      matrix: ${{ steps.select.outputs.matrix }}
-      any: ${{ steps.select.outputs.any }}
-      root: ${{ steps.select.outputs.root }}
-    steps:
-      - name: Classify changed paths
-        id: filter
-        if: github.event_name == 'pull_request'
-        uses: dorny/paths-filter@v4
-        with:
-          filters: |
-            shared:
-              - pyproject.toml
-              - uv.lock
-              - .python-version
-              - .github/workflows/ci.yml
-            core:
-              - packages/sesmax-core/src/**
-              - packages/sesmax-core/tests/**
-              - packages/sesmax-core/pyproject.toml
-            testing:
-              - packages/sesmax-testing/src/**
-              - packages/sesmax-testing/tests/**
-              - packages/sesmax-testing/pyproject.toml
-            param:
-              - packages/sesmax-param/src/**
-              - packages/sesmax-param/tests/**
-              - packages/sesmax-param/pyproject.toml
-            ocean:
-              - packages/sesmax-ocean/src/**
-              - packages/sesmax-ocean/tests/**
-              - packages/sesmax-ocean/configs/**
-              - packages/sesmax-ocean/pyproject.toml
-            experiment:
-              - packages/sesmax-experiment/src/**
-              - packages/sesmax-experiment/tests/**
-              - packages/sesmax-experiment/pyproject.toml
-            root:
-              - packages/*/src/**
-              - packages/*/pyproject.toml
-              - packages/sesmax-ocean/configs/**
-              - tests/**
-              - scripts/**
-              - docs/api/capabilities.md
-              - docs/myst.yml
-              - mkdocs.yml
-      - name: Select packages and Python versions
-        id: select
-        env:
-          EVENT: ${{ github.event_name }}
-          SHARED: ${{ steps.filter.outputs.shared }}
-          CORE: ${{ steps.filter.outputs.core }}
-          TESTING: ${{ steps.filter.outputs.testing }}
-          PARAM: ${{ steps.filter.outputs.param }}
-          OCEAN: ${{ steps.filter.outputs.ocean }}
-          EXPERIMENT: ${{ steps.filter.outputs.experiment }}
-          ROOT: ${{ steps.filter.outputs.root }}
-        run: |
-          all="sesmax-core sesmax-testing sesmax-param sesmax-ocean sesmax-experiment"
-          root="false"
-          if [[ "$EVENT" != "pull_request" ]]; then
-            packages="$all"
-            pythons="3.12 3.13"
-            root="true"
-          elif [[ "$SHARED" == "true" || "$CORE" == "true" || "$TESTING" == "true" ]]; then
-            packages="$all"
-            pythons="3.13"
-            root="true"
-          else
-            packages=""
-            [[ "$PARAM" == "true" ]] && packages+=" sesmax-param sesmax-ocean sesmax-experiment"
-            [[ "$OCEAN" == "true" ]] && packages+=" sesmax-ocean sesmax-experiment"
-            [[ "$EXPERIMENT" == "true" ]] && packages+=" sesmax-experiment"
-            [[ "$ROOT" == "true" ]] && root="true"
-            pythons="3.13"
-          fi
-          matrix=$(jq -cn --arg pkgs "$packages" --arg pys "$pythons" '
-            ($pkgs | split(" ") | map(select(length > 0)) | unique) as $p
-            | ($pys | split(" ")) as $v
-            | {include: [$p[] as $pkg | $v[] as $py | {package: $pkg, python: $py}]}')
-          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
-          if [[ $(jq '.include | length' <<< "$matrix") -gt 0 ]]; then
-            echo "any=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "any=false" >> "$GITHUB_OUTPUT"
-          fi
-          echo "root=$root" >> "$GITHUB_OUTPUT"
-          echo "Selected: $matrix; workspace checks: $root"
+    with:
+      weekly: ${{ inputs.weekly || false }}
 
-  # One job per package and Python version, in parallel: the package's tests
-  # and the doctests of its sources, fast tier only (the slow and integration
-  # tiers run in full-tests.yml). pytest-xdist spreads the files over the
-  # runner's cores; --dist loadfile keeps a file on one worker, so its tests
-  # share JAX's compile cache and its module fixtures. The log lists every
-  # test over a second, which belongs in the slow tier. Each job measures and gates the coverage of its own
-  # package, at the workspace's fail_under.
-  test:
-    name: test (${{ matrix.package }}, ${{ matrix.python }})
-    needs: changes
-    if: needs.changes.outputs.any == 'true'
-    runs-on: ubuntu-latest
+  unit:
+    name: unit (${{ matrix.label }}, ${{ matrix.python }}, ${{ matrix.os }})
+    needs: scope
+    if: needs.scope.outputs.unit != '[]'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.changes.outputs.matrix) }}
+      matrix:
+        include: ${{ fromJSON(needs.scope.outputs.unit) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/run-tier
+        with:
+          tier: unit
+          job: ${{ toJSON(matrix) }}
+          changed-tests: ${{ needs.scope.outputs.changed-tests }}
+          packages: ${{ needs.scope.outputs.packages }}
+
+  docs:
+    name: docs (${{ matrix.label }}, ${{ matrix.python }}, ${{ matrix.os }})
+    needs: scope
+    if: needs.scope.outputs.docs != '[]'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.scope.outputs.docs) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/run-tier
+        with:
+          tier: docs
+          job: ${{ toJSON(matrix) }}
+          packages: ${{ needs.scope.outputs.packages }}
+
+  extended:
+    name: extended (${{ matrix.label }}, ${{ matrix.python }}, ${{ matrix.os }})
+    needs: scope
+    if: needs.scope.outputs.extended != '[]'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.scope.outputs.extended) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/run-tier
+        with:
+          tier: extended
+          job: ${{ toJSON(matrix) }}
+          packages: ${{ needs.scope.outputs.packages }}
+
+  validation:
+    name: validation (${{ matrix.label }}, ${{ matrix.python }}, ${{ matrix.os }})
+    needs: scope
+    if: needs.scope.outputs.validation != '[]'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.scope.outputs.validation) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/run-tier
+        with:
+          tier: validation
+          job: ${{ toJSON(matrix) }}
+          packages: ${{ needs.scope.outputs.packages }}
+
+  coverage:
+    needs: [scope, unit]
+    if: needs.scope.outputs.coverage == 'true'
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
         with:
-          python-version: ${{ matrix.python }}
-          enable-cache: true
-      - name: Install dependencies
-        # The dev group installs every workspace package (as editable members).
-        run: uv sync --group dev
-      # Most of a fast test's time is JAX compiling a model. JAX's persistent
-      # compilation cache keeps the compiled programs between runs; an entry is
-      # keyed by the program and the JAX version, so a stale one is never used.
-      - name: Restore the JAX compilation cache
-        uses: actions/cache@v6
+          python-version: ${{ needs.scope.outputs.python }}
+      - uses: actions/download-artifact@v8
         with:
-          path: ${{ runner.temp }}/jax-cache
-          key: jax-${{ matrix.package }}-${{ matrix.python }}-${{ hashFiles('uv.lock') }}-${{ github.sha }}
-          restore-keys: |
-            jax-${{ matrix.package }}-${{ matrix.python }}-${{ hashFiles('uv.lock') }}-
-            jax-${{ matrix.package }}-${{ matrix.python }}-
-      - name: Run tests with coverage
-        env:
-          PACKAGE: ${{ matrix.package }}
-          JAX_COMPILATION_CACHE_DIR: ${{ runner.temp }}/jax-cache
-          JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS: "0"
-          JAX_PERSISTENT_CACHE_MIN_ENTRY_SIZE_BYTES: "0"
-        run: |
-          module="${PACKAGE//-/_}"
-          uv run pytest -m "not slow and not integration" \
-            -o addopts="--import-mode=importlib --doctest-modules" \
-            -n auto --dist loadfile \
-            --durations=0 --durations-min=1.0 \
-            --cov="$module" \
-            --cov-report=term-missing \
-            --cov-report=xml:coverage.xml \
-            "packages/$PACKAGE/tests" "packages/$PACKAGE/src/$module"
-      - name: Upload coverage report
-        if: matrix.python == '3.13'
-        uses: actions/upload-artifact@v7
+          pattern: ci-unit-*
+          path: ci-reports
+          merge-multiple: true
+      - name: Combine and check the floor
+        run: uv run --script .github/scripts/ci.py coverage
+      - uses: codecov/codecov-action@v7
+        if: ${{ !cancelled() }}
         with:
-          name: coverage-${{ matrix.package }}
-          path: coverage.xml
-      - name: Upload coverage to Codecov
-        if: matrix.python == '3.13'
-        uses: codecov/codecov-action@v7
-        with:
-          files: ./coverage.xml
-          flags: ${{ matrix.package }}
+          files: coverage.xml
+          token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: false
 
-  # The workspace checks in tests/: the tiers, the capability index, the docs
-  # build script and the ocean run configs.
-  workspace:
-    name: test (workspace)
-    needs: changes
-    if: needs.changes.outputs.root == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v7
-        with:
-          python-version: "3.13"
-          enable-cache: true
-      - name: Install dependencies
-        run: uv sync --group dev
-      - name: Run the workspace checks
-        run: |
-          uv run pytest -m "not slow and not integration" \
-            -o addopts="--import-mode=importlib --doctest-modules" \
-            -n auto --dist loadfile tests
-
-  # One stable check that summarises the matrix: it passes when every selected
-  # test job passed, or when the change needed no tests.
-  tests-passed:
+  # One stable check for the whole workflow: a job that was not needed passes.
+  passed:
     name: Tests passed
-    if: always()
-    needs: [changes, test, workspace]
+    if: ${{ always() }}
+    needs: [scope, unit, docs, extended, validation, coverage]
     runs-on: ubuntu-latest
     steps:
-      - name: Check the test jobs
+      - name: Check the jobs
         env:
-          CHANGES: ${{ needs.changes.result }}
-          TEST: ${{ needs.test.result }}
-          WORKSPACE: ${{ needs.workspace.result }}
+          RESULTS: ${{ toJSON(needs) }}
         run: |
-          echo "changes: $CHANGES, test: $TEST, workspace: $WORKSPACE"
-          [[ "$CHANGES" == "success" ]] || exit 1
-          [[ "$TEST" == "success" || "$TEST" == "skipped" ]] || exit 1
-          [[ "$WORKSPACE" == "success" || "$WORKSPACE" == "skipped" ]] || exit 1
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$RESULTS"
+          jq -e 'all(.[]; .result == "success" or .result == "skipped")
+            and .scope.result == "success"' <<< "$RESULTS"
 
-  # Each package installed alone into a clean venv, with no workspace around
-  # it: proves its base install is complete, that it imports no package above
-  # its tier (docs/design/sesmax_workspace.md), and that no optional extra
-  # is pulled in. The stack's git pins only resolve together with the
-  # workspace's override-dependencies (gaussx, pipekit), so those are passed
-  # in, read from the root pyproject.toml.
-  bare-install:
+  # A failure on main files an issue, and the next run that passes the same
+  # tier in the same environment closes it.
+  issue:
+    needs: [scope, unit, docs, extended, validation]
+    if: >-
+      always() && needs.scope.result == 'success' && github.ref == 'refs/heads/main'
+      && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        package:
-          - {dist: sesmax-core, module: sesmax_core}
-          - {dist: sesmax-experiment, module: sesmax_experiment}
-          - {dist: sesmax-ocean, module: sesmax_ocean}
-          - {dist: sesmax-param, module: sesmax_param}
-          - {dist: sesmax-testing, module: sesmax_testing}
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
+      - uses: actions/download-artifact@v8
         with:
-          python-version: "3.12"
-      - name: Install ${{ matrix.package.dist }} alone
-        run: |
-          python -c "import tomllib; print('\n'.join(tomllib.load(open('pyproject.toml', 'rb'))['tool']['uv']['override-dependencies']))" > overrides.txt
-          uv venv bare
-          uv pip install --python bare ./packages/${{ matrix.package.dist }} --override overrides.txt
-      # flowjax is not in the list: sesmax-core's base install brings it in
-      # through gauss-flows-maps (the constrained-parameter maps, sesmax#340).
-      - name: Import ${{ matrix.package.module }}; no optional extra present
-        run: >-
-          bare/bin/python -c "import importlib.util as u, ${{ matrix.package.module }};
-          extras = ['xarray', 'zarr', 'orbax', 'filterax', 'vardax', 'cyclopts', 'loguru', 'geonnax'];
-          present = [m for m in extras if u.find_spec(m)];
-          assert not present, present"
+          pattern: ci-*
+          path: ci-reports
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          JOBS: |
+            ${{ needs.scope.outputs.unit }}
+            ${{ needs.scope.outputs.docs }}
+            ${{ needs.scope.outputs.extended }}
+            ${{ needs.scope.outputs.validation }}
+        run: uv run --script .github/scripts/ci.py issue "$JOBS"

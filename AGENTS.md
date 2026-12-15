@@ -192,7 +192,7 @@ Most rules here are tests, so CI tells you when one breaks. Read a test's docstr
 | The `bare-install` job in `ci.yml` | Each package installs and imports alone, with no workspace around it |
 | `--doctest-modules` on each package's sources (`addopts`) | Every docstring `Examples:` block runs and prints what it says |
 | `filterwarnings = ["error", …]` | A warning in a test is a failure (deprecation warnings excepted) |
-| `[tool.coverage.report] fail_under = 30` | Coverage in every coverage-enabled run: of each package alone in its CI job, of all packages together in `make test-cov`; deliberately low to start, raised as the moved code gains tests |
+| `[tool.coverage.report] fail_under` | Coverage of the unit tier in CI, of all packages together; deliberately low to start, raised as the moved code gains tests |
 | `strict_markers = true` | Only the registered tier markers (`slow`, `integration`) exist |
 | ruff (`select = E, F, I, UP, B, SIM, RUF`), ty | Lint (the whole repo, notebook code cells included), format, types on `packages/*/src` and `scripts` |
 
@@ -220,8 +220,11 @@ Always run Python tools through `uv run` (never the system Python); `git`,
 
 ```bash
 make install              # uv sync --all-packages --all-groups + pre-commit hooks
-make test                 # every test + doctests, no coverage (fast)
-make test-cov             # the same with coverage and its gate (what CI runs)
+make test                 # the unit tier: unmarked tests and doctests, no coverage
+make test-docs            # the tests that read a README, a page or a notebook
+make test-extended        # the slow and integration tests (CI runs them after the merge)
+make test-all             # every tier
+make test-cov             # every test with coverage and its gate
 make lint                 # ruff check .   (entire repo)
 make format               # ruff format . && ruff check --fix .
 make typecheck            # ty check packages/*/src scripts (what CI runs)
@@ -243,42 +246,30 @@ uv run pytest --no-cov tests/test_workspace.py -v
 
 ### Test tiers
 
-The markers are registered in `pyproject.toml` (`strict_markers = true`):
+The tiers, their names and the workflows are the same in every repository of the stack; the rules are in geostack's [testing strategy](https://github.com/jejjohnson/geostack/blob/main/docs/design/testing_strategy.md). The markers are registered in `pyproject.toml` (`strict_markers = true`).
 
-- **Unmarked (fast):** unit tests and doctests, each well under a second.
-- **`@pytest.mark.slow`:** a test over ~1 s (a large sweep, a long fit). For
-  a parametrised test, mark only the expensive cases
-  (`pytest.param(..., marks=pytest.mark.slow)`).
-- **`@pytest.mark.integration`:** end-to-end workflows, optional
-  dependencies, external tools.
+- **Unmarked (unit):** unit tests and doctests, offline and deterministic, at most 5 s each. CI fails an unmarked test that takes longer when the pull request changes its file, and lists the others in the job summary, because the first test to need a compiled JAX function pays for it.
+- **`@pytest.mark.docs`:** reads a README, a docs page, a notebook or a skill card. A docs-only pull request runs only these, so CI fails an unmarked test that opens such a file.
+- **`@pytest.mark.slow`:** correct but over 5 s (a large sweep, a long fit). Make it smaller first. For a parametrised test, mark only the expensive cases (`pytest.param(..., marks=pytest.mark.slow)`).
+- **`@pytest.mark.integration`:** an end-to-end workflow, an optional dependency or external tool, or several stack libraries together.
+- **`@pytest.mark.validation`:** compares with a reference outside the repository. None here yet.
 
-The CI log lists every fast-tier test over a second (`--durations-min=1.0`);
-mark one `slow` when it takes two seconds or more on CI, where the first test
-of a file also pays for JAX's compile. The ocean's `test_reference.py` files
-stay in the fast tier however long they take, because they are the gate that
-keeps the models' numbers equal to their reference arrays.
+Every test whose name starts with `test_grad` is tagged `slow` automatically (`packages/sesmax-core/tests/conftest.py`, as in somax).
 
-Every test whose name starts with `test_grad` is tagged `slow` automatically
-(`packages/sesmax-core/tests/conftest.py`, as in somax). CI ("Tests",
-`ci.yml`) runs the fast tier (`-m "not slow and not integration"`) with one
-job per package, each measuring its own package's coverage and running its
-test files in parallel with pytest-xdist (`-n auto --dist loadfile`). On main every package runs on Python 3.12 and 3.13. On a
-pull request only the packages a change can reach run, on 3.13: a change to
-the shared config, sesmax-core or sesmax-testing runs every package, a change
-to sesmax-param runs param, ocean and experiment, a change to sesmax-ocean
-runs ocean and experiment, and a change to sesmax-experiment runs experiment.
-The `changes` job in `ci.yml` holds these rules; when a package's tests start
-importing another package, add the edge there. The workspace checks in
-`tests/` run as their own job, and the "Tests passed" job summarises them all.
-`full-tests.yml` runs every tier on demand and weekly. To run one package's job
-locally:
+| Event | Tiers |
+|---|---|
+| Pull request | unit and docs, by what changed |
+| Pull request with the `ci:full` label | slow and integration too |
+| Push to main, or `gh workflow run ci.yml --ref <branch>` | unit, docs, slow, integration |
+| Weekly (`full-tests.yml`) | all, on the lowest and the newest Python |
+
+The unit tier runs in one lane over the whole workspace with pytest-xdist (`-n auto --dist loadfile`), and only the packages a change can reach run: a change to the shared config, sesmax-core or sesmax-testing runs every package, a change to sesmax-param runs param, ocean and experiment, and so on up the tiers of the workspace. Coverage of the unit tier is gated by `fail_under` in `pyproject.toml`. `environments.yml` installs each package alone, with no workspace around it. A failure on main files an issue labelled `ci-failure`. `uv run --script .github/scripts/ci.py plan origin/main` shows what a branch would run. What differs from other repositories goes in `[tool.geostack.ci]` in `pyproject.toml`; `ci.yml` and the `ci*.py` scripts are synced from pypackage_template and are never edited here.
+
+To run one package's tests locally:
 
 ```bash
-uv run pytest -m "not slow and not integration" -o addopts="--import-mode=importlib --doctest-modules" -n auto --dist loadfile --cov=sesmax_param packages/sesmax-param/tests packages/sesmax-param/src/sesmax_param
+uv run --script .github/scripts/ci.py run unit packages/sesmax-param/tests packages/sesmax-param/src/sesmax_param
 ```
-
-Select the fast tier locally with
-`uv run pytest -m "not slow and not integration"`.
 
 ### Tests that assert on random draws
 
@@ -296,7 +287,7 @@ Models, ensembles and DA tests draw random numbers:
 
 All of these must pass, from the repo root:
 
-1. `make test`: zero failures (doctests included).
+1. `make test` and `make test-docs`: zero failures (doctests included).
 2. `uv run --group lint ruff check .`: the **entire** repo, which includes
    `tests/`, `scripts/` and the code cells of `docs/notebooks/*.ipynb`.
    Never lint a subdirectory: `ruff check packages/sesmax-core/` misses errors CI

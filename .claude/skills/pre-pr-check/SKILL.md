@@ -14,12 +14,11 @@ honestly: what ran, what passed, what was skipped and why.
 uv run --group lint ruff check .          # entire repo: tests/, scripts/, notebook cells
 uv run --group lint ruff format --check .
 make typecheck                            # ty on packages/*/src and scripts (what CI runs)
-make test-cov                             # every test + doctests, with the 90 % coverage gate (what CI runs)
+make test                                 # the unit tier: tests and doctests
+make test-docs                            # the tests that read docs
 ```
 
-`make test` is the same suite without coverage, for quick iterations. For a
-part of the suite, pass `--no-cov` (a subset never reaches the gate):
-`uv run pytest --no-cov tests/<file>.py`.
+For a part of the suite, run it with pytest and `--no-cov`: `uv run pytest --no-cov tests/<file>.py`. CI runs the slow and integration tiers after the merge; add the `ci:full` label to a pull request that touches tests marked `slow` or `integration`. `make test-cov` runs every test with the coverage gate.
 
 ## When the public API changed
 
