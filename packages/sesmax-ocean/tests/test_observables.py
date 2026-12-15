@@ -218,7 +218,7 @@ def test_an_altimeter_point_on_land_reads_nothing() -> None:
             valid=jnp.ones(2, bool),
             observable="ssh",
         )
-        window = problem.Window(dt=1.0, n_steps=2)
+        window = problem.TimeWindow(dt=1.0, n_steps=2)
         reading = problem.observation_operator(observations, model, window)
         h = 100.0 + _field(grid.shape)
         state = NonlinearSW2DState(
