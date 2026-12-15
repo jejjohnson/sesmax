@@ -234,10 +234,10 @@ The commands run from the workspace root:
 ```bash
 git clone https://github.com/jejjohnson/sesmax.git
 cd sesmax
-make install    # every package and dependency group, plus the pre-commit hooks
-make test       # every test and doctest
-make lint       # ruff on the whole repository
-make typecheck  # ty on packages/*/src and scripts
+uv run poe install    # every package and dependency group, plus the pre-commit hooks
+uv run poe test       # every test and doctest
+uv run poe lint       # ruff on the whole repository
+uv run poe typecheck  # ty on packages/*/src and scripts
 ```
 
 [`AGENTS.md`](../../AGENTS.md) holds the rules for contributors and coding agents.

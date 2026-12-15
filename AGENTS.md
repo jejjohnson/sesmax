@@ -36,7 +36,7 @@ Each foundation brings a rule. Breaking one runs fine on your example and fails 
 
 | Foundation | Used for | The rule it brings |
 |---|---|---|
-| **uv workspace** | one lock file and one environment for every package | `make install` (`uv sync --all-packages --all-groups`); a new package is a directory under `packages/`, a `[tool.uv.sources]` entry and a `dev` group entry in the root `pyproject.toml`, and a release-please entry. |
+| **uv workspace** | one lock file and one environment for every package | `uv run poe install` (`uv sync --all-packages --all-groups`); a new package is a directory under `packages/`, a `[tool.uv.sources]` entry and a `dev` group entry in the root `pyproject.toml`, and a release-please entry. |
 | **JAX and Equinox** | every model, term and step | A step is a pure function of state, parameters and forcing that `jit`, `grad` and `vmap` go through; models and states are `eqx.Module`s; shapes and flags are static fields, physical parameters are leaves. |
 | **The stack** (gridax, spectraldiffx, diffrax, integrix, lineax, gaussx, vardax, filterax) | stencils, spectral solves, time stepping, linear algebra, bases, assimilation | Compose them; never re-implement a stencil, a solver or a basis here. |
 | **pytest + `--doctest-modules`** | the suites and every docstring `Examples:` block | An example's expected output is what the code prints; a stale example is a failing test. |
@@ -49,7 +49,7 @@ find out whether it exists:
 1. **Search the capability index.**
    [`docs/api/capabilities.md`](docs/api/capabilities.md) lists every
    public name once, at its public home, grouped by the module that defines
-   it, with a one-line summary. It is generated (`make capabilities`) and
+   it, with a one-line summary. It is generated (`uv run poe capabilities`) and
    checked by `tests/test_capabilities.py`, so it is current.
 2. **Search the stack** in the table below: the upstream libraries already
    own most numerical building blocks.
@@ -168,7 +168,7 @@ The ocean models (phase C2, [`docs/design/sesmax_ocean.md`](docs/design/sesmax_o
 
 - Export a public name from its module's `__all__` and from the package's `__init__.py` (import and `__all__`); both stay sorted (ruff's `RUF022` and `test_all_is_sorted_and_unique` agree on the order).
 - A new public module declares a sorted `__all__`, joins `SUBMODULES` in its package's `tests/test_public_api.py`, and gets its own page in `docs/api/` (a `::: sesmax_core.<module>` block), a `nav` entry in `mkdocs.yml` and a row in `docs/api/index.md`.
-- Run `make capabilities` after any public API change.
+- Run `uv run poe capabilities` after any public API change.
 - Link prose to the API by the **top-level** name (``[`Name`](xref:api#sesmax_core.Name)``), see "Documentation".
 
 ## What enforces them
@@ -211,7 +211,7 @@ Step-by-step recipes for the common jobs live as plain Markdown in `.claude/skil
 | Verify before a PR | `pre-pr-check` |
 | Review a change | `sesmax-review` (+ the read-only `.claude/agents/reuse-reviewer.md` and `correctness-reviewer.md`) |
 | Write a squash commit message | `squash-commit` |
-| Open or link GitHub issues | `report` (write the body), `gh-issue` (file it), `link-gh-issues` (templates in `.github/ISSUE_TEMPLATE/`; `make gh-labels`, `gh-sub`, `gh-block`, `gh-show`) |
+| Open or link GitHub issues | `report` (write the body), `gh-issue` (file it), `link-gh-issues` (templates in `.github/ISSUE_TEMPLATE/`; `uv run poe gh-labels`, `gh-sub`, `gh-block`, `gh-show`) |
 
 ## Working in the repo
 
@@ -219,22 +219,22 @@ Always run Python tools through `uv run` (never the system Python); `git`,
 `ls` and other non-Python commands need no `uv run`.
 
 ```bash
-make install              # uv sync --all-packages --all-groups + pre-commit hooks
-make test                 # the unit tier: unmarked tests and doctests, no coverage
-make test-docs            # the tests that read a README, a page or a notebook
-make test-extended        # the slow and integration tests (CI runs them after the merge)
-make test-all             # every tier
-make test-cov             # every test with coverage and its gate
-make lint                 # ruff check .   (entire repo)
-make format               # ruff format . && ruff check --fix .
-make typecheck            # ty check packages/*/src scripts (what CI runs)
-make capabilities         # regenerate docs/api/capabilities.md
-make docs                 # build both docs halves into public/ and check every link
-make docs-check           # strict validation of both halves, no themed render
-make docs-api             # MkDocs API reference only (mkdocs build --strict)
-make docs-serve           # build, then serve public/ at :8000
-make precommit            # every pre-commit hook on every file
-make build                # a wheel + sdist per package into dist/
+uv run poe install              # uv sync --all-packages --all-groups + pre-commit hooks
+uv run poe test                 # the unit tier: unmarked tests and doctests, no coverage
+uv run poe test-docs            # the tests that read a README, a page or a notebook
+uv run poe test-extended        # the slow and integration tests (CI runs them after the merge)
+uv run poe test-all             # every tier
+uv run poe test-cov             # every test with coverage and its gate
+uv run poe lint                 # ruff check .   (entire repo)
+uv run poe format               # ruff format . && ruff check --fix .
+uv run poe typecheck            # ty check packages/*/src scripts (what CI runs)
+uv run poe capabilities         # regenerate docs/api/capabilities.md
+uv run poe docs                 # build both docs halves into public/ and check every link
+uv run poe docs-check           # strict validation of both halves, no themed render
+uv run poe docs-api             # Zensical API reference only (zensical build --strict)
+uv run poe docs-serve           # build, then serve public/ at :8000
+uv run poe precommit            # every pre-commit hook on every file
+uv run poe build                # a wheel + sdist per package into dist/
 ```
 
 `addopts` turns coverage on, and a partial run may not reach the coverage gate,
@@ -287,17 +287,17 @@ Models, ensembles and DA tests draw random numbers:
 
 All of these must pass, from the repo root:
 
-1. `make test` and `make test-docs`: zero failures (doctests included).
+1. `uv run poe test` and `uv run poe test-docs`: zero failures (doctests included).
 2. `uv run --group lint ruff check .`: the **entire** repo, which includes
    `tests/`, `scripts/` and the code cells of `docs/notebooks/*.ipynb`.
    Never lint a subdirectory: `ruff check packages/sesmax-core/` misses errors CI
    catches.
 3. `uv run --group lint ruff format --check .`
-4. `make typecheck` (`ty check packages/*/src scripts`, as CI runs it).
-5. After changing a public API: `make capabilities`, and the `docs/api`
+4. `uv run poe typecheck` (`ty check packages/*/src scripts`, as CI runs it).
+5. After changing a public API: `uv run poe capabilities`, and the `docs/api`
    page.
 6. After changing docs, docstrings, `mkdocs.yml` or `docs/myst.yml`:
-   `make docs` (or at least `make docs-api` when only docstrings changed).
+   `uv run poe docs` (or at least `uv run poe docs-api` when only docstrings changed).
 7. After changing a dependency: `uv lock`, and commit `uv.lock`.
 
 ## Coding principles
@@ -386,10 +386,10 @@ push to `main`, and `pages.yml` deploys `public/` to GitHub Pages from
 | Half | Tool | Source | Deployed at |
 |---|---|---|---|
 | Prose — home, guides, example notebooks | mystmd | `docs/*.md`, `docs/guide/`, `docs/notebooks/` (toc in `docs/myst.yml`) | `/` |
-| API reference | MkDocs + mkdocstrings | `docs/api/` (`docs_dir` in `mkdocs.yml`) | `/reference/` |
+| API reference | Zensical + mkdocstrings | `docs/api/` (`docs_dir` in `mkdocs.yml`) | `/reference/` |
 
-`make docs` runs `scripts/build_docs.py`: it builds the API with
-`mkdocs build --strict`, serves `site/` on port 8910 so mystmd can read its
+`uv run poe docs` runs `scripts/build_docs.py`: it builds the API with
+`zensical build --strict`, serves `site/` on port 8910 so mystmd can read its
 `objects.inv` (mystmd loads inventories only over http), runs
 `myst build --html --strict`, rewrites the localhost API URLs to
 `/reference/`, repairs anchors lowercased by mystmd's `$`-expansion bug, and
@@ -412,7 +412,7 @@ clone of the theme.
 - **Site-nav URLs stay absolute** (`site.nav` in `docs/myst.yml`):
   the theme prefixes root-relative ones with `BASE_URL` a second time
   (`tests/test_build_docs.py` checks it).
-- **API pages** (`docs/api/*.md`) are MkDocs pages: prose plus `:::` blocks,
+- **API pages** (`docs/api/*.md`) are Zensical pages: prose plus `:::` blocks,
   `!!!` admonitions, listed in the `nav` of `mkdocs.yml`; docstrings are
   Google style (`docstring_style: google`), maths through MathJax
   (`pymdownx.arithmatex`).

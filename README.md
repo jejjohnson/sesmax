@@ -333,7 +333,7 @@ sesmax/
 │   ├── sesmax-core/   ← tier 0: src/sesmax_core and its tests
 │   └── sesmax/        ← the umbrella: dependencies only
 ├── tests/             ← workspace tests: tiers, docs build, capability index
-├── docs/              ← one site: MyST prose and the MkDocs API reference
+├── docs/              ← one site: MyST prose and the Zensical API reference
 └── scripts/           ← build_docs.py, capabilities.py
 ```
 
@@ -342,14 +342,14 @@ sesmax/
 With [uv](https://docs.astral.sh/uv/) installed:
 
 ```bash
-make install    # every package and dependency group, plus the pre-commit hooks
-make test       # the unit tier: tests and doctests
-make lint       # ruff on the whole repository
-make typecheck  # ty on packages/*/src and scripts
-make docs       # build the documentation site into public/
+uv run poe install    # every package and dependency group, plus the pre-commit hooks
+uv run poe test       # the unit tier: tests and doctests
+uv run poe lint       # ruff on the whole repository
+uv run poe typecheck  # ty on packages/*/src and scripts
+uv run poe docs       # build the documentation site into public/
 ```
 
-`make help` lists every target. The rules for contributors and coding agents are in [AGENTS.md](AGENTS.md), and the review checklist is in [CODE_REVIEW.md](CODE_REVIEW.md).
+`uv run poe` lists every task. The rules for contributors and coding agents are in [AGENTS.md](AGENTS.md), and the review checklist is in [CODE_REVIEW.md](CODE_REVIEW.md).
 
 ## 🎓 References
 

@@ -49,7 +49,7 @@ control, fixed = eqx.partition(forcing, sxp.control_filter(forcing))
 
 ## 3. Export and document it
 
-Add the name to `__all__` in `sesmax_param/basis.py` (a basis) or `sesmax_param/forcing.py` (a forcing term), and in the top-level `sesmax_param/__init__.py`; a forcing of the core goes into `sesmax_core/forcing.py` and `sesmax_core/__init__.py`. `docs/api/param_basis.md`, `docs/api/param_forcing.md` and `docs/api/forcing.md` render them from there; update the row in `docs/api/index.md`, then run `make capabilities`.
+Add the name to `__all__` in `sesmax_param/basis.py` (a basis) or `sesmax_param/forcing.py` (a forcing term), and in the top-level `sesmax_param/__init__.py`; a forcing of the core goes into `sesmax_core/forcing.py` and `sesmax_core/__init__.py`. `docs/api/param_basis.md`, `docs/api/param_forcing.md` and `docs/api/forcing.md` render them from there; update the row in `docs/api/index.md`, then run `uv run poe capabilities`.
 
 ## 4. Test it
 

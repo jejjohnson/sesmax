@@ -15,7 +15,7 @@ two-tool build.
 - A project-level page (contributing, changelog, agents): `docs/<name>.md`,
   in the matching toc section.
 - An executable walkthrough is a notebook instead (`add-notebook`); an API
-  page under `docs/api/` is MkDocs, not MyST (`docs/api/index.md` lists them).
+  page under `docs/api/` is Zensical, not MyST (`docs/api/index.md` lists them).
 - The basename must be unique across `docs/`, `docs/guide/` and
   `docs/notebooks/`: the page is served at `/<basename>/` (`_` → `-`), and
   frontmatter `slug:` is ignored.
@@ -41,8 +41,8 @@ two-tool build.
 
 ## 4. Verify
 
-`make docs` builds both halves, assembles them and fails on any broken
-internal link, including links between the halves; `make docs-check`
+`uv run poe docs` builds both halves, assembles them and fails on any broken
+internal link, including links between the halves; `uv run poe docs-check`
 validates both halves without rendering the theme. Both need the mystmd CLI
 (`npm install -g mystmd`; if the theme download is blocked, see
 `docs/README.md`).

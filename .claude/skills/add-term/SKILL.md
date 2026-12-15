@@ -60,7 +60,7 @@ Override `apply_boundary_conditions` when the model has boundaries; `TermModel`'
 
 ## 4. Export and document it
 
-A term that stays private to a model needs no export. A reusable one joins `__all__` in `sesmax_core/terms.py` and in the top-level `sesmax_core/__init__.py`, and `docs/api/terms.md` renders it from there. A test problem's term joins `sesmax_core/testing.py` instead, and `docs/api/testing.md`. Then run `make capabilities`.
+A term that stays private to a model needs no export. A reusable one joins `__all__` in `sesmax_core/terms.py` and in the top-level `sesmax_core/__init__.py`, and `docs/api/terms.md` renders it from there. A test problem's term joins `sesmax_core/testing.py` instead, and `docs/api/testing.md`. Then run `uv run poe capabilities`.
 
 ## 5. Test it
 

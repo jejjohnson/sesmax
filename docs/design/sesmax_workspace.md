@@ -342,7 +342,6 @@ sesmax/
 ├── uv.lock
 ├── release-please-config.json  # one entry per package, component tags
 ├── .release-please-manifest.json
-├── Makefile
 ├── AGENTS.md  CLAUDE.md  CODE_REVIEW.md  README.md
 ├── docs/                       # one site for the workspace (MyST + MkDocs API)
 │   ├── design/                 # one page per package, and this one

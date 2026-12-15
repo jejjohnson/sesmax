@@ -51,7 +51,7 @@ class ExampleDynamics(eqx.Module):
 
 ## 3. Keep the base install clean
 
-`sesmax_core/da.py` wraps its imports and raises an `ImportError` naming `[da]`, and `sesmax_core/__init__.py` does not import it. A dependency that fits neither library's role gets its own extra and its own public module, with a page in `docs/api/`, a `nav` entry in `mkdocs.yml`, a row in `docs/api/index.md` and an entry in `SUBMODULES` in `packages/sesmax-core/tests/test_public_api.py`. Run `make capabilities`.
+`sesmax_core/da.py` wraps its imports and raises an `ImportError` naming `[da]`, and `sesmax_core/__init__.py` does not import it. A dependency that fits neither library's role gets its own extra and its own public module, with a page in `docs/api/`, a `nav` entry in `mkdocs.yml`, a row in `docs/api/index.md` and an entry in `SUBMODULES` in `packages/sesmax-core/tests/test_public_api.py`. Run `uv run poe capabilities`.
 
 ## 4. Test it
 

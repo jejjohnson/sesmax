@@ -13,17 +13,17 @@ honestly: what ran, what passed, what was skipped and why.
 ```bash
 uv run --group lint ruff check .          # entire repo: tests/, scripts/, notebook cells
 uv run --group lint ruff format --check .
-make typecheck                            # ty on packages/*/src and scripts (what CI runs)
-make test                                 # the unit tier: tests and doctests
-make test-docs                            # the tests that read docs
+uv run poe typecheck                            # ty on packages/*/src and scripts (what CI runs)
+uv run poe test                                 # the unit tier: tests and doctests
+uv run poe test-docs                            # the tests that read docs
 ```
 
-For a part of the suite, run it with pytest and `--no-cov`: `uv run pytest --no-cov tests/<file>.py`. CI runs the slow and integration tiers after the merge; add the `ci:full` label to a pull request that touches tests marked `slow` or `integration`. `make test-cov` runs every test with the coverage gate.
+For a part of the suite, run it with pytest and `--no-cov`: `uv run pytest --no-cov tests/<file>.py`. CI runs the slow and integration tiers after the merge; add the `ci:full` label to a pull request that touches tests marked `slow` or `integration`. `uv run poe test-cov` runs every test with the coverage gate.
 
 ## When the public API changed
 
 ```bash
-make capabilities
+uv run poe capabilities
 uv run pytest --no-cov tests/test_capabilities.py tests/test_public_api.py
 ```
 
@@ -41,8 +41,8 @@ in-function import that names it.
 
 - Every `Examples:` block runs under the test suite (`--doctest-modules`);
   check the expected output is what the code prints.
-- `make docs-api` (MkDocs, strict) for docstrings and `docs/api/`;
-  `make docs-check` (strict, both halves) and `make docs` (the assembled
+- `uv run poe docs-api` (Zensical, strict) for docstrings and `docs/api/`;
+  `uv run poe docs-check` (strict, both halves) and `uv run poe docs` (the assembled
   site with link checking, what `docs.yml` runs) for prose and notebooks —
   both need the mystmd CLI (`npm install -g mystmd`); if the theme download
   is blocked, see `docs/README.md`.
@@ -51,7 +51,7 @@ in-function import that names it.
 
 - `git status` shows no stray files (`.plans/`, notebook `.py` drafts,
   `coverage.xml`, `site/`, `public/` are ignored; check nothing else is).
-- `make precommit` runs the git hooks (whitespace, end-of-file, YAML, large
+- `uv run poe precommit` runs the git hooks (whitespace, end-of-file, YAML, large
   files, ruff); fix what it reports in the files you touched.
 - Conventional Commits title with a lowercase subject; `!` and a
   `BREAKING CHANGE:` footer for a breaking change.
