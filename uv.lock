@@ -2835,7 +2835,7 @@ requires-dist = [
 
 [[package]]
 name = "sesmax-core"
-version = "0.3.1"
+version = "0.4.0"
 source = { editable = "packages/sesmax-core" }
 dependencies = [
     { name = "diffrax" },
@@ -2903,7 +2903,7 @@ provides-extras = ["da", "flows", "xarray"]
 
 [[package]]
 name = "sesmax-experiment"
-version = "0.0.0"
+version = "0.1.0"
 source = { editable = "packages/sesmax-experiment" }
 dependencies = [
     { name = "argminax" },
@@ -2973,7 +2973,7 @@ provides-extras = ["da", "checkpoint", "sim"]
 
 [[package]]
 name = "sesmax-ocean"
-version = "0.0.0"
+version = "0.1.0"
 source = { editable = "packages/sesmax-ocean" }
 dependencies = [
     { name = "diagnostix" },
@@ -3019,7 +3019,7 @@ provides-extras = ["data"]
 
 [[package]]
 name = "sesmax-param"
-version = "0.0.0"
+version = "0.1.0"
 source = { editable = "packages/sesmax-param" }
 dependencies = [
     { name = "equinox" },
@@ -3059,7 +3059,7 @@ provides-extras = ["da"]
 
 [[package]]
 name = "sesmax-testing"
-version = "0.0.0"
+version = "0.1.0"
 source = { editable = "packages/sesmax-testing" }
 dependencies = [
     { name = "einops" },
