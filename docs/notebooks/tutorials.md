@@ -966,7 +966,7 @@ Every notebook that runs a model opens with the same anatomy card: which terms a
 
 - Friction of higher order: $\partial_t \zeta = \dots + (-1)^{p+1} \nu_p \nabla^{2p} \zeta$, which spares the large eddies more as $p$ grows
 - Friction that follows the flow: $\nu_s = (C_s \Delta x)^2 \Vert \mathbf{S} \Vert$
-- It moves momentum and makes none: $\mathbf{P} = \nabla \cdot \boldsymbol{\mathcal{T}}$, so the sum over a closed sea is zero
+- It moves momentum and makes none: $\mathbf{P} = \nabla \cdot \boldsymbol{\mathcal{T}}$, so the sum over a sea without walls is zero, and beside a wall it is what the wall takes
 - It only takes energy: $\sum_{i,j} A_{i,j} \boldsymbol{\mathcal{T}} : \mathbf{S} \ge 0$ for a friction law
 - Which gap is it? $e(\Delta x) \to 0$ when the boxes shrink if the grid was to blame, and $e(\Delta x) \to e_0 > 0$ if physics is missing
 - Eddies and layers: $\partial_t h = \dots + \nabla \cdot (\kappa_h \nabla h)$ inside each layer, which flattens the line between warm and cold
@@ -1209,14 +1209,14 @@ Nine notebooks carry a ⚒, and none of them is on the core path.
 | 8.4 | the spectral shallow-water model on a sphere, and its transport tests | [sesmax#216](https://github.com/jejjohnson/sesmax/issues/216), [sesmax#453](https://github.com/jejjohnson/sesmax/issues/453) |
 | 9.5 | the astronomical tide in the shallow-water models | [sesmax#462](https://github.com/jejjohnson/sesmax/issues/462), [geophysix#99](https://github.com/jejjohnson/geophysix/issues/99) |
 | 11.3 | a pressure that feels the layers above, steps past the surface wave, and layers that vanish | [sesmax#442](https://github.com/jejjohnson/sesmax/issues/442), [sesmax#444](https://github.com/jejjohnson/sesmax/issues/444), [sesmax#448](https://github.com/jejjohnson/sesmax/issues/448) |
-| 15.2 | real basins from a file: coast, seabed and wind | [sesmax#115](https://github.com/jejjohnson/sesmax/issues/115), [sesmax#225](https://github.com/jejjohnson/sesmax/issues/225), [sesmax#226](https://github.com/jejjohnson/sesmax/issues/226), [sesmax#227](https://github.com/jejjohnson/sesmax/issues/227) |
+| 15.2 | real basins from a file, and a seabed under the models | [sesmax#115](https://github.com/jejjohnson/sesmax/issues/115), [sesmax#225](https://github.com/jejjohnson/sesmax/issues/225), [sesmax#226](https://github.com/jejjohnson/sesmax/issues/226), [sesmax#227](https://github.com/jejjohnson/sesmax/issues/227), [sesmax#465](https://github.com/jejjohnson/sesmax/issues/465) |
 | 15.4 | a sea cut into pieces that exchange their edges | [sesmax#288](https://github.com/jejjohnson/sesmax/issues/288), [gridax#608](https://github.com/jejjohnson/gridax/issues/608), [gridax#609](https://github.com/jejjohnson/gridax/issues/609) |
 | 17.3 | eddies that flatten layers, with the energy they release | [sesmax#445](https://github.com/jejjohnson/sesmax/issues/445), [sesmax#446](https://github.com/jejjohnson/sesmax/issues/446), [sesmax#447](https://github.com/jejjohnson/sesmax/issues/447), [gridax#84](https://github.com/jejjohnson/gridax/issues/84) |
 | 18.3 | observations that are averages, and a fit to them | [sesmax#292](https://github.com/jejjohnson/sesmax/issues/292), [sesmax#293](https://github.com/jejjohnson/sesmax/issues/293) |
 | 19.2 | heating, drag and a scenario for a two-layer atmosphere | [sesmax#303](https://github.com/jejjohnson/sesmax/issues/303), [sesmax#304](https://github.com/jejjohnson/sesmax/issues/304) |
 | 19.3 | a slab of ice, and a coupling that conserves | [sesmax#311](https://github.com/jejjohnson/sesmax/issues/311), [sesmax#232](https://github.com/jejjohnson/sesmax/issues/232), [sesmax#450](https://github.com/jejjohnson/sesmax/issues/450) |
 
-No ocean model in sesmax has a seabed in its equations, so 15.2 also needs that. The notebooks on the core path that use a seabed write it by hand. Everything else on the page can be written with the code we have.
+The tsunami notebooks, 9.1 and 22.1, also need a seabed, and they write it by hand. Everything else on the page can be written with the code we have.
 
 (pib-written)=
 ## Where the written pages go
