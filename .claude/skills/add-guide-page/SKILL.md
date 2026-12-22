@@ -5,7 +5,7 @@ description: Add or update a prose page in the MyST half of the docs — a guide
 
 # Add or update a guide page
 
-Read "Documentation" in `AGENTS.md` first; `docs/README.md` explains the
+Read "Documentation" in `.claude/rules/docs.md` first; `docs/README.md` explains the
 two-tool build.
 
 ## 1. Where it goes

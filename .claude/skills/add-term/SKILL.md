@@ -5,13 +5,13 @@ description: Add a physics term or a term model to sesmax — a Term subclass re
 
 # Add a term
 
-Read "Terms" and "Models" under "The contracts" in `AGENTS.md` first, and search `docs/api/capabilities.md`: gridax already owns most stencils, so a term usually calls one rather than writing it.
+Read "Terms" and "Models" under "The contracts" in `.claude/rules/code.md` first, and search `docs/api/capabilities.md`: gridax already owns most stencils, so a term usually calls one rather than writing it.
 
 ## 1. Where it goes
 
 | The term is | It goes in |
 |---|---|
-| Part of one model | beside that model, as in `packages/sesmax-core/src/sesmax_core/_src/testing/swm/linear_swm_terms.py` |
+| Part of one model | beside that model, as in `packages/sesmax-testing/src/sesmax_testing/_src/toys/swm/linear_swm_terms.py` |
 | Reusable by any model | `packages/sesmax-core/src/sesmax_core/_src/terms.py` |
 | A pipekit operator or a learned replacement | no new class: wrap it with `OperatorTerm(op, inputs=..., outputs=...)` |
 | Ocean-specific | `sesmax-ocean`, once it exists (phase C2) |
@@ -60,7 +60,7 @@ Override `apply_boundary_conditions` when the model has boundaries; `TermModel`'
 
 ## 4. Export and document it
 
-A term that stays private to a model needs no export. A reusable one joins `__all__` in `sesmax_core/terms.py` and in the top-level `sesmax_core/__init__.py`, and `docs/api/terms.md` renders it from there. A test problem's term joins `sesmax_core/testing.py` instead, and `docs/api/testing.md`. Then run `uv run poe capabilities`.
+A term that stays private to a model needs no export. A reusable one joins `__all__` in `sesmax_core/terms.py` and in the top-level `sesmax_core/__init__.py`, and `docs/api/terms.md` renders it from there. A test problem's term joins `sesmax_testing/__init__.py` instead, and `docs/api/testing.md`. Then run `uv run poe capabilities`.
 
 ## 5. Test it
 

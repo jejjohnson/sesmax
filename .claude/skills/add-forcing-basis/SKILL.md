@@ -5,7 +5,7 @@ description: Add a forcing or a reduced-order basis to sesmax — a ForcingProto
 
 # Add a forcing or a basis
 
-Read "Forcing" under "The contracts" in `AGENTS.md` first. A forcing returns a field; `ForcingTerm` turns that field into a tendency, so a new forcing never touches the term algebra.
+Read "Forcing" under "The contracts" in `.claude/rules/code.md` first. A forcing returns a field; `ForcingTerm` turns that field into a tendency, so a new forcing never touches the term algebra.
 
 ## 1. Which one
 
