@@ -5,9 +5,12 @@ wind, the drag and the viscosity. ``tests/reference/terms.npz`` holds what the
 monolithic ``vector_field`` of each model computed before the split (commit
 55cc7bb), on a random state with every friction on, through ``create`` and
 through each scenario that runs without data
-(``tests/reference/make_term_reference.py``). The sum has to give it to a
+(``tests/reference/make_term_reference.py``). The tendencies of the layered
+shallow-water models are those of after sesmax#442, which corrected their pressure
+on purpose. The sum has to give it to a
 relative 1e-12 in float64; `SphericalQG` solves for its streamfunction to a
-tolerance, so it is held to 1e-9, as in its somax check.
+tolerance, so it is held to 1e-9, as in its somax check, and the tendency of
+`ReparameterizedQG` is a small difference of balanced terms, so it is held to 1e-10.
 """
 
 from __future__ import annotations
@@ -80,7 +83,7 @@ def test_tendency_is_unchanged(case: str) -> None:
     with jax.enable_x64(True):
         model, state = _build(case)
         tendency = _tendency(model, state)
-        rtol = 1e-9 if isinstance(model, SphericalQG) else 1e-12
+        rtol = {SphericalQG: 1e-9, ReparameterizedQG: 1e-10}.get(type(model), 1e-12)
         for name, expected in REFERENCE[case]["tendency"].items():
             got = np.asarray(getattr(tendency, name))
             assert got.dtype == expected.dtype == np.float64

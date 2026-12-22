@@ -147,7 +147,7 @@ class NonlinearSW2DDiagnostics(Diagnostics):
     """Diagnostics for the 2D nonlinear shallow water model.
 
     Attributes:
-        energy: ∫ (K + ½ g h²) dA, the total energy.
+        energy: ∫ (h K + ½ g h²) dA, the total energy.
         enstrophy: ∫ ½ q² h dA, the potential enstrophy.
         mass: ∫ h dA, the volume, which the flux-form mass equation conserves to
             round-off.
@@ -457,8 +457,8 @@ class NonlinearShallowWater2D(SumOfTerms):
         potential_vorticity = self.ops.sw_potential_vorticity(
             zonal, meridional, thickness, self.f_field
         )
-        # ∫ (K + ½ g h²) dA
-        energy_density = kinetic + 0.5 * self.consts.gravity * thickness**2
+        # ∫ (h K + ½ g h²) dA
+        energy_density = thickness * kinetic + 0.5 * self.consts.gravity * thickness**2
         energy = area_sum(energy_density, grid)
         # ∫ ½ q² h dA, with h at X
         thickness_at_x = self.ops.interpolate(thickness, src="T", dst="X")
