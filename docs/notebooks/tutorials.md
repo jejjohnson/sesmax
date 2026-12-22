@@ -27,86 +27,121 @@ A chapter is one subject and a notebook is one sitting with one idea. Each chapt
 
 **Status.** *New* means the notebook has not been written. *Rework* means that a page in one of our docs already does part of it, and moves into the series. A ⚒ marks a notebook that needs code we don't have yet, and [the list at the end](#pib-build-list) says what is missing. The numbers under *Where it breaks* were measured, on a small version of the scenario they name; chapter 4 says it in words.
 
+(pib-levels-roles)=
+## Levels and roles
+
+The whole series is one sentence: **write the sea as a sum of terms, give it a start, an edge and a step, run it, check it, and put a stand-in where the grid can't see.** Every chapter opens one word of that sentence, and every notebook opens one word of its chapter. So each entry in the contents carries a level and a role, and a notebook also says what you call in it.
+
+**The level is how deep you have opened the method.** Level 1 runs all of it on one problem, which is what chapter 1 and the three applications of Part VIII do. Level 2 opens one piece, and level 3 opens one piece of that.
+
+**The role is the job a piece does for the entry above it**, named as a part of speech after GeoStack's [role ladder](https://github.com/jejjohnson/geostack/blob/main/plugins/geostack/skills/role-ladder/SKILL.md).
+
+| Role | It answers | Chapters | Example |
+| --- | --- | --- | --- |
+| noun | what is it about? | [2](#pib-ch2), [4](#pib-ch4), [5](#pib-ch5), [8](#pib-ch8), [12](#pib-ch12), [13](#pib-ch13), [15](#pib-ch15) | a start, an edge, a grid, a drag law |
+| adjective | what is it like, and what does that allow? | [6](#pib-ch6), [7](#pib-ch7) | balanced, stratified |
+| verb | what is done? | [10](#pib-ch10), [11](#pib-ch11), [14](#pib-ch14) | check, run for years, learn the missing term |
+| adverb | how, and what could you swap? | [3](#pib-ch3) | with a small step for the fast waves and a large one for the rest |
+| noun phrase | what holds the answer? | [9](#pib-ch9) | a model you can take apart |
+| sentence | what does the whole thing do? | [1](#pib-ch1), [16](#pib-ch16) to [18](#pib-ch18) | a Gulf Stream from an empty grid |
+
+The adjectives of Part III are what separate one ocean model from the next. "Balanced" drops the fast waves, which is why a quasi-geostrophic run can take longer steps than a shallow-water one, and "stratified" adds the layers that eddies get their energy from. So choosing a model is mostly choosing its adjectives.
+
+**What you call is the main object you import, and its rung on the same ladder.** The two can differ because a role looks up at the chapter above it, whereas a rung stays with the object wherever it is used. [7.2](#pib-ch7) is a verb (find where the eddies get their energy) and so is what you call, `spectral_energy_budget`, whereas [6.3](#pib-ch6) is a noun (a western current) and what you call is `BarotropicQG`, a whole model. A name with a dot belongs to the library in front of it.
+
+| Rung | What it is | Same word as |
+| --- | --- | --- |
+| structure | what the calls act on, such as a grid or one term of the slope | noun |
+| primitive | one call on it | verb |
+| strategy | settings that say how to compute | adverb |
+| model | an object that holds meaning and state | noun phrase |
+| algorithm | a method over models, as one function | sentence |
+| setup | builds a structure or a model's state once, beside the ladder | none |
+
+A dash means that the notebook needs new code (⚒), is a comparison, or writes its model by hand. Where a notebook uses several objects, the column gives the one that carries its idea.
+
 (pib-contents)=
 ## Contents
 
 The brackets hold the [scenario](#pib-systems) and its domain.
 
+The columns on the left are the level, the status, the role and the rung of what you call: ✓ a notebook covers it today, ◐ part of it exists, ○ it is still to be written.
+
 ```text
-A planet in boxes (47)        ★ = core path, ⚒ = needs new code
-├── I · The anatomy of a PDE (8): what is every simulation made of?
-│   ├── 1  The slope
-│   │   ├── ★ 1.1  The whole animal: a state, a slope, a start, an edge, a step  [warm eddy · periodic box]
-│   │   ├── ★ 1.2  Cut it by physics: run each term alone, and see how far each one reaches  [warm eddy · periodic box]
-│   │   ├── ★ 1.3  Cut it by what we know: resolved, approximated, given, missing  [double gyre · closed basin]
-│   │   └── ★ 1.4  Which term wins? A few numbers that say what a run is  [double gyre · closed basin]
-│   ├── 2  The start and the edge
-│   │   ├── ★ 2.1  Where does it begin? Balanced, random and spun-up starts, and how long a model remembers  [ocean jet · channel]
-│   │   └── ★ 2.2  What happens at the edge? How many conditions each term wants, and letting waves leave  [ocean swell · open box]
-│   └── 3  The step
-│       ├── ★ 3.1  From a slope to a step: what a scheme does, and which term sets its limit  [warm eddy · periodic box]
-│       └── ★ 3.2  Cut it by speed: fast terms, slow terms, and a scheme for each  [lake waves · closed basin]
-├── II · Where the numbers live (3): how much must you know about the grid?
-│   └── 4  Just enough grid
-│       ├── ★ 4.1  Boxes, triangles or waves? What each is good at, and what this series uses  [island sea · basin with an island]
-│       ├── ★ 4.2  The sea in boxes: walls, corners, a coast, and fluxes that cancel  [island sea · basin with an island]
-│       └── ★ 4.3  From spin to flow in one line: the solve inside every balanced model  [ocean eddies · periodic box]
-├── III · Water on a turning planet (13): which motions do you keep?
-│   ├── 5  Shallow water
-│   │   ├── ★ 5.1  A wave crosses an ocean: gravity waves, a seabed, and the step they force  [tsunami · open box]
-│   │   ├── ★ 5.2  Drop a bump of water and spin it: adjustment, and the radius that decides who wins  [warm eddy · periodic box]
-│   │   ├── ★ 5.3  Steep and swirling: potential vorticity, and what each scheme keeps  [ocean jet · channel]
-│   │   ├──   5.4  How El Niño travels: waves trapped at the equator  [equatorial ocean · closed basin]
-│   │   └──   5.5  The Moon pulls on a bay: tides  ⚒  [tidal bay · open box]
-│   ├── 6  Quasi-geostrophy
-│   │   ├── ★ 6.1  Small eddies merge, thin threads tear: turbulence, with waves and then with boxes  [ocean eddies · periodic box]
-│   │   ├── ★ 6.2  Leave the fast waves out: one equation, one solve, longer steps  [ocean eddies · periodic box]
-│   │   └── ★ 6.3  Why the Gulf Stream hugs the west  [double gyre · closed basin]
-│   ├── 7  Layers
-│   │   ├── ★ 7.1  Stack the layers: vertical modes, one radius each  [double gyre · closed basin]
-│   │   ├── ★ 7.2  Where eddies get their energy: an unstable jet, and a budget for every scale  [ocean jet · channel]
-│   │   └──   7.3  Layers that move freely: the fast surface wave, what balance threw away, and layers that vanish  ⚒  [ocean jet · channel]
-│   └── 8  The sphere
-│       ├──   8.1  A jet around the planet: shallow water on a band of latitudes  [mid-latitude jet · band of latitudes]
-│       └──   8.2  The whole planet, poles included: the same jet in harmonics  ⚒  [mid-latitude jet · whole globe]
-├── IV · A model you can take apart (2): how do you change one thing and nothing else?
-│   └── 9  Small parts that add up
-│       ├── ★ 9.1  Write your own model: every part of the anatomy as an object, then swap one  [lake · closed basin]
-│       └── ★ 9.2  Wind, seasons and everything that comes from outside  [double gyre · closed basin]
-├── V · Can you trust it? (6): is the code right, is the run right, will it last?
-│   ├── 10 Checks
-│   │   ├── ★ 10.1 Catch the bug before the run: budgets, symmetry, walls, order, adjoints  [lake · closed basin]
-│   │   └── ★ 10.2 Looks right, is wrong: a current too thin for the grid, and an energy that won't add up  [double gyre · closed basin]
-│   └── 11 Long runs
-│       ├── ★ 11.1 Ten years in chunks: watch it, stop it, pick it up again  [double gyre · closed basin]
-│       ├──   11.2 A run from a file, and a basin with a real coast and seabed  ⚒  [Mediterranean 📍 · real coast]
-│       ├──   11.3 Sixty-four oceans at once: random starts that know the coast, who survives, what the average hides  [ocean eddies · closed basin]
-│       └──   11.4 Why is it slow? Stencils, their gradients, and cutting the sea into pieces  ⚒  [ocean eddies · periodic box]
-├── VI · What the model leaves out (9): what stands in for the rest?
-│   ├── 12 Many scales
-│   │   ├── ★ 12.1 Keep, drop, stand in: the exact term a coarse sea is missing  [ocean eddies · periodic box]
-│   │   ├── ★ 12.2 Two clocks: drop the fast part, average it, or let it shake the slow one  [weather over the sea · one point]
-│   │   └──   12.3 A few patterns instead of a million boxes: reduced models, and what they lose  [ocean eddies · periodic box]
-│   ├── 13 Stand-ins
-│   │   ├── ★ 13.1 Too small for the grid: friction laws, and what they must never create  [ocean eddies · periodic box]
-│   │   ├── ★ 13.2 Not in the equations at all: missing physics, and how to tell it from a coarse grid  [double gyre · closed basin]
-│   │   └──   13.3 Eddies slide along the layers, and spend energy doing it  ⚒  [ocean jet · channel]
-│   └── 14 Learn it
-│       ├── ★ 14.1 Which drag made this flow? Gradients through a model, and how far back they hold  [ocean eddies · periodic box]
-│       ├── ★ 14.2 Learn the missing term, let it run, and race it against the fine model  [ocean eddies · periodic box]
-│       └──   14.3 Match the climate, not the weather  ⚒  [ocean eddies · periodic box]
-├── VII · The rest of the planet (3): what else is a sum of terms?
-│   └── 15 Air, ice and sea
-│       ├──   15.1 A planet's temperature in one equation, and how it freezes over  [energy balance · one point]
-│       ├──   15.2 Storms on a jet: a two-layer atmosphere  ⚒  [mid-latitude jet · channel]
-│       └──   15.3 A slab of sea, a skin of ice, the air above: coupling that loses nothing  ⚒  [polar sea · one point]
-└── VIII · Put it to work (3): does it hold up on a real problem?
-    ├── 16 Ocean
-    │   └──   16.1 A Gulf Stream from scratch: from an empty grid to a run you would defend  [double gyre · closed basin]
-    ├── 17 Atmosphere
-    │   └──   17.1 Ash over a continent: where a jet takes an eruption  [ash cloud, mid-latitude jet · band of latitudes]
-    └── 18 Coast
-        └──   18.1 How high at the harbour? A tsunami, and the gradient that finds its source  [tsunami · open box]
+L1    sentence                A planet in boxes (47)        ★ = core path, ⚒ = needs new code
+                              ├── I · The anatomy of a PDE (8): what is every simulation made of?
+L1    sentence                │   ├── 1  The slope
+L2  ○ sentence                │   │   ├── ★ 1.1  The whole animal: a state, a slope, a start, an edge, a step  [warm eddy · periodic box]
+L2  ◐ noun         structure  │   │   ├── ★ 1.2  Cut it by physics: run each term alone, and see how far each one reaches  [warm eddy · periodic box]
+L2  ○ noun         structure  │   │   ├── ★ 1.3  Cut it by what we know: resolved, approximated, given, missing  [double gyre · closed basin]
+L2  ○ adjective               │   │   └── ★ 1.4  Which term wins? A few numbers that say what a run is  [double gyre · closed basin]
+L2    noun                    │   ├── 2  The start and the edge
+L3  ○ noun         setup      │   │   ├── ★ 2.1  Where does it begin? Balanced, random and spun-up starts, and how long a model remembers  [ocean jet · channel]
+L3  ◐ noun         structure  │   │   └── ★ 2.2  What happens at the edge? How many conditions each term wants, and letting waves leave  [ocean swell · open box]
+L2    adverb                  │   └── 3  The step
+L3  ◐ adverb       primitive  │       ├── ★ 3.1  From a slope to a step: what a scheme does, and which term sets its limit  [warm eddy · periodic box]
+L3  ○ adverb       setup      │       └── ★ 3.2  Cut it by speed: fast terms, slow terms, and a scheme for each  [lake waves · closed basin]
+                              ├── II · Where the numbers live (3): how much must you know about the grid?
+L2    noun                    │   └── 4  Just enough grid
+L3  ○ noun                    │       ├── ★ 4.1  Boxes, triangles or waves? What each is good at, and what this series uses  [island sea · basin with an island]
+L3  ◐ noun         structure  │       ├── ★ 4.2  The sea in boxes: walls, corners, a coast, and fluxes that cancel  [island sea · basin with an island]
+L3  ◐ verb         primitive  │       └── ★ 4.3  From spin to flow in one line: the solve inside every balanced model  [ocean eddies · periodic box]
+                              ├── III · Water on a turning planet (13): which motions do you keep?
+L2    noun                    │   ├── 5  Shallow water
+L3  ◐ noun         structure  │   │   ├── ★ 5.1  A wave crosses an ocean: gravity waves, a seabed, and the step they force  [tsunami · open box]
+L3  ◐ verb         model      │   │   ├── ★ 5.2  Drop a bump of water and spin it: adjustment, and the radius that decides who wins  [warm eddy · periodic box]
+L3  ◐ adjective    model      │   │   ├── ★ 5.3  Steep and swirling: potential vorticity, and what each scheme keeps  [ocean jet · channel]
+L3  ○ noun         model      │   │   ├──   5.4  How El Niño travels: waves trapped at the equator  [equatorial ocean · closed basin]
+L3  ○ noun                    │   │   └──   5.5  The Moon pulls on a bay: tides  ⚒  [tidal bay · open box]
+L2    adjective               │   ├── 6  Quasi-geostrophy
+L3  ◐ adjective    structure  │   │   ├── ★ 6.1  Small eddies merge, thin threads tear: turbulence, with waves and then with boxes  [ocean eddies · periodic box]
+L3  ◐ adjective    primitive  │   │   ├── ★ 6.2  Leave the fast waves out: one equation, one solve, longer steps  [ocean eddies · periodic box]
+L3  ◐ noun         model      │   │   └── ★ 6.3  Why the Gulf Stream hugs the west  [double gyre · closed basin]
+L2    adjective               │   ├── 7  Layers
+L3  ○ noun         structure  │   │   ├── ★ 7.1  Stack the layers: vertical modes, one radius each  [double gyre · closed basin]
+L3  ○ verb         primitive  │   │   ├── ★ 7.2  Where eddies get their energy: an unstable jet, and a budget for every scale  [ocean jet · channel]
+L3  ○ adjective    model      │   │   └──   7.3  Layers that move freely: the fast surface wave, what balance threw away, and layers that vanish  ⚒  [ocean jet · channel]
+L2    noun                    │   └── 8  The sphere
+L3  ○ noun         model      │       ├──   8.1  A jet around the planet: shallow water on a band of latitudes  [mid-latitude jet · band of latitudes]
+L3  ○ noun                    │       └──   8.2  The whole planet, poles included: the same jet in harmonics  ⚒  [mid-latitude jet · whole globe]
+                              ├── IV · A model you can take apart (2): how do you change one thing and nothing else?
+L2    noun phrase             │   └── 9  Small parts that add up
+L3  ◐ noun phrase  model      │       ├── ★ 9.1  Write your own model: every part of the anatomy as an object, then swap one  [lake · closed basin]
+L3  ○ noun         structure  │       └── ★ 9.2  Wind, seasons and everything that comes from outside  [double gyre · closed basin]
+                              ├── V · Can you trust it? (6): is the code right, is the run right, will it last?
+L2    verb                    │   ├── 10 Checks
+L3  ○ verb         primitive  │   │   ├── ★ 10.1 Catch the bug before the run: budgets, symmetry, walls, order, adjoints  [lake · closed basin]
+L3  ○ verb         primitive  │   │   └── ★ 10.2 Looks right, is wrong: a current too thin for the grid, and an energy that won't add up  [double gyre · closed basin]
+L2    verb                    │   └── 11 Long runs
+L3  ○ verb         algorithm  │       ├── ★ 11.1 Ten years in chunks: watch it, stop it, pick it up again  [double gyre · closed basin]
+L3  ○ noun                    │       ├──   11.2 A run from a file, and a basin with a real coast and seabed  ⚒  [Mediterranean 📍 · real coast]
+L3  ◐ noun         primitive  │       ├──   11.3 Sixty-four oceans at once: random starts that know the coast, who survives, what the average hides  [ocean eddies · closed basin]
+L3  ○ adverb                  │       └──   11.4 Why is it slow? Stencils, their gradients, and cutting the sea into pieces  ⚒  [ocean eddies · periodic box]
+                              ├── VI · What the model leaves out (9): what stands in for the rest?
+L2    noun                    │   ├── 12 Many scales
+L3  ○ noun         primitive  │   │   ├── ★ 12.1 Keep, drop, stand in: the exact term a coarse sea is missing  [ocean eddies · periodic box]
+L3  ○ adverb                  │   │   ├── ★ 12.2 Two clocks: drop the fast part, average it, or let it shake the slow one  [weather over the sea · one point]
+L3  ○ noun                    │   │   └──   12.3 A few patterns instead of a million boxes: reduced models, and what they lose  [ocean eddies · periodic box]
+L2    noun                    │   ├── 13 Stand-ins
+L3  ○ noun         structure  │   │   ├── ★ 13.1 Too small for the grid: friction laws, and what they must never create  [ocean eddies · periodic box]
+L3  ○ noun         structure  │   │   ├── ★ 13.2 Not in the equations at all: missing physics, and how to tell it from a coarse grid  [double gyre · closed basin]
+L3  ○ noun                    │   │   └──   13.3 Eddies slide along the layers, and spend energy doing it  ⚒  [ocean jet · channel]
+L2    verb                    │   └── 14 Learn it
+L3  ◐ verb         primitive  │       ├── ★ 14.1 Which drag made this flow? Gradients through a model, and how far back they hold  [ocean eddies · periodic box]
+L3  ○ verb         structure  │       ├── ★ 14.2 Learn the missing term, let it run, and race it against the fine model  [ocean eddies · periodic box]
+L3  ○ verb                    │       └──   14.3 Match the climate, not the weather  ⚒  [ocean eddies · periodic box]
+                              ├── VII · The rest of the planet (3): what else is a sum of terms?
+L2    noun                    │   └── 15 Air, ice and sea
+L3  ○ noun         structure  │       ├──   15.1 A planet's temperature in one equation, and how it freezes over  [energy balance · one point]
+L3  ○ noun                    │       ├──   15.2 Storms on a jet: a two-layer atmosphere  ⚒  [mid-latitude jet · channel]
+L3  ○ adjective               │       └──   15.3 A slab of sea, a skin of ice, the air above: coupling that loses nothing  ⚒  [polar sea · one point]
+                              └── VIII · Put it to work (3): does it hold up on a real problem?
+L1    sentence                    ├── 16 Ocean
+L1  ○ sentence     model          │   └──   16.1 A Gulf Stream from scratch: from an empty grid to a run you would defend  [double gyre · closed basin]
+L1    sentence                    ├── 17 Atmosphere
+L1  ○ sentence     model          │   └──   17.1 Ash over a continent: where a jet takes an eruption  [ash cloud, mid-latitude jet · band of latitudes]
+L1    sentence                    └── 18 Coast
+L1  ○ sentence                        └──   18.1 How high at the harbour? A tsunami, and the gradient that finds its source  [tsunami · open box]
 ```
 
 (pib-systems)=
@@ -211,6 +246,8 @@ Every notebook that runs a model opens with the same anatomy card: which terms a
 (pib-ch1)=
 ### 1 · The slope
 
+**Level 1 · sentence.** One whole run, then the same run cut into its terms.
+
 **ELI5.** A patch of warm water is drifting across the sea. It moves because the current carries it, and it fades because it mixes with the cold water around it. At any moment you can ask both helpers how much they are changing the patch right now, and just add the two answers up. But you can't let one helper work all day, then the other, and add up the two days. While they work together, each one keeps changing what the other one sees.
 
 **What it is.** The first notebook runs the smallest model that has every piece, and names them. The second switches the terms on one at a time: carrying, mixing, turning, pushing and adding from outside. The third cuts the same slope by what we know. Some terms we resolve, some we approximate with a formula and a few numbers, some are given to us as data, and some are missing. The fourth compares the terms by size, so that a few numbers say what a run will look like before you start it.
@@ -241,17 +278,19 @@ Every notebook that runs a model opens with the same anatomy card: which terms a
 
 **Where it breaks.** Take a patch 3 °C warmer than the sea around it and about 20 km wide, in a current that squeezes it, and run one day. Carrying alone cools the centre by 0.03 °C, and mixing alone cools it by 0.80 °C. Together they cool it by 1.68 °C, twice the sum, because the current keeps sharpening the edges that mixing feeds on.
 
-| # | Tutorial | Scenario | Domain | Key concepts | Status |
-| --- | --- | --- | --- | --- | --- |
-| 1.1 ★ | The whole animal: a state, a slope, a start, an edge, a step | warm eddy | periodic box | state, slope, start, edge, step; an experiment as a map from the control to a run | new |
-| 1.2 ★ | Cut it by physics: run each term alone, and see how far each one reaches | warm eddy | periodic box | operators one by one, slopes that add, runs that do not | rework, [composable models](composable_models.ipynb), [step 4](step04_burgers_1d.ipynb), [step 8](step08_burgers_2d.ipynb) |
-| 1.3 ★ | Cut it by what we know: resolved, approximated, given, missing | double gyre | closed basin | resolved, approximated, given, missing; covariates and controls | new |
-| 1.4 ★ | Which term wins? A few numbers that say what a run is | double gyre | closed basin | sizes and speeds, ratios of terms, a forecast of the run before the run | new |
+| # | Tutorial | Role | You call | Scenario | Domain | Key concepts | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1.1 ★ | The whole animal: a state, a slope, a start, an edge, a step | sentence | — | warm eddy | periodic box | state, slope, start, edge, step; an experiment as a map from the control to a run | new |
+| 1.2 ★ | Cut it by physics: run each term alone, and see how far each one reaches | noun | `Term` (structure) | warm eddy | periodic box | operators one by one, slopes that add, runs that do not | rework, [composable models](composable_models.ipynb), [step 4](step04_burgers_1d.ipynb), [step 8](step08_burgers_2d.ipynb) |
+| 1.3 ★ | Cut it by what we know: resolved, approximated, given, missing | noun | `Covariates` (structure) | double gyre | closed basin | resolved, approximated, given, missing; covariates and controls | new |
+| 1.4 ★ | Which term wins? A few numbers that say what a run is | adjective | — | double gyre | closed basin | sizes and speeds, ratios of terms, a forecast of the run before the run | new |
 
 **Other ways to cut this sea.** The warm patch is carried on triangles and with waves too, in [chapter 1 of Boxes, triangles and waves](https://jejjohnson.github.io/gridax/tutorials/#btw-ch1).
 
 (pib-ch2)=
 ### 2 · The start and the edge
+
+**Level 2 · noun.** Where the run begins, and what happens at its edge.
 
 **ELI5.** You are filming a pond through a small window. A ripple that swims out of the window should simply be gone. But the computer thinks that the window is the whole world, so you have to tell it what lies behind the frame. Tell it "the water there never moves" and the ripple bounces back, upside down. And you have to choose the first picture of the film, or else the pond begins with a splash that nobody threw.
 
@@ -283,15 +322,17 @@ Every notebook that runs a model opens with the same anatomy card: which terms a
 
 **Where it breaks.** Send one long wave at the edge of the model. If the edge holds the surface at a fixed height, the whole wave comes back upside down, with 99.95% of its height. If the edge lets it leave at the wave speed, 0.7% comes back, and with a sponge 0.5%.
 
-| # | Tutorial | Scenario | Domain | Key concepts | Status |
-| --- | --- | --- | --- | --- | --- |
-| 2.1 ★ | Where does it begin? Balanced, random and spun-up starts, and how long a model remembers | ocean jet | channel | balance, random starts, spin-up, how long a start is remembered | new |
-| 2.2 ★ | What happens at the edge? How many conditions each term wants, and letting waves leave | ocean swell | open box | conditions per term, walls, open edges, sponges | rework, [the C-grid and boundaries](cgrid_and_boundaries.ipynb), [gridax, boundary conditions](https://jejjohnson.github.io/gridax/boundary-conditions/) |
+| # | Tutorial | Role | You call | Scenario | Domain | Key concepts | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 2.1 ★ | Where does it begin? Balanced, random and spun-up starts, and how long a model remembers | noun | `geostrophic_balance` (setup) | ocean jet | channel | balance, random starts, spin-up, how long a start is remembered | new |
+| 2.2 ★ | What happens at the edge? How many conditions each term wants, and letting waves leave | noun | `gridax.BC` (structure) | ocean swell | open box | conditions per term, walls, open edges, sponges | rework, [the C-grid and boundaries](cgrid_and_boundaries.ipynb), [gridax, boundary conditions](https://jejjohnson.github.io/gridax/boundary-conditions/) |
 
 **Other ways to cut this sea.** On triangles every open edge has a name, and each name gets its own condition ([chapter 4 of the twin series](https://jejjohnson.github.io/gridax/tutorials/#btw-ch4)). Waves have no edge at all, unless you choose sines or cosines that already fit the wall.
 
 (pib-ch3)=
 ### 3 · The step
+
+**Level 2 · adverb.** By a step that the grid and the fastest term choose.
 
 **ELI5.** You know how fast everything is changing right now, and you want to know what the sea looks like tomorrow. So you take a small step, look again, and take another one. If the step is so long that the water would jump over a whole box, your picture goes mad. Some things are quick and some are slow, and the quickest one sets the pace for all of them. Unless you treat the quick one separately.
 
@@ -321,10 +362,10 @@ Every notebook that runs a model opens with the same anatomy card: which terms a
 
 **Where it breaks.** With boxes of 2 km, a current of 0.5 m s⁻¹ and mixing of 1000 m² s⁻¹, a step of 1300 s runs well. Halve the boxes to see more detail and keep the step: the carrying limit has only dropped to 2000 s, but the mixing limit is now 500 s. After 26 steps the temperature is past a million degrees.
 
-| # | Tutorial | Scenario | Domain | Key concepts | Status |
-| --- | --- | --- | --- | --- | --- |
-| 3.1 ★ | From a slope to a step: what a scheme does, and which term sets its limit | warm eddy | periodic box | a step as a map, the limit of each term, halving the boxes | rework, [step 1](step01_linear_convection_1d.ipynb), [step 3](step03_diffusion_1d.ipynb) |
-| 3.2 ★ | Cut it by speed: fast terms, slow terms, and a scheme for each | lake waves | closed basin | fast and slow terms, implicit and explicit, small steps inside large ones | new |
+| # | Tutorial | Role | You call | Scenario | Domain | Key concepts | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 3.1 ★ | From a slope to a step: what a scheme does, and which term sets its limit | adverb | `stable_step` (primitive) | warm eddy | periodic box | a step as a map, the limit of each term, halving the boxes | rework, [step 1](step01_linear_convection_1d.ipynb), [step 3](step03_diffusion_1d.ipynb) |
+| 3.2 ★ | Cut it by speed: fast terms, slow terms, and a scheme for each | adverb | `implicit` (setup) | lake waves | closed basin | fast and slow terms, implicit and explicit, small steps inside large ones | new |
 
 **Other ways to cut this sea.** The smallest cell sets the step whatever its shape, and on a mesh one thin triangle is enough ([chapter 4 of the twin series](https://jejjohnson.github.io/gridax/tutorials/#btw-ch4)).
 
@@ -344,6 +385,8 @@ Every notebook that runs a model opens with the same anatomy card: which terms a
 
 (pib-ch4)=
 ### 4 · Just enough grid
+
+**Level 2 · noun.** The grid, with heat in the boxes and currents on the walls.
 
 **ELI5.** Before you play a board game, someone tells you what the squares are for. You don't need to know how the board was printed. Heat sits in the squares, and the current sits on the lines between them. Some squares are land and nobody goes there. That is nearly all you need, and if one day you want a board made of triangles, there is another book for that.
 
@@ -373,11 +416,11 @@ Every notebook that runs a model opens with the same anatomy card: which terms a
 
 **Where it breaks.** A coast that runs at a slant becomes a staircase of boxes. Water that should glide along it now meets a corner every few boxes, so the current beside the coast is slower and rougher than it should be, and the friction law gets blamed for it. Smaller boxes make smaller stairs, and they are still stairs. When the current along a coast is your question, that is the moment to change boards.
 
-| # | Tutorial | Scenario | Domain | Key concepts | Status |
-| --- | --- | --- | --- | --- | --- |
-| 4.1 ★ | Boxes, triangles or waves? What each is good at, and what this series uses | island sea | basin with an island | three ways to cut a sea, a domain and the methods that fit it | new |
-| 4.2 ★ | The sea in boxes: walls, corners, a coast, and fluxes that cancel | island sea | basin with an island | the staggered grid, one mask, a total that closes | rework, [the C-grid and boundaries](cgrid_and_boundaries.ipynb) |
-| 4.3 ★ | From spin to flow in one line: the solve inside every balanced model | ocean eddies | periodic box | vorticity to streamfunction, screening, the reach of one eddy | rework, [streamfunction](streamfunction_inversion.ipynb), [screening](helmholtz_screening.ipynb) |
+| # | Tutorial | Role | You call | Scenario | Domain | Key concepts | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 4.1 ★ | Boxes, triangles or waves? What each is good at, and what this series uses | noun | — | island sea | basin with an island | three ways to cut a sea, a domain and the methods that fit it | new |
+| 4.2 ★ | The sea in boxes: walls, corners, a coast, and fluxes that cancel | noun | `gridax.CartesianCGrid2D` (structure) | island sea | basin with an island | the staggered grid, one mask, a total that closes | rework, [the C-grid and boundaries](cgrid_and_boundaries.ipynb) |
+| 4.3 ★ | From spin to flow in one line: the solve inside every balanced model | verb | `streamfunction_from_vorticity` (primitive) | ocean eddies | periodic box | vorticity to streamfunction, screening, the reach of one eddy | rework, [streamfunction](streamfunction_inversion.ipynb), [screening](helmholtz_screening.ipynb) |
 
 (pib-domains)=
 #### Which method for which domain?
@@ -419,6 +462,8 @@ This series runs on uniform boxes, and on waves in 6.1 and 8.2. Every chapter fr
 (pib-ch5)=
 ### 5 · Shallow water
 
+**Level 2 · noun.** A thin layer of water on a turning planet.
+
 **ELI5.** Tip a tray of water and let go: it sloshes from side to side. Now do it on a merry-go-round. The water starts to run downhill, the turning pushes it sideways, and it ends up going round the bump and not away from it. A small bump runs off before it feels the turning. A big bump stays, and becomes an eddy.
 
 **What it is.** The first notebook sends a tsunami across an ocean with a shelf at the far side. The second drops a bump of water on a turning planet, and finds the size that decides whether it stays. The third makes the waves steep and the flow swirling, and shows that a scheme can keep the energy or the enstrophy. The fourth goes to the equator, where the turning changes sign and traps waves along a line. The fifth lets the Moon pull on a bay.
@@ -450,18 +495,20 @@ This series runs on uniform boxes, and on waves in 6.1 and 8.2. Every chapter fr
 
 **Where it breaks.** A tsunami crosses 3,000 km of deep ocean and then a shelf 250 km wide and 100 m deep. Leave the shelf out and the model says that it arrives after 210 minutes, with a height of 1.0 m. With the shelf it takes 326 minutes and is 2.0 m high: later, and twice as tall.
 
-| # | Tutorial | Scenario | Domain | Key concepts | Status |
-| --- | --- | --- | --- | --- | --- |
-| 5.1 ★ | A wave crosses an ocean: gravity waves, a seabed, and the step they force | tsunami | open box | long waves, a sloping seabed, arrival times | rework, [step 14](step14_gravity_waves_1d.ipynb), [step 15](step15_shallow_water_1d.ipynb), [gridax, linear shallow water](https://jejjohnson.github.io/gridax/swm-linear/) |
-| 5.2 ★ | Drop a bump of water and spin it: adjustment, and the radius that decides who wins | warm eddy | periodic box | adjustment, the deformation radius, what stays and what leaves | rework, [step 16](step16_geostrophic_adjustment.ipynb) |
-| 5.3 ★ | Steep and swirling: potential vorticity, and what each scheme keeps | ocean jet | channel | potential vorticity, schemes that keep energy or enstrophy | rework, [step 17](step17_shallow_water_2d.ipynb), [gridax, shallow water](https://jejjohnson.github.io/gridax/shallow-water/) |
-| 5.4 | How El Niño travels: waves trapped at the equator | equatorial ocean | closed basin | Kelvin and Rossby waves, a changing sign of the turning | new |
-| 5.5 | The Moon pulls on a bay: tides | tidal bay | open box | tidal forcing, resonance in a bay, exact periods | new ⚒ |
+| # | Tutorial | Role | You call | Scenario | Domain | Key concepts | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 5.1 ★ | A wave crosses an ocean: gravity waves, a seabed, and the step they force | noun | `gridax.GridOps` (structure) | tsunami | open box | long waves, a sloping seabed, arrival times | rework, [step 14](step14_gravity_waves_1d.ipynb), [step 15](step15_shallow_water_1d.ipynb), [gridax, linear shallow water](https://jejjohnson.github.io/gridax/swm-linear/) |
+| 5.2 ★ | Drop a bump of water and spin it: adjustment, and the radius that decides who wins | verb | `NonlinearShallowWater2D` (model) | warm eddy | periodic box | adjustment, the deformation radius, what stays and what leaves | rework, [step 16](step16_geostrophic_adjustment.ipynb) |
+| 5.3 ★ | Steep and swirling: potential vorticity, and what each scheme keeps | adjective | `NonlinearShallowWater2D` (model) | ocean jet | channel | potential vorticity, schemes that keep energy or enstrophy | rework, [step 17](step17_shallow_water_2d.ipynb), [gridax, shallow water](https://jejjohnson.github.io/gridax/shallow-water/) |
+| 5.4 | How El Niño travels: waves trapped at the equator | noun | `NonlinearShallowWater2D` (model) | equatorial ocean | closed basin | Kelvin and Rossby waves, a changing sign of the turning | new |
+| 5.5 | The Moon pulls on a bay: tides | noun | — | tidal bay | open box | tidal forcing, resonance in a bay, exact periods | new ⚒ |
 
 **Other ways to cut this sea.** The tsunami is the best case for triangles, small in the harbour and large in the open sea, and it waits for shallow water on a mesh ([chapter 12 of the twin series](https://jejjohnson.github.io/gridax/tutorials/#btw-ch12)). A swell far from any coast suits waves.
 
 (pib-ch6)=
 ### 6 · Quasi-geostrophy
+
+**Level 2 · adjective.** Balanced, so that the fast waves drop out.
 
 **ELI5.** You want a film of a glacier, and a fly keeps buzzing through the picture. If you film fast enough to catch the fly, you need a million pictures to see the ice move. So you put up a net. In the sea, the fly is a fast wave on the surface and the glacier is an eddy. Take the fast waves out of the equation, and you can take long steps and watch the eddies drift for years.
 
@@ -494,16 +541,18 @@ This series runs on uniform boxes, and on waves in 6.1 and 8.2. Every chapter fr
 
 **Where it breaks.** Write the carrying term in the obvious way, as four differences and two products. With no friction at all, the energy of a field of eddies grows by 2.6% in half a turn of an eddy, doubles in two and a half turns and is infinite before the fourth. The Arakawa form reads the same boxes, and keeps the energy to five digits for the ten turns that we ran.
 
-| # | Tutorial | Scenario | Domain | Key concepts | Status |
-| --- | --- | --- | --- | --- | --- |
-| 6.1 ★ | Small eddies merge, thin threads tear: turbulence, with waves and then with boxes | ocean eddies | periodic box | energy to large scales, enstrophy to small ones, waves against boxes | rework, [spectraldiffx, turbulence](https://jejjohnson.github.io/spectraldiffx/navier-stokes-2d/) |
-| 6.2 ★ | Leave the fast waves out: one equation, one solve, longer steps | ocean eddies | periodic box | balance, carrying potential vorticity, the Arakawa Jacobian | rework, [spectraldiffx, quasi-geostrophy](https://jejjohnson.github.io/spectraldiffx/qg-model/), [gridax, one layer and a half](https://jejjohnson.github.io/gridax/qg-1p5-layer/) |
-| 6.3 ★ | Why the Gulf Stream hugs the west | double gyre | closed basin | wind, the return flow, friction and the width of a current | rework, [step 18](step18_barotropic_qg.ipynb) |
+| # | Tutorial | Role | You call | Scenario | Domain | Key concepts | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 6.1 ★ | Small eddies merge, thin threads tear: turbulence, with waves and then with boxes | adjective | `spectraldiffx.FourierGrid2D` (structure) | ocean eddies | periodic box | energy to large scales, enstrophy to small ones, waves against boxes | rework, [spectraldiffx, turbulence](https://jejjohnson.github.io/spectraldiffx/navier-stokes-2d/) |
+| 6.2 ★ | Leave the fast waves out: one equation, one solve, longer steps | adjective | `gridax.arakawa_jacobian` (primitive) | ocean eddies | periodic box | balance, carrying potential vorticity, the Arakawa Jacobian | rework, [spectraldiffx, quasi-geostrophy](https://jejjohnson.github.io/spectraldiffx/qg-model/), [gridax, one layer and a half](https://jejjohnson.github.io/gridax/qg-1p5-layer/) |
+| 6.3 ★ | Why the Gulf Stream hugs the west | noun | `BarotropicQG` (model) | double gyre | closed basin | wind, the return flow, friction and the width of a current | rework, [step 18](step18_barotropic_qg.ipynb) |
 
 **Other ways to cut this sea.** This model runs on triangles today, with the coast of an island followed exactly ([chapter 10 of the twin series](https://jejjohnson.github.io/gridax/tutorials/#btw-ch10)). In a box without a coast, waves are hard to beat.
 
 (pib-ch7)=
 ### 7 · Layers
+
+**Level 2 · adjective.** Stratified: seas stacked on seas.
 
 **ELI5.** A bottle with oil on top of water has two surfaces: one that you see and one inside. Tip it, and the inner one makes slow, tall waves. The sea is like that, with warm water on cold water. When the line between them is tilted, energy is stored in it, like in a hill of snow. An eddy is an avalanche: it lets the warm water slide over the cold, and takes the energy.
 
@@ -533,16 +582,18 @@ This series runs on uniform boxes, and on waves in 6.1 and 8.2. Every chapter fr
 
 **Where it breaks.** Eddies that should grow 150 times grow only 26 times when the boxes are three radii wide, because the grid slows the growth to 66% of its true rate. With boxes two radii wide it is 81%, and with one radius 95%. Nothing in the run warns you: it looks like a calm sea.
 
-| # | Tutorial | Scenario | Domain | Key concepts | Status |
-| --- | --- | --- | --- | --- | --- |
-| 7.1 ★ | Stack the layers: vertical modes, one radius each | double gyre | closed basin | coupling matrix, modes, one radius per mode | new |
-| 7.2 ★ | Where eddies get their energy: an unstable jet, and a budget for every scale | ocean jet | channel | a tilted jet, growth rates, energy from scale to scale | new |
-| 7.3 | Layers that move freely: the fast surface wave, what balance threw away, and layers that vanish | ocean jet | channel | free layers, the surface wave, layers with no water | new ⚒ |
+| # | Tutorial | Role | You call | Scenario | Domain | Key concepts | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 7.1 ★ | Stack the layers: vertical modes, one radius each | noun | `StratificationProfile` (structure) | double gyre | closed basin | coupling matrix, modes, one radius per mode | new |
+| 7.2 ★ | Where eddies get their energy: an unstable jet, and a budget for every scale | verb | `spectral_energy_budget` (primitive) | ocean jet | channel | a tilted jet, growth rates, energy from scale to scale | new |
+| 7.3 | Layers that move freely: the fast surface wave, what balance threw away, and layers that vanish | adjective | `MultilayerShallowWater2D` (model) | ocean jet | channel | free layers, the surface wave, layers with no water | new ⚒ |
 
 **Other ways to cut this sea.** Each layer is cut up in the same way, and the change of variables gives one separate solve per mode, so any solver of [chapter 9](https://jejjohnson.github.io/gridax/tutorials/#btw-ch9) or [chapter 10](https://jejjohnson.github.io/gridax/tutorials/#btw-ch10) of the twin series will do.
 
 (pib-ch8)=
 ### 8 · The sphere
+
+**Level 2 · noun.** The sea on a globe.
 
 **ELI5.** Lines on a globe that run north all meet at the pole. So boxes between those lines are wide at the equator and thin as a needle at the top. A wave that crosses a wide box in six minutes crosses the thin one in three seconds. And the thinnest box on the whole planet sets the pace for everyone.
 
@@ -572,10 +623,10 @@ This series runs on uniform boxes, and on waves in 6.1 and 8.2. Every chapter fr
 
 **Where it breaks.** On a grid of one degree, a box is 111 km wide at the equator and 1 km wide next to the pole. For a wave of 300 m s⁻¹ the longest step falls from 371 s to 3.2 s, so most of the computer's time would go to a few boxes of polar sea.
 
-| # | Tutorial | Scenario | Domain | Key concepts | Status |
-| --- | --- | --- | --- | --- | --- |
-| 8.1 | A jet around the planet: shallow water on a band of latitudes | mid-latitude jet | band of latitudes | metric terms, a steady test flow, a jet that buckles | new |
-| 8.2 | The whole planet, poles included: the same jet in harmonics | mid-latitude jet | whole globe | harmonics, no trouble at the pole, waves against boxes | new ⚒ |
+| # | Tutorial | Role | You call | Scenario | Domain | Key concepts | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 8.1 | A jet around the planet: shallow water on a band of latitudes | noun | `SphericalSWM` (model) | mid-latitude jet | band of latitudes | metric terms, a steady test flow, a jet that buckles | new |
+| 8.2 | The whole planet, poles included: the same jet in harmonics | noun | — | mid-latitude jet | whole globe | harmonics, no trouble at the pole, waves against boxes | new ⚒ |
 
 **Other ways to cut this sea.** A globe of triangles has no poles and no seam. It can carry a tracer today, and not yet a wave ([chapter 5 of the twin series](https://jejjohnson.github.io/gridax/tutorials/#btw-ch5)).
 
@@ -595,6 +646,8 @@ This series runs on uniform boxes, and on waves in 6.1 and 8.2. Every chapter fr
 
 (pib-ch9)=
 ### 9 · Small parts that add up
+
+**Level 2 · noun phrase.** The model as an object you can take apart.
 
 **ELI5.** A toy made of bricks can become anything, and a toy made of one piece can only be itself. If you want to know what the wheels do, you take off the wheels and keep everything else. So we build the sea out of bricks. There is one for waves, one for turning, one for rubbing and one for wind.
 
@@ -623,10 +676,10 @@ This series runs on uniform boxes, and on waves in 6.1 and 8.2. Every chapter fr
 
 **Where it breaks.** On a staggered grid, $u$ and $v$ sit on different walls. Use them in the turning term as if they sat together, and the slope is wrong by 14% for eddies 16 boxes wide, and by 29% for eddies 8 boxes wide. The usual check passes: after five days the energy is still exactly what it was. If the fields are `CField`s, gridax refuses to combine the two and says which one sits where.
 
-| # | Tutorial | Scenario | Domain | Key concepts | Status |
-| --- | --- | --- | --- | --- | --- |
-| 9.1 ★ | Write your own model: every part of the anatomy as an object, then swap one | lake | closed basin | terms, states, parameters, swapping one piece | rework, [composable models](composable_models.ipynb), [gridax, operators](https://jejjohnson.github.io/gridax/pipekit-composition/) |
-| 9.2 ★ | Wind, seasons and everything that comes from outside | double gyre | closed basin | wind stress, seasons, records read between their times | new |
+| # | Tutorial | Role | You call | Scenario | Domain | Key concepts | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 9.1 ★ | Write your own model: every part of the anatomy as an object, then swap one | noun phrase | `TermModel` (model) | lake | closed basin | terms, states, parameters, swapping one piece | rework, [composable models](composable_models.ipynb), [gridax, operators](https://jejjohnson.github.io/gridax/pipekit-composition/) |
+| 9.2 ★ | Wind, seasons and everything that comes from outside | noun | `InterpolatedForcing` (structure) | double gyre | closed basin | wind stress, seasons, records read between their times | new |
 
 **Other ways to cut this sea.** The sum stays the same when the grid changes, and the terms don't: each one is written with the operators of its grid. That is why sesmax can swap a scheme with one argument, and can't swap boxes for triangles.
 
@@ -647,6 +700,8 @@ This series runs on uniform boxes, and on waves in 6.1 and 8.2. Every chapter fr
 
 (pib-ch10)=
 ### 10 · Checks
+
+**Level 2 · verb.** Check the model before you believe it.
 
 **ELI5.** You bought a kitchen scale, and before you bake you want to know if it works. You put nothing on it and it should say zero. You put on the same apple twice and it should say the same thing twice. None of this proves that the scale is right, but a broken one is caught very quickly. A model has checks like that too: water in minus water out, a mirror image, a wall that nothing goes through.
 
@@ -677,15 +732,17 @@ This series runs on uniform boxes, and on waves in 6.1 and 8.2. Every chapter fr
 
 **Where it breaks.** Give a gyre a western current that should be 40 km wide, and boxes of 125 km. It runs for three years without a complaint. The swirl then carries 41% more water than with boxes of 31 km, and the current on its west side is a third too slow.
 
-| # | Tutorial | Scenario | Domain | Key concepts | Status |
-| --- | --- | --- | --- | --- | --- |
-| 10.1 ★ | Catch the bug before the run: budgets, symmetry, walls, order, adjoints | lake | closed basin | planted bugs, five checks, what each one misses | new |
-| 10.2 ★ | Looks right, is wrong: a current too thin for the grid, and an energy that won't add up | double gyre | closed basin | a current against a box, a wrong energy, runs that pass by eye | new |
+| # | Tutorial | Role | You call | Scenario | Domain | Key concepts | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 10.1 ★ | Catch the bug before the run: budgets, symmetry, walls, order, adjoints | verb | `check_all` (primitive) | lake | closed basin | planted bugs, five checks, what each one misses | new |
+| 10.2 ★ | Looks right, is wrong: a current too thin for the grid, and an energy that won't add up | verb | `check_munk_width` (primitive) | double gyre | closed basin | a current against a box, a wrong energy, runs that pass by eye | new |
 
 **Other ways to cut this sea.** All five checks work on any grid, and on waves. A run with waves can pass its budget and still be too coarse, so look at the shortest waves as well: if they hold much energy, something is missing.
 
 (pib-ch11)=
 ### 11 · Long runs
+
+**Level 2 · verb.** Run it for years, and for many oceans at once.
 
 **ELI5.** You want to know how warm a normal summer is. One summer won't tell you, so you need many. You can wait ten years, or you can look at ten places at once. Either way some things go wrong on the way: the power fails, a thermometer breaks. If you quietly drop the broken ones, be careful. Maybe they broke because it was hot.
 
@@ -715,12 +772,12 @@ This series runs on uniform boxes, and on waves in 6.1 and 8.2. Every chapter fr
 
 **Where it breaks.** Run 64 oceans, some lively and some calm, with a step that is a little too long. 51 of them reach the end. Their average energy is 39% below the true one, because the 13 that were lost were the lively ones.
 
-| # | Tutorial | Scenario | Domain | Key concepts | Status |
-| --- | --- | --- | --- | --- | --- |
-| 11.1 ★ | Ten years in chunks: watch it, stop it, pick it up again | double gyre | closed basin | chunks, monitors, checkpoints, a restart without a jump | new |
-| 11.2 | A run from a file, and a basin with a real coast and seabed | Mediterranean 📍 | real coast | a run as a file, a real coast, a real seabed | new ⚒ |
-| 11.3 | Sixty-four oceans at once: random starts that know the coast, who survives, what the average hides | ocean eddies | closed basin | random fields that stop at the coast, survivors, averages | rework, [gridax, random fields](https://jejjohnson.github.io/gridax/spde-prior/) |
-| 11.4 | Why is it slow? Stencils, their gradients, and cutting the sea into pieces | ocean eddies | periodic box | memory traffic, the cost of a gradient, edges sent between devices | new ⚒ |
+| # | Tutorial | Role | You call | Scenario | Domain | Key concepts | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 11.1 ★ | Ten years in chunks: watch it, stop it, pick it up again | verb | `run_chunks` (algorithm) | double gyre | closed basin | chunks, monitors, checkpoints, a restart without a jump | new |
+| 11.2 | A run from a file, and a basin with a real coast and seabed | noun | — | Mediterranean 📍 | real coast | a run as a file, a real coast, a real seabed | new ⚒ |
+| 11.3 | Sixty-four oceans at once: random starts that know the coast, who survives, what the average hides | noun | `survival_fraction` (primitive) | ocean eddies | closed basin | random fields that stop at the coast, survivors, averages | rework, [gridax, random fields](https://jejjohnson.github.io/gridax/spde-prior/) |
+| 11.4 | Why is it slow? Stencils, their gradients, and cutting the sea into pieces | adverb | — | ocean eddies | periodic box | memory traffic, the cost of a gradient, edges sent between devices | new ⚒ |
 
 **Other ways to cut this sea.** The Mediterranean is the case for triangles, because a few narrow straits decide everything ([chapter 12 of the twin series](https://jejjohnson.github.io/gridax/tutorials/#btw-ch12)).
 
@@ -741,6 +798,8 @@ This series runs on uniform boxes, and on waves in 6.1 and 8.2. Every chapter fr
 
 (pib-ch12)=
 ### 12 · Many scales
+
+**Level 2 · noun.** The exact term that a coarse sea is missing.
 
 **ELI5.** Look at a photo of a crowd from far away. You see the crowd moving, but no faces. Most of the time you don't need the faces. But sometimes one person trips and the whole crowd stops, and from far away it looks like magic. A coarse model is the photo from far away. It needs somebody to tell it what the people it can't see are doing.
 
@@ -771,16 +830,18 @@ This series runs on uniform boxes, and on waves in 6.1 and 8.2. Every chapter fr
 
 **Where it breaks.** Average a turbulent sea over blocks of 8 by 8 boxes. The blocks still hold 96% of the energy of the motion, so the picture looks complete. But the missing term is 88% as large as the slope that the blocks should have.
 
-| # | Tutorial | Scenario | Domain | Key concepts | Status |
-| --- | --- | --- | --- | --- | --- |
-| 12.1 ★ | Keep, drop, stand in: the exact term a coarse sea is missing | ocean eddies | periodic box | averaging over blocks, the exact missing term, what a coarse sea still holds | new |
-| 12.2 ★ | Two clocks: drop the fast part, average it, or let it shake the slow one | weather over the sea | one point | separate clocks, averaging, noise in place of weather | new |
-| 12.3 | A few patterns instead of a million boxes: reduced models, and what they lose | ocean eddies | periodic box | patterns from data, projection, drift outside the data | new |
+| # | Tutorial | Role | You call | Scenario | Domain | Key concepts | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 12.1 ★ | Keep, drop, stand in: the exact term a coarse sea is missing | noun | `residual` (primitive) | ocean eddies | periodic box | averaging over blocks, the exact missing term, what a coarse sea still holds | new |
+| 12.2 ★ | Two clocks: drop the fast part, average it, or let it shake the slow one | adverb | — | weather over the sea | one point | separate clocks, averaging, noise in place of weather | new |
+| 12.3 | A few patterns instead of a million boxes: reduced models, and what they lose | noun | — | ocean eddies | periodic box | patterns from data, projection, drift outside the data | new |
 
 **Other ways to cut this sea.** The missing term depends on how you make the sea coarse. Averaging over blocks of boxes, averaging over patches of triangles and dropping the short waves give three different ones, so a stand-in made for one doesn't fit the others.
 
 (pib-ch13)=
 ### 13 · Stand-ins
+
+**Level 2 · noun.** A stand-in for what the grid can't see.
 
 **ELI5.** When you stir milk into tea, you don't follow every little thread. You say "it mixes", and that is good enough. A model says the same about swirls that are smaller than its boxes. But "it mixes" must not make new milk, or slow down the spoon. And if the tea is cold because someone opened a window, no amount of stirring will explain it.
 
@@ -812,16 +873,18 @@ This series runs on uniform boxes, and on waves in 6.1 and 8.2. Every chapter fr
 
 **Where it breaks.** Let the same eddies decay on 256 by 256 boxes, and on 64 by 64 with friction in place of what is missing. The fine run keeps 89% of its energy. Ordinary friction, strong enough to remove a thread as thin as a box some thirty times faster than an eddy turns, keeps 27%: it has killed the large eddies too. Fourth-order friction of the same strength at the size of a box keeps 87%.
 
-| # | Tutorial | Scenario | Domain | Key concepts | Status |
-| --- | --- | --- | --- | --- | --- |
-| 13.1 ★ | Too small for the grid: friction laws, and what they must never create | ocean eddies | periodic box | eddy viscosity, higher orders, momentum and energy rules | new |
-| 13.2 ★ | Not in the equations at all: missing physics, and how to tell it from a coarse grid | double gyre | closed basin | error against box size, model error, a bias that stays | new |
-| 13.3 | Eddies slide along the layers, and spend energy doing it | ocean jet | channel | flattening layers, the energy it releases, when to switch it off | new ⚒ |
+| # | Tutorial | Role | You call | Scenario | Domain | Key concepts | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 13.1 ★ | Too small for the grid: friction laws, and what they must never create | noun | `Smagorinsky` (structure) | ocean eddies | periodic box | eddy viscosity, higher orders, momentum and energy rules | new |
+| 13.2 ★ | Not in the equations at all: missing physics, and how to tell it from a coarse grid | noun | `ModelError` (structure) | double gyre | closed basin | error against box size, model error, a bias that stays | new |
+| 13.3 | Eddies slide along the layers, and spend energy doing it | noun | — | ocean jet | channel | flattening layers, the energy it releases, when to switch it off | new ⚒ |
 
 **Other ways to cut this sea.** Friction that knows the size of a box changes from place to place on a mesh, because the triangles do. With waves, friction of any order is one multiplication.
 
 (pib-ch14)=
 ### 14 · Learn it
+
+**Level 2 · verb.** Learn the missing term from data, inside the model.
 
 **ELI5.** You have a toy boat and a film of it crossing a pond, and you want to know how sticky the water is. You guess, you float a pretend boat, and you compare. A computer can do better: it can say which way to change the guess. That works while the film is short. After a long time a tiny change sends the boat somewhere else entirely, and the advice is worthless.
 
@@ -851,11 +914,11 @@ This series runs on uniform boxes, and on waves in 6.1 and 8.2. Every chapter fr
 
 **Where it breaks.** Ask how the spin at one place depends on the drag. After about four turns of an eddy the gradient agrees with a real change of 10% in the drag to within a tenth. After about six turns the gradient says 26 and the real change says 9. The gradient is correct, to four digits: it answers a question about a change so small that nobody cares about it.
 
-| # | Tutorial | Scenario | Domain | Key concepts | Status |
-| --- | --- | --- | --- | --- | --- |
-| 14.1 ★ | Which drag made this flow? Gradients through a model, and how far back they hold | ocean eddies | periodic box | a gradient through a run, Taylor test, the horizon | rework, [choosing a window](../guide/choosing_a_window.md) |
-| 14.2 ★ | Learn the missing term, let it run, and race it against the fine model | ocean eddies | periodic box | training on slopes and on runs, stability, a race | new |
-| 14.3 | Match the climate, not the weather | ocean eddies | periodic box | averages as data, an ensemble in place of a gradient | new ⚒ |
+| # | Tutorial | Role | You call | Scenario | Domain | Key concepts | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 14.1 ★ | Which drag made this flow? Gradients through a model, and how far back they hold | verb | `rollout` (primitive) | ocean eddies | periodic box | a gradient through a run, Taylor test, the horizon | rework, [choosing a window](../guide/choosing_a_window.md) |
+| 14.2 ★ | Learn the missing term, let it run, and race it against the fine model | verb | `NeuralTendency` (structure) | ocean eddies | periodic box | training on slopes and on runs, stability, a race | new |
+| 14.3 | Match the climate, not the weather | verb | — | ocean eddies | periodic box | averages as data, an ensemble in place of a gradient | new ⚒ |
 
 **Other ways to cut this sea.** A network that reads a patch of rows and columns can't read a mesh. A formula with a few learned numbers in it can move to one.
 
@@ -875,6 +938,8 @@ This series runs on uniform boxes, and on waves in 6.1 and 8.2. Every chapter fr
 
 (pib-ch15)=
 ### 15 · Air, ice and sea
+
+**Level 2 · noun.** The rest of the planet: air, ice and their exchange.
 
 **ELI5.** The Earth is warmed by the Sun, and it glows the heat away again. Ice is white and sends sunlight back. So if it gets cold there is more ice, and with more ice it gets colder still. That can run away, until everything is white. And then it is not enough to turn the Sun back up to where it was. You have to turn it up much further before the ice lets go.
 
@@ -904,11 +969,11 @@ This series runs on uniform boxes, and on waves in 6.1 and 8.2. Every chapter fr
 
 **Where it breaks.** Take one planet under one Sun, and start it at 260 K or at 255 K. The first ends at 287.8 K and the second at 247.1 K, with no mistake in either run. If you dim the Sun slowly, the warm planet holds on at 81% of today's sunlight and freezes at 80%. To thaw it again takes somewhere between 105% and 110%.
 
-| # | Tutorial | Scenario | Domain | Key concepts | Status |
-| --- | --- | --- | --- | --- | --- |
-| 15.1 | A planet's temperature in one equation, and how it freezes over | energy balance | one point | ice and sunlight, two climates, no easy way back | new |
-| 15.2 | Storms on a jet: a two-layer atmosphere | mid-latitude jet | channel | heating that tilts, storms that flatten, storm tracks | new ⚒ |
-| 15.3 | A slab of sea, a skin of ice, the air above: coupling that loses nothing | polar sea | one point | ice growth, heat through a skin, fair exchange | new ⚒ |
+| # | Tutorial | Role | You call | Scenario | Domain | Key concepts | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 15.1 | A planet's temperature in one equation, and how it freezes over | noun | `Model` (structure) | energy balance | one point | ice and sunlight, two climates, no easy way back | new |
+| 15.2 | Storms on a jet: a two-layer atmosphere | noun | — | mid-latitude jet | channel | heating that tilts, storms that flatten, storm tracks | new ⚒ |
+| 15.3 | A slab of sea, a skin of ice, the air above: coupling that loses nothing | adjective | — | polar sea | one point | ice growth, heat through a skin, fair exchange | new ⚒ |
 
 **Other ways to cut this sea.** The planet in one equation has no space in it, so there is nothing to cut up. The two-layer atmosphere lives in a channel, where waves fit well along the jet.
 
@@ -928,6 +993,8 @@ This series runs on uniform boxes, and on waves in 6.1 and 8.2. Every chapter fr
 
 (pib-ch16)=
 ### 16 · Ocean
+
+**Level 1 · sentence.** A Gulf Stream from an empty grid.
 
 **ELI5.** You start with a flat, sleeping sea in a box and switch on the wind. After a few weeks the water is moving, and after a few months there is a strong, narrow stream along one side. When do you take the photograph? Too early, and you have a picture of a sea that is still waking up.
 
@@ -956,14 +1023,16 @@ This series runs on uniform boxes, and on waves in 6.1 and 8.2. Every chapter fr
 
 **Where it breaks.** Start a coarse three-layer basin from rest and look after three months. The top layer has only 42% of the energy that it will settle at, and the bottom layer has 35% too much. One layer is still speeding up while another is slowing down, so a total over the layers hides part of it, and the basin needs about two and a half years.
 
-| # | Tutorial | Scenario | Domain | Key concepts | Status |
-| --- | --- | --- | --- | --- | --- |
-| 16.1 | A Gulf Stream from scratch: from an empty grid to a run you would defend | double gyre | closed basin | resolution from widths and radii, spin-up, a defended result | new |
+| # | Tutorial | Role | You call | Scenario | Domain | Key concepts | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 16.1 | A Gulf Stream from scratch: from an empty grid to a run you would defend | sentence | `BaroclinicQG` (model) | double gyre | closed basin | resolution from widths and radii, spin-up, a defended result | new |
 
 **Other ways to cut this sea.** Stretched boxes or triangles can put their detail in the western current and save it elsewhere. What that costs is in [chapter 11 of the twin series](https://jejjohnson.github.io/gridax/tutorials/#btw-ch11).
 
 (pib-ch17)=
 ### 17 · Atmosphere
+
+**Level 1 · sentence.** Ash from an eruption, carried by a jet.
 
 **ELI5.** A volcano throws ash into the sky, and a strong wind high up carries it away. Planes must not fly through it, so someone has to say where it will be tomorrow, and how thick. The wind bends and folds the cloud into a thin ribbon. And the map is not flat: the strips of the world get shorter towards the north, so the same ash is squeezed into less space.
 
@@ -991,14 +1060,16 @@ This series runs on uniform boxes, and on waves in 6.1 and 8.2. Every chapter fr
 
 **Where it breaks.** Blow a cloud from 35° to 65° north, and forget that the strips get shorter. The cloud arrives in the right place. But 48% of the ash has vanished, and the thickest part reads 0.92 where the truth is 1.78, so a plane would be sent through it.
 
-| # | Tutorial | Scenario | Domain | Key concepts | Status |
-| --- | --- | --- | --- | --- | --- |
-| 17.1 | Ash over a continent: where a jet takes an eruption | ash cloud, mid-latitude jet | band of latitudes | carrying on a globe, a thin ribbon, the chance of passing a limit | new |
+| # | Tutorial | Role | You call | Scenario | Domain | Key concepts | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 17.1 | Ash over a continent: where a jet takes an eruption | sentence | `SphericalSWM` (model) | ash cloud, mid-latitude jet | band of latitudes | carrying on a globe, a thin ribbon, the chance of passing a limit | new |
 
 **Other ways to cut this sea.** Ash can also be a cloud of particles, which never smears: [chapter 11 of the twin series](https://jejjohnson.github.io/gridax/tutorials/#btw-ch11) runs the same release both ways, and [Go with the flow](https://jejjohnson.github.io/tracerax/tutorials/) is all about it.
 
 (pib-ch18)=
 ### 18 · Coast
+
+**Level 1 · sentence.** A tsunami, and the gradient that finds its source.
 
 **ELI5.** The sea floor jumps, far from land, and a wave sets off. At the harbour there is one question: how high will the water be? You can throw a pretend stone at one place in the ocean, see what reaches the harbour, and then do it again for every other place. Or you can ask the harbour, once: which places would you have felt the most?
 
@@ -1027,9 +1098,9 @@ This series runs on uniform boxes, and on waves in 6.1 and 8.2. Every chapter fr
 
 **Where it breaks.** A source 25 km wide sends 2.23 m of water to the harbour when the boxes are 250 m. With boxes of 1 km the model says 1.80 m, with 4 km 0.81 m, and with 8 km 0.50 m. A coarse model doesn't fail here, it reassures.
 
-| # | Tutorial | Scenario | Domain | Key concepts | Status |
-| --- | --- | --- | --- | --- | --- |
-| 18.1 | How high at the harbour? A tsunami, and the gradient that finds its source | tsunami | open box | height against box size, one backward run, gauges | new |
+| # | Tutorial | Role | You call | Scenario | Domain | Key concepts | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 18.1 | How high at the harbour? A tsunami, and the gradient that finds its source | sentence | — | tsunami | open box | height against box size, one backward run, gauges | new |
 
 **Other ways to cut this sea.** One mesh could go from the open ocean into the harbour, with triangles that shrink with the wave ([chapter 12 of the twin series](https://jejjohnson.github.io/gridax/tutorials/#btw-ch12)).
 
