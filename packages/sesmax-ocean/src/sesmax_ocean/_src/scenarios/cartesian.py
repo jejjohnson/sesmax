@@ -5,6 +5,7 @@ Moved from somax 9cb19b3: ``somax/_src/cli/models_registry/``.
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -32,6 +33,7 @@ from sesmax_ocean._src.scenarios.blocks import (
     no_layers,
     scheme,
     starts_from,
+    stress_column,
     wind_profile,
 )
 from sesmax_ocean._src.scenarios.types import ModelEntry, Scenario
@@ -43,6 +45,7 @@ from sesmax_ocean._src.swm.nonlinear_2d import (
     NonlinearShallowWater2D,
     NonlinearSW2DState,
 )
+from sesmax_param.forcing import WindCurl2D
 
 
 _FRICTION: dict[str, Callable[[Any], Any]] = {
@@ -100,7 +103,11 @@ def _box(name: str, scenario: Scenario) -> dict[str, Any]:
         )
     names = scenario.covariates().names
     if unread := [where for key, where in _UNREAD.items() if key in names]:
-        raise NotImplementedError(f"{name} reads no {unread} of a scenario yet")
+        raise NotImplementedError(
+            f"{name} reads no {unread} of a scenario yet; the models have a flat "
+            "bottom (sesmax#465), which a real basin takes with "
+            "scenario.grid.bottom='flat'"
+        )
     box = {
         "nx": geometry.nx,
         "ny": geometry.ny,
@@ -118,8 +125,28 @@ def _box(name: str, scenario: Scenario) -> dict[str, Any]:
     return box
 
 
+def _warn_of_the_coast(name: str, scenario: Scenario) -> None:
+    """Say that a quasi-geostrophic model on a plane does not see a real coast.
+
+    Its inversion solves for ψ on the whole rectangle, with ψ = 0 on the outer walls
+    only, so ψ is not constant along the coast and the flow it carries crosses land.
+    """
+    if scenario.geometry.kind == "real_basin":
+        warnings.warn(
+            f"{name} inverts the vorticity on the whole rectangle, so its flow "
+            "crosses the land of a real basin; a shallow-water model stops at the "
+            "coast",
+            stacklevel=2,
+        )
+
+
 def _with_wind(
-    name: str, model: Any, scenario: Scenario, names: Mapping[str, tuple[str, str]]
+    name: str,
+    model: Any,
+    scenario: Scenario,
+    names: Mapping[str, tuple[str, str]],
+    *,
+    depth: float | None = 1.0,
 ) -> Any:
     """``model`` with the wind fields of a scenario in place of its pattern.
 
@@ -127,20 +154,36 @@ def _with_wind(
     forces, the mean of the two T-points around a U-point or a V-point (gridax's
     ``interpolate``), and is zero on the dry points there, so the wind drives no
     flow on land. A curl at the T-points stays there. A component the scenario
-    has no field of is zero, not the profile's.
+    has no field of is zero, not the profile's. A stress in Pa is divided by
+    ρ₀ H, and a model that is forced by a curl takes the stress's.
 
     Args:
         name: The model, for the messages.
         model: The model, built with its idealised pattern.
         scenario: The scenario.
         names: ``covariate -> (attribute of the model, its point)``.
+        depth: The depth H (m) a stress in Pa is spread over; one for a model whose
+            wind term divides by the depth of its top layer itself.
 
     Raises:
-        ValueError: If the scenario has a wind field the model has no use for.
+        ValueError: If the scenario has a wind field the model has no use for, or
+            a stress in Pa and no depth.
     """
     given = set(scenario.covariates().names) & {"tau_x", "tau_y"}
     if not given:
         return model
+    stress = scenario.forcing.wind_units == "Pa"
+    column = stress_column(name, scenario, depth)
+    if stress and names == _CURL_WIND:
+        zeros = jnp.zeros((model.grid.Ny, model.grid.Nx))
+        tau_x, tau_y = (
+            _with_ghosts(name, scenario, key, ring="edge") if key in given else zeros
+            for key in ("tau_x", "tau_y")
+        )
+        # F = curl(τ) / (ρ₀ H) on the corners x = i Δx, where the model has q. A
+        # corner next to land is zero, where the stress has no curl to speak of.
+        curl = WindCurl2D(model.grid, model.mask, rho0=1.0)(tau_x, tau_y, H=column)
+        return eqx.tree_at(lambda m: m.wind_forcing, model, curl)
     if extra := sorted(given - set(names)):
         raise ConfigurationError(
             f"{name} is forced by the curl of the wind stress, one field, which a "
@@ -150,6 +193,9 @@ def _with_wind(
     def at(key: str, point: str) -> Float[Array, "Ny Nx"]:
         """The field ``key`` at ``point``, zero on its dry points."""
         field = _with_ghosts(name, scenario, key, ring="edge")
+        if stress:
+            # τ / (ρ₀ H)
+            field = field / column
         if point != "T":
             return model.ops.interpolate(field, src="T", dst=point)
         return field if model.mask is None else field * model.mask.wet(at="T")
@@ -206,13 +252,13 @@ def _nonlinear_swm(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, 
     name = "nonlinear_swm"
     no_layers(name, spec)
     params = model_params(name, spec, {"mean_depth": float, **_SHALLOW_WATER})
-    mean_depth = params.setdefault("mean_depth", 1000.0)
+    mean_depth = params.setdefault("mean_depth", scenario.geometry.mean_depth or 1000.0)
     box = _box(name, scenario)
     model = NonlinearShallowWater2D.create(
         **box, g=scenario.constants.gravity, **params
     )
     model = _closed(name, model)
-    model = _with_wind(name, model, scenario, _FACE_WIND)
+    model = _with_wind(name, model, scenario, _FACE_WIND, depth=mean_depth)
     rest = jnp.zeros((model.grid.Ny, model.grid.Nx))
     match starts_from(name, scenario, "at_rest", "jet", "gaussian_eddy"):
         case "at_rest":
@@ -283,6 +329,7 @@ def _multilayer_qg(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, 
     name = "multilayer_qg"
     H, g_prime = layers(name, spec.get("stratification", {}))
     starts_from(name, scenario, "at_rest")
+    _warn_of_the_coast(name, scenario)
     model = BaroclinicQG.create(
         **_box(name, scenario),
         num_layers=len(H),
@@ -301,6 +348,7 @@ def _reparam_multilayer_qg(
     name = "reparam_multilayer_qg"
     H, g_prime = layers(name, spec.get("stratification", {}))
     starts_from(name, scenario, "at_rest")
+    _warn_of_the_coast(name, scenario)
     model = ReparameterizedQG.create(
         **_box(name, scenario),
         g=scenario.constants.gravity,
@@ -320,10 +368,13 @@ def _barotropic_qg(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, 
     name = "barotropic_qg"
     no_layers(name, spec)
     kind = starts_from(name, scenario, "at_rest", "random_vorticity")
+    _warn_of_the_coast(name, scenario)
     model = BarotropicQG.create(
         **_box(name, scenario), **model_params(name, spec, _FRICTION)
     )
-    model = _with_wind(name, model, scenario, _CURL_WIND)
+    model = _with_wind(
+        name, model, scenario, _CURL_WIND, depth=scenario.geometry.mean_depth
+    )
     if kind == "random_vorticity":
         return model, BarotropicQGState(
             potential_vorticity=_random_vorticity(name, scenario, model)

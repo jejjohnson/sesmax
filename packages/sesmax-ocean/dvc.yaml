@@ -3,7 +3,7 @@
 #   sesmax-ocean data build med_sea     # or: dvc repro build-basin@med_sea
 #   dvc repro simulate-bc-qg            # the spinup, then a year from its end
 #
-# A bundle is a placeholder until sesmax#115 brings the real data.
+# A bundle is a placeholder until sesmax#225 brings the real data.
 stages:
   build-basin:
     foreach: [gulf_stream, med_sea, north_atlantic, southern_ocean]

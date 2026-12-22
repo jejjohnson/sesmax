@@ -7,9 +7,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
+from geophysix.earth import SPHERE
+from geophysix.rotation import beta, coriolis
 from jaxtyping import Bool, Float
 
 from sesmax_core import Covariates
@@ -26,8 +28,9 @@ except ImportError as exc:  # pragma: no cover
     ) from exc
 
 
-#: The version of the layout of a bundle.
-LAYOUT_VERSION = "0.1.0"
+#: The version of the layout of a bundle, which ``xrops.ocn.build_basin_bundle``
+#: (geotoolz) owns. A bundle with the same first number can be read.
+LAYOUT_VERSION = "1.0.0"
 
 
 @dataclass(frozen=True)
@@ -40,9 +43,7 @@ class Basin:
         lon_bounds: Longitudes (degrees).
         lat_bounds: Latitudes (degrees).
         geometry_kind: ``"real_basin"`` on a plane, ``"spherical_cap"`` on a band.
-        Lx: Length L_x in x (m), on a plane.
-        Ly: Length L_y in y (m), on a plane.
-        ref_lat: Latitude of the projection (degrees), on a plane.
+        ref_lat: Latitude of true scale of the Mercator map (degrees), on a plane.
         tau0: Amplitude τ₀ of the wind stress of the placeholder (Pa).
 
     Examples:
@@ -57,30 +58,15 @@ class Basin:
     lon_bounds: tuple[float, float]
     lat_bounds: tuple[float, float]
     geometry_kind: Literal["real_basin", "spherical_cap"] = "real_basin"
-    Lx: float | None = None
-    Ly: float | None = None
     ref_lat: float | None = None
     tau0: float = 0.1
 
 
 #: The basins, by name.
 BASINS: dict[str, Basin] = {
-    "gulf_stream": Basin(
-        256, 128, (-82.0, -40.0), (25.0, 45.0), Lx=4.0e6, Ly=2.0e6, ref_lat=35.0
-    ),
-    "med_sea": Basin(
-        128,
-        64,
-        (-6.0, 36.5),
-        (30.0, 46.0),
-        Lx=3.5e6,
-        Ly=1.5e6,
-        ref_lat=38.0,
-        tau0=0.05,
-    ),
-    "north_atlantic": Basin(
-        256, 256, (-80.0, 0.0), (10.0, 70.0), Lx=7.0e6, Ly=7.0e6, ref_lat=40.0
-    ),
+    "gulf_stream": Basin(256, 128, (-82.0, -40.0), (25.0, 45.0), ref_lat=35.0),
+    "med_sea": Basin(128, 64, (-6.0, 36.5), (30.0, 46.0), ref_lat=38.0, tau0=0.05),
+    "north_atlantic": Basin(256, 256, (-80.0, 0.0), (10.0, 70.0), ref_lat=40.0),
     "southern_ocean": Basin(
         360, 90, (0.0, 360.0), (-70.0, -30.0), "spherical_cap", tau0=0.15
     ),
@@ -90,6 +76,7 @@ _ATTRS = {
     "bathymetry": {"long_name": "bathymetry", "units": "m", "positive": "down"},
     "mask": {
         "long_name": "wet/dry mask",
+        "units": "1",
         "flag_values": [0, 1],
         "flag_meanings": "land ocean",
     },
@@ -103,6 +90,10 @@ _ATTRS = {
     "lon": {"long_name": "longitude", "units": "degrees_east"},
     "lat": {"long_name": "latitude", "units": "degrees_north"},
 }
+_PLANE_ATTRS = {
+    "x": {"long_name": "distance east of the corner", "units": "m"},
+    "y": {"long_name": "distance north of the corner", "units": "m"},
+}
 
 
 def placeholder_bundle(
@@ -115,7 +106,8 @@ def placeholder_bundle(
     """A made-up bundle of a basin, with the layout of a real one.
 
     Its coasts, its depths and its wind are simple shapes that only resemble the
-    basin. The real data are sesmax#115.
+    basin. ``xrops.ocn.build_basin_bundle`` (geotoolz) makes the real one, from
+    GEBCO and ERA5.
 
     Args:
         name: One of ``BASINS``.
@@ -125,7 +117,9 @@ def placeholder_bundle(
 
     Returns:
         ``bathymetry``, ``mask``, ``tau_x``, ``tau_y`` and ``heat`` on ``(y, x)``,
-        with the coordinates ``lon`` and ``lat``.
+        with the coordinates ``lon`` and ``lat``. On a plane the cells are uniform
+        in metres on a Mercator map, with ``x`` and ``y`` (m) from the south-west
+        corner, and the attributes ``f0`` and ``beta`` at ``ref_lat_deg``.
 
     Raises:
         ValueError: If there is no such basin, or a number of cells is not positive.
@@ -143,9 +137,12 @@ def placeholder_bundle(
     ny = basin.ny if ny is None else ny
     if nx <= 0 or ny <= 0:
         raise GeometryError(f"nx and ny must be > 0, got {nx} and {ny}")
-    lon, lat = np.meshgrid(
-        _centres(*basin.lon_bounds, nx), _centres(*basin.lat_bounds, ny)
-    )
+    eastward = _centres(*basin.lon_bounds, nx)
+    if basin.ref_lat is None:
+        northward, plane, axes = _centres(*basin.lat_bounds, ny), {}, {}
+    else:
+        northward, plane, axes = _mercator(basin, basin.ref_lat, nx, ny)
+    lon, lat = np.meshgrid(eastward, northward)
     wet = _wet(name, lon, lat)
     south, north = basin.lat_bounds
     stress = -basin.tau0 * np.cos(np.pi * (lat - south) / (north - south))
@@ -158,24 +155,26 @@ def placeholder_bundle(
     }
     attrs = {
         "title": f"basin bundle: {name}",
-        "source": "placeholder: made-up coasts, depths and wind (sesmax#115)",
+        "source": "placeholder: made-up coasts, depths and wind",
         "history": f"sesmax-ocean {__version__}: {nx=}, {ny=}, {min_depth=}",
-        "conventions": "CF-1.10",
+        "Conventions": "CF-1.10",
         "basin_layout_version": LAYOUT_VERSION,
         "basin_name": name,
         "geometry_kind": basin.geometry_kind,
         "lon_bounds": list(basin.lon_bounds),
         "lat_bounds": list(basin.lat_bounds),
-        "Lx_m": basin.Lx,
-        "Ly_m": basin.Ly,
-        "ref_lat_deg": basin.ref_lat,
+        **plane,
     }
     bundle = xr.Dataset(
         {key: (("y", "x"), _single(value)) for key, value in fields.items()},
-        coords={"lon": (("y", "x"), _single(lon)), "lat": (("y", "x"), _single(lat))},
-        attrs={key: value for key, value in attrs.items() if value is not None},
+        coords={
+            "lon": (("y", "x"), _single(lon)),
+            "lat": (("y", "x"), _single(lat)),
+            **{key: (key, values) for key, values in axes.items()},
+        },
+        attrs=attrs,
     )
-    for key, described in _ATTRS.items():
+    for key, described in (_ATTRS | (_PLANE_ATTRS if axes else {})).items():
         bundle[key].attrs.update(described)
     return bundle
 
@@ -262,6 +261,114 @@ def write_bundle(bundle: xr.Dataset, path: Path) -> Path:
     # Consolidated metadata is no part of Zarr 3.
     bundle.to_zarr(path, mode="w", zarr_format=3, consolidated=False)
     return path.resolve()
+
+
+def read_bundle(path: Path | str) -> xr.Dataset:
+    """Read a bundle from its Zarr store into memory, and check its layout.
+
+    It reads the stores of ``xrops.ocn.build_basin_bundle`` (geotoolz) and those of
+    `write_bundle`.
+
+    Args:
+        path: The store.
+
+    Returns:
+        The bundle.
+
+    Raises:
+        FileNotFoundError: If there is no store.
+        BundleError: If it has another layout; the message lists what is wrong.
+
+    Examples:
+        >>> import tempfile
+        >>> from pathlib import Path
+        >>> from sesmax_ocean.basins import (
+        ...     placeholder_bundle,
+        ...     read_bundle,
+        ...     write_bundle,
+        ... )
+        >>> with tempfile.TemporaryDirectory() as folder:
+        ...     path = write_bundle(
+        ...         placeholder_bundle("med_sea", nx=8, ny=4),
+        ...         Path(folder) / "med_sea.zarr",
+        ...     )
+        ...     read_bundle(path).attrs["geometry_kind"]
+        'real_basin'
+    """
+    path = Path(path)
+    if not (path / "zarr.json").is_file():
+        raise FileNotFoundError(f"no basin bundle at {path}")
+    with xr.open_zarr(path, consolidated=False) as store:
+        bundle = store.load()
+    _check_layout(bundle, str(path))
+    return bundle
+
+
+def _check_layout(bundle: xr.Dataset, where: str) -> None:
+    """What a scenario reads of a bundle is there, in its units and finite.
+
+    Raises:
+        BundleError: If it is not.
+    """
+    version = str(bundle.attrs.get("basin_layout_version"))
+    if version.split(".")[0] != LAYOUT_VERSION.split(".")[0]:
+        raise BundleError(
+            f"{where} has layout version {version}, and this reader is for "
+            f"{LAYOUT_VERSION}; build it again"
+        )
+    plane = bundle.attrs.get("geometry_kind") == "real_basin"
+    attrs = ["basin_name", "geometry_kind", "lon_bounds", "lat_bounds"]
+    attrs += ["Lx_m", "Ly_m", "ref_lat_deg", "f0", "beta"] if plane else []
+    wrong = [f"no attribute {key!r}" for key in attrs if key not in bundle.attrs]
+    dims: dict[str, tuple[str, ...]] = dict.fromkeys(
+        (*_FIELDS, "lon", "lat"), ("y", "x")
+    )
+    dims |= {"x": ("x",), "y": ("y",)} if plane else {}
+    for key, expected in dims.items():
+        if key not in bundle.variables:
+            wrong.append(f"no {key!r}")
+        elif bundle[key].dims != expected:
+            wrong.append(f"{key!r} is on {bundle[key].dims}, not {expected}")
+        elif not np.isfinite(bundle[key].values).all():
+            wrong.append(f"{key!r} is not finite everywhere")
+        elif key in _FIELDS and bundle[key].attrs.get("units") != _ATTRS[key]["units"]:
+            units = bundle[key].attrs.get("units")
+            wrong.append(f"{key!r} is in {units!r}, not {_ATTRS[key]['units']!r}")
+    if not wrong:
+        mask, depth = bundle["mask"].values, bundle["bathymetry"].values
+        if not np.isin(mask, (0, 1)).all() or not mask.any():
+            wrong.append("'mask' is not one on water and zero on land")
+        elif not np.where(mask == 1, depth > 0.0, depth == 0.0).all():
+            wrong.append("'bathymetry' is not positive on water and zero on land")
+    if wrong:
+        raise BundleError(f"{where} is no basin bundle: {'; '.join(wrong)}")
+
+
+def _mercator(
+    basin: Basin, ref_lat: float, nx: int, ny: int
+) -> tuple[Float[np.ndarray, " ny"], dict[str, Any], dict[str, np.ndarray]]:
+    """The latitudes, the attributes and the axes of a basin on a Mercator map.
+
+    x = R cos φ₀ (λ − λ_west) and y = R cos φ₀ (ψ(φ) − ψ(φ_south)), with
+    ψ(φ) = asinh(tan φ), as ``xrops.geom.mercator_local_grid`` has them.
+    """
+    # R cos φ₀
+    scale = SPHERE.semi_major * np.cos(np.deg2rad(ref_lat))
+    west, east = np.deg2rad(basin.lon_bounds)
+    # ψ = asinh(tan φ)
+    south, north = np.arcsinh(np.tan(np.deg2rad(basin.lat_bounds)))
+    # φ = atan(sinh ψ)
+    lat = np.rad2deg(np.arctan(np.sinh(_centres(south, north, ny))))
+    Lx, Ly = float(scale * (east - west)), float(scale * (north - south))
+    attrs = {
+        "projection": "mercator",
+        "Lx_m": Lx,
+        "Ly_m": Ly,
+        "ref_lat_deg": ref_lat,
+        "f0": float(coriolis(ref_lat, earth=SPHERE)),
+        "beta": float(beta(ref_lat, earth=SPHERE)),
+    }
+    return lat, attrs, {"x": _centres(0.0, Lx, nx), "y": _centres(0.0, Ly, ny)}
 
 
 def _centres(low: float, high: float, n: int) -> Float[np.ndarray, " n"]:

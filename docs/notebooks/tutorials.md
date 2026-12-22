@@ -165,12 +165,12 @@ Most scenarios are *idealised*, a made-up sea that isolates one idea. A 📍 mar
 | Equatorial ocean | waves trapped along a line, as in the Pacific | closed basin | by hand | 5 |
 | Mid-latitude jet | a fast wind that buckles | band of latitudes; whole globe in 8.2, channel in 15.2 | by hand; the channel waits for [sesmax#304](https://github.com/jejjohnson/sesmax/issues/304) | 8, 15, 17 |
 | Ash cloud | something carried by a wind, with a sharp edge | band of latitudes | by hand | 17 |
-| Mediterranean 📍 | a sea with a real coast and a real seabed | real coast | `med_sea`, waits for [sesmax#115](https://github.com/jejjohnson/sesmax/issues/115) | 11 |
+| Mediterranean 📍 | a sea with a real coast and a real seabed | real coast | `med_sea`; its seabed waits for [sesmax#465](https://github.com/jejjohnson/sesmax/issues/465) | 11 |
 | Weather over the sea | a slow ocean shaken by fast storms | one point | by hand | 12 |
 | Energy balance | sunlight and heat on a whole planet | one point | by hand | 15 |
 | Polar sea | sea, ice and air that trade heat | one point | waits for [sesmax#311](https://github.com/jejjohnson/sesmax/issues/311) | 15 |
 
-**The double gyre is a cartoon.** It is a rectangle with a wind and a rotation like those of the North Atlantic, and nothing else of it. sesmax also has a name for the real thing, `north_atlantic`, next to `gulf_stream`, `southern_ocean` and `global_ocean`. Those regions wait for their coasts and winds, as the Mediterranean does.
+**The double gyre is a cartoon.** It is a rectangle with a wind and a rotation like those of the North Atlantic, and nothing else of it. sesmax also has a name for the real thing, `north_atlantic`, next to `gulf_stream`, `southern_ocean` and `global_ocean`. The first three read their coast and wind from a file, as the Mediterranean does; the whole globe waits.
 
 (pib-symbols)=
 ## The symbols
@@ -1128,7 +1128,7 @@ Nine notebooks carry a ⚒, and none of them is on the core path.
 | 8.2 | the spectral shallow-water model on a sphere, and its transport tests | [sesmax#216](https://github.com/jejjohnson/sesmax/issues/216), [sesmax#453](https://github.com/jejjohnson/sesmax/issues/453) |
 | 5.5 | the astronomical tide in the shallow-water models | [sesmax#462](https://github.com/jejjohnson/sesmax/issues/462), [geophysix#99](https://github.com/jejjohnson/geophysix/issues/99) |
 | 7.3 | steps past the surface wave, and layers that vanish | [sesmax#444](https://github.com/jejjohnson/sesmax/issues/444), [sesmax#448](https://github.com/jejjohnson/sesmax/issues/448) |
-| 11.2 | real basins from a file, and a seabed under the models | [sesmax#115](https://github.com/jejjohnson/sesmax/issues/115), [sesmax#225](https://github.com/jejjohnson/sesmax/issues/225), [sesmax#226](https://github.com/jejjohnson/sesmax/issues/226), [sesmax#227](https://github.com/jejjohnson/sesmax/issues/227), [sesmax#465](https://github.com/jejjohnson/sesmax/issues/465) |
+| 11.2 | real basins from a file, and a seabed under the models | [sesmax#225](https://github.com/jejjohnson/sesmax/issues/225), [sesmax#226](https://github.com/jejjohnson/sesmax/issues/226), [sesmax#227](https://github.com/jejjohnson/sesmax/issues/227), [sesmax#465](https://github.com/jejjohnson/sesmax/issues/465) |
 | 11.4 | a sea cut into pieces that exchange their edges | [sesmax#288](https://github.com/jejjohnson/sesmax/issues/288), [gridax#608](https://github.com/jejjohnson/gridax/issues/608), [gridax#609](https://github.com/jejjohnson/gridax/issues/609) |
 | 13.3 | eddies that flatten layers, with the energy they release | [sesmax#445](https://github.com/jejjohnson/sesmax/issues/445), [sesmax#446](https://github.com/jejjohnson/sesmax/issues/446), [sesmax#447](https://github.com/jejjohnson/sesmax/issues/447), [gridax#84](https://github.com/jejjohnson/gridax/issues/84) |
 | 14.3 | observations that are averages, and a fit to them | [sesmax#292](https://github.com/jejjohnson/sesmax/issues/292), [sesmax#293](https://github.com/jejjohnson/sesmax/issues/293) |

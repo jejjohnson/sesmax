@@ -6,22 +6,27 @@ Moved from somax 9cb19b3: ``somax/_src/cli/models_registry/spherical_swm.py`` an
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import Any
 
 import jax.numpy as jnp
 import numpy as np
 from gridax import (
     BC,
+    Dirichlet,
     Mask2D,
     Neumann,
     Periodic,
     SphericalCGrid2D,
     apply_mask,
+    curl,
     embed,
     fill_ghosts,
+    interpolate,
 )
-from jaxtyping import Float
+from jaxtyping import Array, Float
 
 from sesmax_core import Model, State
 from sesmax_ocean._src.errors import ConfigurationError, GeometryError
@@ -32,6 +37,7 @@ from sesmax_ocean._src.scenarios.blocks import (
     read,
     scheme,
     starts_from,
+    stress_column,
     wind_profile,
 )
 from sesmax_ocean._src.scenarios.types import ModelEntry, Scenario
@@ -42,6 +48,10 @@ from sesmax_ocean._src.spherical.swm import SphericalSWM, SphericalSWMState
 _FRICTION = {"lateral_viscosity": float, "bottom_drag": float, "method": scheme}
 # The ring of a scenario's field, as the models fill h and u.
 _FIELD_BC = BC(x=Periodic(), y=Neumann())
+# The faces normal to a wall lie on it, so they need no ring in latitude.
+_FACE_BC = {"U": _FIELD_BC, "V": BC(x=Periodic())}
+# The curl of a stress is zero on the walls.
+_CORNER_BC = BC(x=Periodic(), y=Dirichlet(0.0))
 
 
 def _with_ghosts(
@@ -89,7 +99,11 @@ def _band(name: str, scenario: Scenario) -> dict[str, Any]:
         "forcing.heat": scenario.forcing.heat,
     }
     if unread := [key for key, value in fields.items() if value is not None]:
-        raise NotImplementedError(f"{name} reads no {unread} of a scenario yet")
+        raise NotImplementedError(
+            f"{name} reads no {unread} of a scenario yet; the models have a flat "
+            "bottom (sesmax#465), which a real basin takes with "
+            "scenario.grid.bottom='flat'"
+        )
     mask = None
     if geometry.mask is not None:
         wet = _with_ghosts(f"{name}: geometry.mask", geometry.mask, scenario) > 0.5
@@ -103,7 +117,9 @@ def _band(name: str, scenario: Scenario) -> dict[str, Any]:
     }
 
 
-def _wind(name: str, scenario: Scenario, names: Mapping[str, str]) -> dict[str, Any]:
+def _wind(
+    name: str, scenario: Scenario, names: Mapping[str, str], *, depth: float | None
+) -> dict[str, Any]:
     """The wind of a scenario: its own fields, or else a profile of the model.
 
     A field carries its own magnitude, so the amplitude that multiplies it is one
@@ -113,12 +129,18 @@ def _wind(name: str, scenario: Scenario, names: Mapping[str, str]) -> dict[str, 
         name: The model.
         scenario: The scenario.
         names: ``field of ForcingFields -> argument of create``.
+        depth: The depth H (m) a stress in Pa is spread over, as τ / (ρ₀ H).
 
     Returns:
         Arguments of ``create``.
+
+    Raises:
+        ValueError: If the scenario has a stress in Pa and no depth.
     """
+    column = stress_column(name, scenario, depth)
     fields = {
         argument: jnp.asarray(_with_ghosts(f"{name}: forcing.{field}", value, scenario))
+        / column
         for field, argument in names.items()
         if (value := getattr(scenario.forcing, field)) is not None
     }
@@ -127,6 +149,42 @@ def _wind(name: str, scenario: Scenario, names: Mapping[str, str]) -> dict[str, 
     # A component the scenario has no field of is zero, not the profile's.
     alone = {"wind_profile": "none"}
     return {"wind_amplitude": 1.0, **scenario.forcing_params, **fields, **alone}
+
+
+def _on_faces(
+    name: str, scenario: Scenario
+) -> tuple[SphericalCGrid2D, Float[Array, "Ny Nx"], Float[Array, "Ny Nx"]]:
+    """The grid, and the stress of a scenario on it: τˣ at U and τʸ at V."""
+    geometry = scenario.geometry
+    grid = SphericalCGrid2D.from_interior(
+        geometry.nx, geometry.ny, geometry.lon_bounds, geometry.lat_bounds
+    )
+
+    def on_face(field: str, point: str) -> Float[Array, "Ny Nx"]:
+        value = getattr(scenario.forcing, field)
+        if value is None:
+            return jnp.zeros(grid.shape)
+        stress = _with_ghosts(f"{name}: forcing.{field}", value, scenario)
+        moved = interpolate(jnp.asarray(stress), grid, src="T", dst=point)
+        return fill_ghosts(moved, grid, _FACE_BC[point], stagger=point)
+
+    return grid, on_face("tau_x", "U"), on_face("tau_y", "V")
+
+
+def _curl(
+    name: str, scenario: Scenario, band: Mapping[str, Any]
+) -> Float[Array, "Ny Nx"]:
+    """The curl of the stress of a scenario at the T-points (Pa/m).
+
+    It is formed on the corners, as gridax's ``curl`` does, and is zero on those
+    next to land, where the stress has no curl to speak of. A T-point has the mean
+    of its four corners.
+    """
+    mask = band["mask"]
+    grid, zonal, meridional = _on_faces(name, scenario)
+    corners = curl(zonal, meridional, grid, mask=mask)
+    corners = fill_ghosts(corners, grid, _CORNER_BC, stagger="X")
+    return interpolate(corners, grid, src="X", dst="T", mask=mask)
 
 
 def _numbers(
@@ -172,11 +230,18 @@ def _spherical_swm(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, 
         spec.get("stratification", {}),
         {"mean_depth": float},
     )
+    # the bundle's mean depth, unless the spec gives one
+    numbers = {"mean_depth": scenario.geometry.mean_depth or 1000.0, **depth, **params}
+    if scenario.forcing.wind_units == "Pa":
+        _, zonal, meridional = _on_faces(name, scenario)
+        forcing = replace(scenario.forcing, tau_x=zonal, tau_y=meridional)
+        scenario = replace(scenario, forcing=forcing)
+    names = {"tau_x": "wind_stress_x", "tau_y": "wind_stress_y"}
     model = SphericalSWM.create(
         **_band(name, scenario),
-        **_wind(name, scenario, {"tau_x": "wind_stress_x", "tau_y": "wind_stress_y"}),
+        **_wind(name, scenario, names, depth=numbers["mean_depth"]),
         g=scenario.constants.gravity,
-        **{**depth, **params},
+        **numbers,
     )
     return model, _resting_layer(model)
 
@@ -200,16 +265,32 @@ def _spherical_qg(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, S
     name = "spherical_qg"
     no_layers(name, spec)
     starts_from(name, scenario, "at_rest")
-    if scenario.forcing.tau_y is not None:
+    stress = scenario.forcing.wind_units == "Pa"
+    if scenario.forcing.tau_y is not None and not stress:
         raise ConfigurationError(
             "spherical_qg is forced by the curl of the wind stress, one field, which "
             "a scenario gives as 'tau_x'; it has no use for 'tau_y'"
         )
     readers = {**_FRICTION, "cg_tol": float, "cg_max_steps": int}
     params = model_params(name, spec, readers)
+    band = _band(name, scenario)
+    if stress and band["mask"] is not None:
+        warnings.warn(
+            f"{name} does not hold the streamfunction constant along a coast, so the "
+            "land of a real basin makes vorticity beside it; spherical_swm stops at "
+            "the coast",
+            stacklevel=2,
+        )
+    if stress:
+        # the curl of a stress stands in for the curl a scenario gives as tau_x
+        forcing = replace(
+            scenario.forcing, tau_x=_curl(name, scenario, band), tau_y=None
+        )
+        scenario = replace(scenario, forcing=forcing)
+    depth = scenario.geometry.mean_depth
     model = SphericalQG.create(
-        **_band(name, scenario),
-        **_wind(name, scenario, {"tau_x": "wind_forcing"}),
+        **band,
+        **_wind(name, scenario, {"tau_x": "wind_forcing"}, depth=depth),
         **params,
     )
     return model, _no_vorticity(model)

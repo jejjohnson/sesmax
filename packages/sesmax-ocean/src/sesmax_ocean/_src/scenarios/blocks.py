@@ -11,7 +11,11 @@ from typing import Any
 
 from gridax.schemes import TVD, WENO, Scheme, Upwind
 
-from sesmax_ocean._src.errors import ConfigurationError, UnknownNameError
+from sesmax_ocean._src.errors import (
+    ConfigurationError,
+    GeometryError,
+    UnknownNameError,
+)
 from sesmax_ocean._src.scenarios.types import Scenario
 
 
@@ -175,6 +179,37 @@ def wind_profile(scenario: Scenario) -> dict[str, Any]:
     """
     forcing = scenario.forcing_params
     return {key: value for key, value in forcing.items() if key == "wind_profile"}
+
+
+def stress_column(name: str, scenario: Scenario, depth: float | None) -> float:
+    """ρ₀ H (kg/m²), which divides a wind stress in Pa; one for any other wind.
+
+    Args:
+        name: The model, for the message.
+        scenario: The scenario.
+        depth: The depth H (m) the stress is spread over.
+
+    Raises:
+        GeometryError: If the wind is a stress in Pa and there is no depth.
+
+    Examples:
+        >>> from sesmax_ocean._src.scenarios.blocks import stress_column
+        >>> from sesmax_ocean.scenarios import ForcingFields, Geometry, Scenario
+        >>> box = Geometry(kind="rectangular", nx=8, ny=8, Lx=1e6, Ly=1e6)
+        >>> stress = Scenario("box", box, forcing=ForcingFields(wind_units="Pa"))
+        >>> stress_column("demo", stress, 100.0)
+        102500.0
+        >>> stress_column("demo", Scenario("box", box), 100.0)
+        1.0
+    """
+    if scenario.forcing.wind_units != "Pa":
+        return 1.0
+    if depth is None:
+        raise GeometryError(
+            f"{name}: a wind stress in Pa needs the depth it drives, "
+            "geometry.mean_depth"
+        )
+    return scenario.constants.reference_density * depth
 
 
 def layers(

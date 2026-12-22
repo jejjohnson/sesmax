@@ -6,9 +6,11 @@ Moved from somax 9cb19b3: ``somax/_src/cli/scenarios/``.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from functools import partial
 from typing import Any, get_args
 
 from sesmax_ocean._src.errors import ConfigurationError, UnknownNameError
+from sesmax_ocean._src.scenarios.basins import real_basin
 from sesmax_ocean._src.scenarios.blocks import known, read
 from sesmax_ocean._src.scenarios.types import (
     Constants,
@@ -182,11 +184,8 @@ def decaying_turbulence(params: Mapping[str, Any]) -> Scenario:
     )
 
 
-_DATA = "its coastline, depths and wind, regridded onto its grid (sesmax#115)"
-
-
-def _planned(name: str, kind: GeometryKind) -> ScenarioEntry:
-    return ScenarioEntry(name=name, geometry_kind=kind, needs=_DATA)
+def _basin(name: str, kind: GeometryKind) -> ScenarioEntry:
+    return ScenarioEntry(name, kind, partial(real_basin, name))
 
 
 #: The scenarios, by name.
@@ -195,11 +194,15 @@ SCENARIOS: dict[str, ScenarioEntry] = {
     for entry in (
         ScenarioEntry("decaying_turbulence", "rectangular", decaying_turbulence),
         ScenarioEntry("double_gyre", "rectangular", double_gyre),
-        _planned("global_ocean", "spherical_cap"),
-        _planned("gulf_stream", "real_basin"),
-        _planned("med_sea", "real_basin"),
-        _planned("north_atlantic", "real_basin"),
-        _planned("southern_ocean", "spherical_cap"),
+        ScenarioEntry(
+            "global_ocean",
+            "spherical_cap",
+            needs="a model that reaches the poles, and data (sesmax#222)",
+        ),
+        _basin("gulf_stream", "real_basin"),
+        _basin("med_sea", "real_basin"),
+        _basin("north_atlantic", "real_basin"),
+        _basin("southern_ocean", "spherical_cap"),
     )
 }
 
@@ -212,7 +215,7 @@ def get_scenario(name: str) -> ScenarioEntry:
 
     Examples:
         >>> from sesmax_ocean.scenarios import get_scenario
-        >>> get_scenario("gulf_stream").build is None
+        >>> get_scenario("global_ocean").build is None
         True
         >>> get_scenario("nope")  # doctest: +IGNORE_EXCEPTION_DETAIL
         Traceback (most recent call last):
@@ -232,16 +235,19 @@ def build_scenario(params: Mapping[str, Any]) -> Scenario:
     Raises:
         UnknownNameError: If there is no such scenario.
         NotImplementedError: If it waits for data.
+        FileNotFoundError: If it is a real basin and its bundle is not there.
         ConfigurationError: If the block has a key or a value it does not take.
 
     Examples:
         >>> from sesmax_ocean.scenarios import build_scenario
         >>> build_scenario({"name": "double_gyre", "grid": {"nx": 8, "ny": 8}}).name
         'double_gyre'
-        >>> build_scenario({"name": "med_sea"})  # doctest: +IGNORE_EXCEPTION_DETAIL
+        >>> build_scenario(
+        ...     {"name": "global_ocean"}
+        ... )  # doctest: +IGNORE_EXCEPTION_DETAIL
         Traceback (most recent call last):
         ...
-        NotImplementedError: the scenario 'med_sea' needs data
+        NotImplementedError: the scenario 'global_ocean' needs data
     """
     entry = get_scenario(params["name"])
     if entry.build is None:
