@@ -12,6 +12,15 @@ commit 55cc7bb (before the rewrite), in float64:
 
 and copy ``terms.npz`` back beside this file.
 
+A PR that changes a law on purpose recomputes the tendencies of the cases it moves,
+on the stored states, with the checkout this file is in:
+
+    uv run python packages/sesmax-ocean/tests/reference/make_term_reference.py \\
+        multilayer reparam
+
+which are the cases with one of these words in their name. sesmax#442 did so for the
+layered shallow-water models, whose pressure had left out the layers below.
+
 Every case is a model with its viscosity, drag and wind all on, and a random
 state with its boundary conditions applied and no vorticity on land: each model
 through ``create``, on arrays, between walls and around an island where it takes
@@ -208,6 +217,38 @@ def _template(model: Any) -> Any:
     return model.apply_boundary_conditions(cls(h=depth, u=zeros, v=zeros))
 
 
+def recompute(words: list[str]) -> None:
+    """Replace the tendencies of the cases with one of ``words`` in their name."""
+    from reference import RENAMED_FIELDS
+
+    jax.config.update("jax_enable_x64", True)
+    with np.load(OUT) as stored:
+        arrays = {key: stored[key] for key in stored.files}
+    names = {key.split("|")[0] for key in arrays}
+    for case, build in {**create_cases(), **scenario_cases()}.items():
+        if case not in names or not any(word in case for word in words):
+            continue
+        built = build()
+        model = built[0] if isinstance(built, tuple) else built
+        # the names the fields were stored under, by the names they have today
+        keys = {
+            RENAMED_FIELDS.get(field, field): field
+            for name, kind, field in (key.split("|") for key in arrays)
+            if name == case and kind == "state"
+        }
+        state = state_class(model)(
+            **{
+                name: jnp.asarray(arrays[f"{case}|state|{field}"])
+                for name, field in keys.items()
+            }
+        )
+        tendency = eqx.filter_jit(lambda m, s: m.vector_field(0.0, s))(model, state)
+        for name, field in keys.items():
+            arrays[f"{case}|tendency|{field}"] = np.asarray(getattr(tendency, name))
+        print(case)
+    np.savez_compressed(OUT, **arrays)
+
+
 def main() -> None:
     # here, not at import: the tests import this module, and a global x64
     # switch would leak into every test that runs after them in the process
@@ -245,4 +286,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:]:
+        recompute(sys.argv[1:])
+    else:
+        main()

@@ -2,8 +2,9 @@
 
 In each layer k: ∂ₜhₖ = −∇·(hₖ uₖ), ∂ₜuₖ = q̄ₖ (h̄ₖ vₖ)‾ − ∂ₓPₖ and
 ∂ₜvₖ = −q̄ₖ (h̄ₖ uₖ)‾ − ∂ᵧPₖ, where qₖ = (ζₖ + f)/hₖ is the potential vorticity
-and Pₖ = Kₖ + Σⱼ≤ₖ g′ⱼ hⱼ the Bernoulli potential, plus the wind on the top layer,
-the drag on the bottom one and the viscosity in all.
+and Pₖ = Kₖ + Σᵢ≤ₖ g′ᵢ ηᵢ the Bernoulli potential, with ηᵢ = Σⱼ≥ᵢ hⱼ the height of the
+interface above layer i, plus the wind on the top layer, the drag on the bottom one
+and the viscosity in all.
 """
 
 from __future__ import annotations
@@ -62,6 +63,14 @@ from sesmax_ocean._src.swm._shared import (
     wrap,
 )
 from sesmax_ocean._src.terms import BottomDrag, LateralViscosity, SumOfTerms
+
+
+def _interface_heights(
+    thickness: Float[Array, "layer y x"],
+) -> Float[Array, "layer y x"]:
+    """ηᵢ = Σⱼ≥ᵢ hⱼ, the height above a flat bottom of the interface over layer i."""
+    # einx has no cumulative sum
+    return jnp.cumsum(thickness[::-1], axis=0)[::-1]
 
 
 class MultilayerSW2DState(State):
@@ -150,7 +159,8 @@ class MultilayerSW2DDiagnostics(Diagnostics):
     """Diagnostics for the multilayer 2D shallow water model.
 
     Attributes:
-        energy: ∫ (Kₖ + ½ g′ₖ hₖ²) dA, the energy of each layer.
+        energy: ∫ (hₖ Kₖ + ½ g′ₖ ηₖ²) dA, the kinetic energy of each layer and the
+            potential energy of the interface above it, at the height ηₖ = Σⱼ≥ₖ hⱼ.
         total_energy: The energy, summed over the layers.
         enstrophy: ∫ ½ qₖ² hₖ dA, the potential enstrophy of each layer.
         total_enstrophy: The potential enstrophy, summed over the layers.
@@ -225,8 +235,9 @@ class MultilayerShallowWater2D(SumOfTerms):
     ∂ₜvₖ = −q̄ₖ (h̄ₖ uₖ)‾ − ∂ᵧPₖ + forcing,
     where qₖ = (ζₖ + f)/hₖ is the potential vorticity and Pₖ = Kₖ + pₖ the
     Bernoulli potential, which couples the layers through the hydrostatic
-    pressure pₖ = Σⱼ≤ₖ g′ⱼ hⱼ. The wind acts on the top layer only, the bottom
-    drag on the bottom one only.
+    pressure pₖ = Σᵢ≤ₖ g′ᵢ ηᵢ, with ηᵢ = Σⱼ≥ᵢ hⱼ the height of the interface above
+    layer i. The wind acts on the top layer only, the bottom drag on the bottom
+    one only.
 
     Attributes:
         params: Differentiable parameters.
@@ -403,18 +414,23 @@ class MultilayerShallowWater2D(SumOfTerms):
         cross_flux_at_v = self.ops.interpolate(zonal_flux, src="U", dst="V")
 
         # --- Bernoulli potential ---
-        reduced_gravity = self.strat.g_prime
+        reduced_gravity, rest = self.strat.g_prime, self.strat.H
 
         def bernoulli(
             kinetic: Float[Array, "layer y x"], depth: Float[Array, "layer y x"]
         ) -> Float[Array, "layer y x"]:
-            # g′ⱼ hⱼ
+            # hⱼ − Hⱼ: the rest depths only add a constant to pₖ, and in float32
+            # they would round away the last millimetre of the interfaces
+            anomaly = einx.subtract("layer y x, layer -> layer y x", depth, rest)
+            # g′ᵢ ηᵢ, with ηᵢ = Σⱼ≥ᵢ (hⱼ − Hⱼ)
             weighted = einx.multiply(
-                "layer, layer y x -> layer y x", reduced_gravity, depth
+                "layer, layer y x -> layer y x",
+                reduced_gravity,
+                _interface_heights(anomaly),
             )
-            # pₖ = Σⱼ≤ₖ g′ⱼ hⱼ, the hydrostatic pressure, layer by layer from the top.
-            # einx has no cumulative sum, and a sum in another order moves the
-            # reference numbers.
+            # pₖ = Σᵢ≤ₖ g′ᵢ ηᵢ, the hydrostatic pressure, interface by interface from
+            # the top. einx has no cumulative sum, and a sum in another order moves
+            # the reference numbers.
             pressure = jnp.cumsum(weighted, axis=0)
             # Pₖ = Kₖ + pₖ
             return kinetic + pressure
@@ -532,12 +548,14 @@ class MultilayerShallowWater2D(SumOfTerms):
         )
         thickness_at_x = self.ops.interpolate(thickness, src="T", dst="X")
         # The sums keep the layer axis, so every quantity below is per layer.
-        # ½ g′ₖ hₖ²
+        # ½ g′ₖ ηₖ²
         potential = einx.multiply(
-            "layer, layer y x -> layer y x", 0.5 * self.strat.g_prime, thickness**2
+            "layer, layer y x -> layer y x",
+            0.5 * self.strat.g_prime,
+            _interface_heights(thickness) ** 2,
         )
-        # ∫ (Kₖ + ½ g′ₖ hₖ²) dA
-        energy = area_sum(kinetic + potential, grid)
+        # ∫ (hₖ Kₖ + ½ g′ₖ ηₖ²) dA
+        energy = area_sum(thickness * kinetic + potential, grid)
         # ∫ ½ qₖ² hₖ dA, with hₖ at X
         enstrophy = area_sum(0.5 * potential_vorticity**2 * thickness_at_x, grid)
         # Mₖ = ∫ hₖ dA, the flux-form invariant

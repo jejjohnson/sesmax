@@ -208,7 +208,8 @@ where $q = (\zeta + f) / h$ is the potential vorticity, $\zeta = \partial_ x v -
 Without forcing and friction the flow conserves the mass $\int h$, the energy $\int \frac{1}{2} h \vert \mathbf{u} \vert^2 + \frac{1}{2} g h^2$, and the potential enstrophy $\int \frac{1}{2} h q^2$; $q$ is conserved along the flow.
 Gravity waves travel at $c = \sqrt{g H}$, which sets the time step.
 
-The layered model has one such system per layer, with the Bernoulli potential $P_ k = \frac{1}{2} \vert \mathbf{u}_ k \vert^2 + p_ k$ and the hydrostatic pressure $p_ k = \sum_ {j \leq k} g'_ j h_ j$.
+The layered model has one such system per layer, with the Bernoulli potential $P_ k = \frac{1}{2} \vert \mathbf{u}_ k \vert^2 + p_ k$ and the hydrostatic pressure $p_ k = \sum_ {i \leq k} g'_ i \eta_ i$, where $\eta_ i = \sum_ {j \geq i} h_ j$ is the height of the interface above layer $i$.
+Its energy is $\int \sum_ k \frac{1}{2} h_ k \vert \mathbf{u}_ k \vert^2 + \frac{1}{2} g'_ k \eta_ k^2$, and its gravity waves travel at $c_ m = f_ 0 R_ m$, with $R_ m$ the deformation radius of the vertical mode $m$.
 The wind acts on the top layer and the drag on the bottom one.
 
 ### Quasi-geostrophy as a projection

@@ -20,7 +20,7 @@ from equality import (
 )
 from gridax import CField, StaggerMismatchError
 from gridax.schemes import WENO, Upwind
-from reference import SHALLOW_WATER
+from reference import RTOL, SHALLOW_WATER
 
 from sesmax_ocean.qg import ReparameterizedQG
 from sesmax_ocean.swm import (
@@ -45,6 +45,10 @@ MODELS = {
     ),
 }
 SCHEMES = {"upwind1": Upwind(1), "weno5": WENO(5)}
+#: A projected state is in geostrophic balance: its tendency is f u − ∂p, two terms
+#: that cancel to a thousandth of their size, so one ulp of the state moves it by
+#: 2e-11 of itself.
+RTOLS = {"reparameterized_qg": 1e-10}
 POINTS = {"thickness": "T", "zonal_velocity": "U", "meridional_velocity": "V"}
 
 
@@ -75,7 +79,9 @@ def test_matches_reference(family: str, case: str, located: bool) -> None:
             )
             for kind in ("given", "init")
         )
-        assert_reproduces_reference(model, given, state, family, case)
+        assert_reproduces_reference(
+            model, given, state, family, case, rtol=RTOLS.get(family, RTOL)
+        )
 
 
 @pytest.mark.parametrize("family", list(MODELS))
