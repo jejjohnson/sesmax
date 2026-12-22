@@ -6,6 +6,7 @@ Moved from somax 9cb19b3: ``somax/_src/cli/models_registry/spherical_swm.py`` an
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
@@ -36,6 +37,7 @@ from sesmax_ocean._src.scenarios.blocks import (
     read,
     scheme,
     starts_from,
+    stress_column,
     wind_profile,
 )
 from sesmax_ocean._src.scenarios.types import ModelEntry, Scenario
@@ -135,17 +137,10 @@ def _wind(
     Raises:
         ValueError: If the scenario has a stress in Pa and no depth.
     """
-    per = 1.0
-    if scenario.forcing.wind_units == "Pa":
-        if depth is None:
-            raise GeometryError(
-                f"{name}: a wind stress in Pa needs the depth it drives, "
-                "geometry.mean_depth"
-            )
-        per = 1.0 / (scenario.constants.reference_density * depth)
+    column = stress_column(name, scenario, depth)
     fields = {
-        argument: per
-        * jnp.asarray(_with_ghosts(f"{name}: forcing.{field}", value, scenario))
+        argument: jnp.asarray(_with_ghosts(f"{name}: forcing.{field}", value, scenario))
+        / column
         for field, argument in names.items()
         if (value := getattr(scenario.forcing, field)) is not None
     }
@@ -156,16 +151,11 @@ def _wind(
     return {"wind_amplitude": 1.0, **scenario.forcing_params, **fields, **alone}
 
 
-def _curl(
-    name: str, scenario: Scenario, band: Mapping[str, Any]
-) -> Float[Array, "Ny Nx"]:
-    """The curl of the stress of a scenario at the T-points (Pa/m).
-
-    It is formed on the corners, as gridax's ``curl`` does, and is zero on those
-    next to land, where the stress has no curl to speak of. A T-point has the mean
-    of its four corners.
-    """
-    geometry, mask = scenario.geometry, band["mask"]
+def _on_faces(
+    name: str, scenario: Scenario
+) -> tuple[SphericalCGrid2D, Float[Array, "Ny Nx"], Float[Array, "Ny Nx"]]:
+    """The grid, and the stress of a scenario on it: τˣ at U and τʸ at V."""
+    geometry = scenario.geometry
     grid = SphericalCGrid2D.from_interior(
         geometry.nx, geometry.ny, geometry.lon_bounds, geometry.lat_bounds
     )
@@ -178,7 +168,21 @@ def _curl(
         moved = interpolate(jnp.asarray(stress), grid, src="T", dst=point)
         return fill_ghosts(moved, grid, _FACE_BC[point], stagger=point)
 
-    corners = curl(on_face("tau_x", "U"), on_face("tau_y", "V"), grid, mask=mask)
+    return grid, on_face("tau_x", "U"), on_face("tau_y", "V")
+
+
+def _curl(
+    name: str, scenario: Scenario, band: Mapping[str, Any]
+) -> Float[Array, "Ny Nx"]:
+    """The curl of the stress of a scenario at the T-points (Pa/m).
+
+    It is formed on the corners, as gridax's ``curl`` does, and is zero on those
+    next to land, where the stress has no curl to speak of. A T-point has the mean
+    of its four corners.
+    """
+    mask = band["mask"]
+    grid, zonal, meridional = _on_faces(name, scenario)
+    corners = curl(zonal, meridional, grid, mask=mask)
     corners = fill_ghosts(corners, grid, _CORNER_BC, stagger="X")
     return interpolate(corners, grid, src="X", dst="T", mask=mask)
 
@@ -228,6 +232,10 @@ def _spherical_swm(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, 
     )
     # the bundle's mean depth, unless the spec gives one
     numbers = {"mean_depth": scenario.geometry.mean_depth or 1000.0, **depth, **params}
+    if scenario.forcing.wind_units == "Pa":
+        _, zonal, meridional = _on_faces(name, scenario)
+        forcing = replace(scenario.forcing, tau_x=zonal, tau_y=meridional)
+        scenario = replace(scenario, forcing=forcing)
     names = {"tau_x": "wind_stress_x", "tau_y": "wind_stress_y"}
     model = SphericalSWM.create(
         **_band(name, scenario),
@@ -266,6 +274,13 @@ def _spherical_qg(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, S
     readers = {**_FRICTION, "cg_tol": float, "cg_max_steps": int}
     params = model_params(name, spec, readers)
     band = _band(name, scenario)
+    if stress and band["mask"] is not None:
+        warnings.warn(
+            f"{name} does not hold the streamfunction constant along a coast, so the "
+            "land of a real basin makes vorticity beside it; spherical_swm stops at "
+            "the coast",
+            stacklevel=2,
+        )
     if stress:
         # the curl of a stress stands in for the curl a scenario gives as tau_x
         forcing = replace(

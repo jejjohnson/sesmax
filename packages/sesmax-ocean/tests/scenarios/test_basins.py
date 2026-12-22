@@ -28,9 +28,9 @@ RHO = 1025.0
 LAYERS = {"H": [500.0, 3500.0], "g_prime": [9.81, 0.025]}
 LAYERED = {"multilayer_nonlinear_swm", "multilayer_qg", "reparam_multilayer_qg"}
 PERIODIC = {"multilayer_nonlinear_swm", "nonlinear_swm"}
-#: These say that their flow crosses land, which one test looks for.
-LEAKY = {"barotropic_qg", "multilayer_qg", "reparam_multilayer_qg"}
-pytestmark = pytest.mark.filterwarnings("ignore:.*crosses the land:UserWarning")
+#: These say that they get the coast wrong, which one test looks for.
+LEAKY = {"barotropic_qg", "multilayer_qg", "reparam_multilayer_qg", "spherical_qg"}
+pytestmark = pytest.mark.filterwarnings("ignore:.*the land of a real:UserWarning")
 PAIRS = [(basin, model) for basin in BASINS for model in compatible_models(basin)]
 
 
@@ -103,10 +103,29 @@ def test_the_coriolis_parameter_is_right_at_the_reference_latitude(
         y - built.geometry.Ly / 2.0
     )
     at_reference = np.interp(bundle.attrs["ref_lat_deg"], lat, f)
-    assert at_reference == pytest.approx(bundle.attrs["f0"], rel=1e-6)
+    # the interpolation between 16 rows is good to some 1e-4
+    assert at_reference == pytest.approx(bundle.attrs["f0"], rel=1e-3)
     if name == "north_atlantic":
         # the middle is at 48° N, and the reference at 40° N
         assert built.constants.coriolis_parameter > 1.15 * bundle.attrs["f0"]
+
+
+def test_a_reference_latitude_off_the_grid_is_no_trouble(
+    stores: Path, tmp_path: Path
+) -> None:
+    """f in the middle is the tangent from 50° N, 7 % above the true one there.
+
+    Held at the northern edge instead, it would be 17 % above.
+    """
+    bundle = read_bundle(stores / "gulf_stream.zarr")
+    stretch = np.cos(np.deg2rad(50.0)) / np.cos(np.deg2rad(35.0))
+    bundle.attrs |= {"ref_lat_deg": 50.0, "f0": 1.1172e-4, "beta": 1.4714e-11}
+    bundle.attrs |= {key: bundle.attrs[key] * stretch for key in ("Lx_m", "Ly_m")}
+    bundle = bundle.assign_coords(x=bundle.x * stretch, y=bundle.y * stretch)
+    grid = {"bundle": write_bundle(bundle, tmp_path / "b.zarr")}
+    built = build_scenario(_block(stores, "gulf_stream", grid=grid))
+    middle = 2.0 * 7.292115e-5 * np.sin(np.arctan(np.sinh(0.5 * (0.45088 + 0.88137))))
+    assert built.constants.coriolis_parameter == pytest.approx(middle, rel=0.08)
 
 
 @pytest.mark.parametrize(("basin", "name"), PAIRS)
@@ -140,9 +159,12 @@ def test_a_stress_accelerates_one_layer_by_its_depth(name: str, stores: Path) ->
         model, _ = get_model(name).build(scenario, _model(name, **params))
         assert float(model.consts.mean_depth) == pytest.approx(depth)
         tau = np.asarray(read_bundle(block["grid"]["bundle"]).tau_x)
-        expected = np.abs(tau).max() / (RHO * depth)
-        largest = float(jnp.abs(model.wind_stress_x).max())
-        assert largest == pytest.approx(expected, rel=1e-5)
+        # on the U-points, the mean of the cells on either side
+        on_u = 0.5 * (tau[:, 1:] + tau[:, :-1]) / (RHO * depth)
+        wet = np.asarray(model.mask.wet(at="U"))[1:-1, 1:-2]
+        built = np.asarray(model.wind_stress_x)[1:-1, 1:-2]
+        np.testing.assert_allclose(built[wet], on_u[wet], rtol=1e-5)
+        assert np.abs(built[wet]).max() > 0.0
 
 
 def _uniform_sea(stores: Path, name: str) -> Scenario:
@@ -197,7 +219,7 @@ def test_a_model_that_does_not_see_the_coast_says_so(
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         build_ocean_run(spec)
-    said = any("crosses the land" in str(warning.message) for warning in caught)
+    said = any("the land of a real" in str(warning.message) for warning in caught)
     assert said is (name in LEAKY)
 
 

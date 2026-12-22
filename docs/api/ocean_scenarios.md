@@ -14,7 +14,7 @@ A run spec names a scenario and a model; `build_ocean_run` builds the two, and t
 | `bathymetry` | no model has a seabed yet (sesmax#465). `scenario.grid.bottom: flat` runs without it, with its mean depth for the models of one layer; without that key the models refuse it |
 | `heat` | left out, because no model has a temperature |
 
-`nonlinear_swm`, `multilayer_nonlinear_swm` and the models on the sphere stop at the coast. The quasi-geostrophic models on a plane do not: they invert the vorticity on the whole rectangle, so their flow crosses land, and they warn of it on a real basin.
+The shallow-water models (`nonlinear_swm`, `multilayer_nonlinear_swm`, `spherical_swm`) stop at the coast. The quasi-geostrophic ones do not hold the streamfunction constant along it, and warn of that on a real basin. On a plane they, and `reparam_multilayer_qg`, invert the vorticity on the whole rectangle, so their flow crosses land. On the sphere `spherical_qg` makes vorticity beside the coast.
 
 ## Run configs
 

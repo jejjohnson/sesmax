@@ -243,7 +243,7 @@ timestepping: {t0: 0.0, t1: 432000.0, dt: 30.0, save_interval: 86400.0}
 output: {write_snapshots: true}
 ```
 
-The models have a flat bottom until [sesmax#465](https://github.com/jejjohnson/sesmax/issues/465), so a run says `bottom: flat`: without it the depths of the bundle are refused, not dropped. `nonlinear_swm`, `barotropic_qg` and the models on the sphere then take the mean depth of the basin, and the layered models the depths of their layers. Use a shallow-water model for a real coast: the quasi-geostrophic models on a plane invert the vorticity on the whole rectangle, so their flow crosses land, and they warn of it.
+The models have a flat bottom until [sesmax#465](https://github.com/jejjohnson/sesmax/issues/465), so a run says `bottom: flat`: without it the depths of the bundle are refused, not dropped. `nonlinear_swm`, `barotropic_qg` and the models on the sphere then take the mean depth of the basin, and the layered models the depths of their layers. Use a shallow-water model for a real coast: the quasi-geostrophic models do not hold their streamfunction constant along it, and warn of that.
 
 ## 📓 Tutorials
 

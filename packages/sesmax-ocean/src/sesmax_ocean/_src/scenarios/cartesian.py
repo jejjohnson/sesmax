@@ -33,6 +33,7 @@ from sesmax_ocean._src.scenarios.blocks import (
     no_layers,
     scheme,
     starts_from,
+    stress_column,
     wind_profile,
 )
 from sesmax_ocean._src.scenarios.types import ModelEntry, Scenario
@@ -172,13 +173,7 @@ def _with_wind(
     if not given:
         return model
     stress = scenario.forcing.wind_units == "Pa"
-    if stress and depth is None:
-        raise GeometryError(
-            f"{name}: a wind stress in Pa needs the depth it drives, "
-            "geometry.mean_depth"
-        )
-    # ρ₀ H
-    column = scenario.constants.reference_density * (depth or 1.0)
+    column = stress_column(name, scenario, depth)
     if stress and names == _CURL_WIND:
         zeros = jnp.zeros((model.grid.Ny, model.grid.Nx))
         tau_x, tau_y = (

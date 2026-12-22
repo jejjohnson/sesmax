@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 import jax.numpy as jnp
 import numpy as np
+from geophysix.rotation import beta_plane
 
 from sesmax_ocean._src.errors import BundleError, ConfigurationError
 from sesmax_ocean._src.scenarios.blocks import known, read
@@ -153,17 +154,16 @@ def _beta_plane(bundle: xr.Dataset) -> dict[str, float]:
 
     The models hold f₀ in the middle of the domain, y = L_y / 2, and the bundle at
     its reference latitude, which the Mercator map puts elsewhere:
-    f₀(middle) = f₀ + β (L_y / 2 − y_ref). For the North Atlantic that is 800 km.
+    f₀(middle) = f₀ + β (L_y / 2 − y_ref), with y_ref / L_y the share of the map
+    south of it, in ψ(φ) = asinh(tan φ). For the North Atlantic that is 800 km.
     """
     attrs = bundle.attrs
     if attrs["geometry_kind"] != "real_basin":
         return {}
-    # y_ref, where the latitude is ref_lat
-    latitude = bundle["lat"].values[:, 0]
-    reference = np.interp(attrs["ref_lat_deg"], latitude, bundle["y"].values)
-    beta = float(attrs["beta"])
-    offset = float(attrs["Ly_m"]) / 2.0 - float(reference)
-    return {
-        "coriolis_parameter": float(attrs["f0"]) + beta * offset,
-        "coriolis_gradient": beta,
-    }
+    latitudes = np.deg2rad([*attrs["lat_bounds"], attrs["ref_lat_deg"]])
+    # ψ = asinh(tan φ)
+    south, north, middle = np.arcsinh(np.tan(latitudes))
+    length, beta = float(attrs["Ly_m"]), float(attrs["beta"])
+    reference = length * (middle - south) / (north - south)
+    f0 = beta_plane(length / 2.0, f0=float(attrs["f0"]), beta=beta, y0=reference)
+    return {"coriolis_parameter": float(f0), "coriolis_gradient": beta}
