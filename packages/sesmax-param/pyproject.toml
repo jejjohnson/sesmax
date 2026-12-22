@@ -1,6 +1,6 @@
 [project]
 name = "sesmax-param"
-version = "0.0.0"
+version = "0.1.0"
 description = "The parametric part of a sesmax model: forcing, its reduced-order bases with their priors, and the terms whose form is ours to choose."
 authors = [
     {name = "J. Emmanuel Johnson", email = "jemanjohnson34@gmail.com"},
