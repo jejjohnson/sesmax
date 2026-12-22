@@ -185,7 +185,7 @@ Every name below is public in the module named beside it. The [capability index]
 | `sesmax_ocean.checks` | `check_pv_inversion`, `check_static_stability` | Is the inversion sound, and are the layers stable? |
 | `sesmax_ocean.eval` | `compute_eval_metrics`, `kinetic_energy`, `total_enstrophy`, `rms_divergence`, `geostrophic_imbalance`, `qg_balance_residual` | Numbers about one state, with no truth to compare with |
 | `sesmax_ocean.observables`, `sesmax_ocean.priors` | `ocean_observables`; `ocean_priors` | What the component registers for an experiment: sea-surface height and surface velocity as located fields, and a Gaussian prior of the initial state |
-| `sesmax_ocean.basins` (`[data]`) | `Basin`, `placeholder_bundle`, `write_bundle`, `bundle_covariates` | The mask, depth and wind of a real basin, as a Zarr store |
+| `sesmax_ocean.basins` (`[data]`) | `Basin`, `placeholder_bundle`, `read_bundle`, `write_bundle`, `bundle_covariates` | The mask, depth and wind of a real basin, as a Zarr store |
 | `sesmax_ocean.forcing` | `ssh_geostrophic`, `sss_coastal`, `sst_frontal`, `geostrophic_currents` | Reduced-order forcings for one ocean field each |
 
 ### 🏃 Run a config
@@ -214,7 +214,7 @@ uv run sesmax-experiment restart --config packages/sesmax-ocean/configs/doublegy
 
 ### 🗺️ Basin data
 
-`sesmax-ocean data` builds and fetches the bundles of four basins with [DVC](https://dvc.org), from a remote of your own. A bundle is a placeholder with the layout of the real one, and no scenario reads it yet ([sesmax#115](https://github.com/jejjohnson/sesmax/issues/115)). `dvc.yaml` has the stages, with those of four reference runs, so the commands run in this directory:
+`sesmax-ocean data` builds and fetches the bundles of four basins with [DVC](https://dvc.org), from a remote of your own. What it builds is a placeholder, with the layout of a real bundle and made-up coasts, depths and wind ([sesmax#225](https://github.com/jejjohnson/sesmax/issues/225) brings the real one). `dvc.yaml` has the stages, with those of four reference runs, so the commands run in this directory:
 
 ```bash
 uv pip install dvc
@@ -224,6 +224,26 @@ sesmax-ocean data build med_sea --push
 sesmax-ocean data fetch gulf_stream
 dvc repro simulate-bc-qg
 ```
+
+### 🌍 Run a real basin
+
+[geotoolz](https://github.com/jejjohnson/geotoolz) makes a real bundle from GEBCO depths and ERA5 wind (`xrops.ocn.build_basin_bundle`), and the scenarios `gulf_stream`, `med_sea`, `north_atlantic` and `southern_ocean` run on it. The bundle fixes the grid, the coast and the wind, and $`f_0`$ and $`\beta`$ on a plane:
+
+```yaml
+scenario:
+  name: gulf_stream
+  grid:
+    bundle: gulf_stream.zarr  # data/basin/gulf_stream.zarr unless given
+    bottom: flat
+model:
+  name: multilayer_nonlinear_swm
+  stratification: {H: [500.0, 3500.0], g_prime: [9.81, 0.025]}
+  params: {bc: wall, lateral_viscosity: 1000.0, bottom_drag: 1.0e-07}
+timestepping: {t0: 0.0, t1: 432000.0, dt: 30.0, save_interval: 86400.0}
+output: {write_snapshots: true}
+```
+
+The models have a flat bottom until [sesmax#465](https://github.com/jejjohnson/sesmax/issues/465), so a run says `bottom: flat`: without it the depths of the bundle are refused, not dropped. `nonlinear_swm`, `barotropic_qg` and the models on the sphere then take the mean depth of the basin, and the layered models the depths of their layers. Use a shallow-water model for a real coast: the quasi-geostrophic models on a plane invert the vorticity on the whole rectangle, so their flow crosses land, and they warn of it.
 
 ## 📓 Tutorials
 

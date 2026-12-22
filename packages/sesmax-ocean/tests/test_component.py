@@ -47,7 +47,9 @@ def test_the_ocean_is_installed_as_a_component() -> None:
 def test_it_offers_the_scenarios_that_can_be_built() -> None:
     ocean = _component()
     built = {name for name, entry in SCENARIOS.items() if entry.build is not None}
-    assert set(ocean.scenarios) == built == {"decaying_turbulence", "double_gyre"}
+    boxes = {"decaying_turbulence", "double_gyre"}
+    basins = {"gulf_stream", "med_sea", "north_atlantic", "southern_ocean"}
+    assert set(ocean.scenarios) == built == boxes | basins
     assert ocean.scenarios["decaying_turbulence"] == ("barotropic_qg",)
     assert "barotropic_qg" in ocean.scenarios["double_gyre"]
     assert "spherical_qg" not in ocean.scenarios["double_gyre"]

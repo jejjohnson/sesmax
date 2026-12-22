@@ -102,7 +102,7 @@ def test_a_misspelt_block_is_refused(block: dict[str, Any]) -> None:
     "name", [name for name, entry in SCENARIOS.items() if entry.build is None]
 )
 def test_a_planned_scenario_says_what_it_needs(name: str) -> None:
-    with pytest.raises(NotImplementedError, match=rf"{name}.* needs .*sesmax#115"):
+    with pytest.raises(NotImplementedError, match=rf"{name}.* needs .*sesmax#222"):
         build_scenario({"name": name})
 
 

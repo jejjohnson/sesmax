@@ -339,7 +339,7 @@ flowchart TD
         sph["spherical<br/>SphericalSWM, SphericalQG"]
     end
     scen["scenarios<br/>Scenario, build_ocean_run"] --> models
-    basins["basins<br/>mask, depth, wind of a basin"] -.later.-> scen
+    basins["basins<br/>mask, depth, wind of a basin"] --> scen
     res["resolution, checks"] --> models
     models --> ev["eval<br/>metrics of one state"]
     comp["Component<br/>entry point sesmax.components"] --> scen
@@ -595,8 +595,8 @@ Counted at sesmax `a34e46c`: 6,992 lines of source, 497 test functions in 37 fil
 | masks and coasts | merged, in every model | `mask=` |
 | the scenario `double_gyre`, the model registry, `build_ocean_run` | merged | `sesmax_ocean.scenarios` |
 | eight run configs, each with a `debug` block | merged | `packages/sesmax-ocean/configs/` |
-| five more scenarios on real basins | waits for data | sesmax#115, sesmax#225 to sesmax#227 |
-| four basin bundles, with `sesmax-ocean data` and DVC | placeholders | `sesmax_ocean.basins` |
+| four scenarios on real basins | built, over a flat bottom | sesmax#115; the seabed is sesmax#465, the run configs sesmax#226 |
+| four basin bundles, with `sesmax-ocean data` and DVC | geotoolz makes the real ones; the DVC stages write placeholders (sesmax#225) | `sesmax_ocean.basins` |
 | the resolution checks, `check_pv_inversion`, `check_static_stability` | merged | `sesmax_ocean.resolution`, `sesmax_ocean.checks` |
 | the metrics of one state | merged | `sesmax_ocean.eval` |
 | reduced-order forcings for SSH, SST, SSS and currents | merged | `sesmax_ocean.forcing` |

@@ -42,6 +42,8 @@ class Geometry:
         lat_bounds: Latitudes (degrees), for a spherical geometry.
         mask: The wet cells, one on water, on the interior T-points.
         bathymetry: The depth (m), on the interior T-points.
+        mean_depth: The mean depth of the water (m), for a model of one layer over
+            a flat bottom.
 
     Examples:
         >>> from sesmax_ocean.scenarios import Geometry
@@ -59,6 +61,7 @@ class Geometry:
     lat_bounds: tuple[float, float] | None = None
     mask: Float[Array, "y x"] | None = None
     bathymetry: Float[Array, "y x"] | None = None
+    mean_depth: float | None = None
 
 
 @dataclass(frozen=True)
@@ -97,10 +100,16 @@ class ForcingFields:
     on the T-points. Either is zero on the dry points of a mask.
     ``wind_amplitude`` multiplies them and is one unless the scenario gives it.
 
+    A wind product is a stress in Pa instead, ``wind_units="Pa"``. A builder then
+    divides it by ρ₀ and the depth of the layer it drives, and a quasi-geostrophic
+    model takes the curl of ``tau_x`` and ``tau_y``.
+
     Attributes:
         tau_x: The zonal wind stress τˣ.
         tau_y: The meridional wind stress τʸ.
         heat: The surface heat flux.
+        wind_units: ``"model"`` for the units of the model's wind term, or
+            ``"Pa"`` for a stress.
 
     Examples:
         >>> import jax.numpy as jnp
@@ -113,6 +122,7 @@ class ForcingFields:
     tau_x: Float[Array, "y x"] | None = None
     tau_y: Float[Array, "y x"] | None = None
     heat: Float[Array, "y x"] | None = None
+    wind_units: Literal["model", "Pa"] = "model"
 
 
 @dataclass(frozen=True)
