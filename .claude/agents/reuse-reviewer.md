@@ -1,6 +1,6 @@
 ---
 name: reuse-reviewer
-description: Read-only reviewer that checks a diff for re-implemented functionality — stencils, solvers, steppers, bases, linear algebra or pytree plumbing that duplicate a public name in docs/api/capabilities.md, an upstream library of the stack, or a shared private helper listed in AGENTS.md. Use proactively on any change that adds functions, classes or modules, before committing or during code review.
+description: Read-only reviewer that checks a diff for re-implemented functionality — stencils, solvers, steppers, bases, linear algebra or pytree plumbing that duplicate a public name in docs/api/capabilities.md, an upstream library of the stack, or a shared private helper listed in .claude/rules/code.md. Use proactively on any change that adds functions, classes or modules, before committing or during code review.
 tools: Read, Grep, Glob, Bash
 ---
 
@@ -23,8 +23,7 @@ in `AGENTS.md`.
    - `docs/api/capabilities.md` — every public name, grouped by the module
      that defines it (and the `UPSTREAM` libraries, if
      `scripts/capabilities.py` lists any);
-   - the private helpers in the "Reuse before you write" table of
-     `AGENTS.md`;
+   - the private helpers in the "Reuse before you write" table of `.claude/rules/code.md`;
    - a grep of `packages/*/src/` for the key operation or formula.
 3. Also flag, wherever they appear in the diff:
    - a finite-difference stencil, a C-grid interpolation, a vorticity, divergence or kinetic-energy formula → gridax;

@@ -1,6 +1,6 @@
 ---
 name: sesmax-review
-description: Review a change or pull request in this repository against its own rules — CODE_REVIEW.md, the contracts in AGENTS.md, the workspace tiers, reuse of what the packages and the stack already provide, and numerical correctness (jit / grad / vmap safety, precision, gradients, physics, doctest accuracy). Use when asked to review a diff, branch or PR in this repo.
+description: Review a change or pull request in this repository against its own rules — CODE_REVIEW.md, the contracts in .claude/rules/code.md, the workspace tiers, reuse of what the packages and the stack already provide, and numerical correctness (jit / grad / vmap safety, precision, gradients, physics, doctest accuracy). Use when asked to review a diff, branch or PR in this repo.
 ---
 
 # Review a change
@@ -17,7 +17,7 @@ description: Review a change or pull request in this repository against its own 
 4. **Contracts** — the workspace tiers (a package imports only below
    itself; `tests/test_workspace.py`), optional dependencies behind their
    extra with an `ImportError` that names it, and the rules under "The
-   contracts" in `AGENTS.md` for whatever the diff touches: models, terms,
+   contracts" in `.claude/rules/code.md` for whatever the diff touches: models, terms,
    forcing, DA adapters, monitors, migrated code.
 5. **Checklist** — the rest of `CODE_REVIEW.md` (public API, API page and
    `docs/api/index.md` row, capability index, MyST prose, tests and tiers),

@@ -5,7 +5,7 @@ description: Run the repository's full pre-PR verification — ruff lint and for
 
 # Pre-PR check
 
-Run from the repo root and fix what fails before committing. Report results
+Run from the repo root once, before the pull request, and fix what fails. While you fix it, re-run only what failed; do not repeat a check that passed on the same files. Report results
 honestly: what ran, what passed, what was skipped and why.
 
 ## Always
@@ -18,7 +18,7 @@ uv run poe test                                 # the unit tier: tests and docte
 uv run poe test-docs                            # the tests that read docs
 ```
 
-For a part of the suite, run it with pytest and `--no-cov`: `uv run pytest --no-cov tests/<file>.py`. CI runs the slow and integration tiers after the merge; add the `ci:full` label to a pull request that touches tests marked `slow` or `integration`. `uv run poe test-cov` runs every test with the coverage gate.
+For a part of the suite, run it with pytest: `uv run pytest tests/<file>.py`. CI runs the slow and integration tiers after the merge; add the `ci:full` label to a pull request that touches tests marked `slow` or `integration`. `uv run poe test-cov` runs every test with the coverage gate.
 
 ## When the public API changed
 

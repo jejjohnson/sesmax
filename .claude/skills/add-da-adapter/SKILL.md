@@ -5,7 +5,7 @@ description: Add a data-assimilation adapter to sesmax — a flat-vector bridge 
 
 # Add a DA adapter
 
-Read "Data-assimilation adapters" under "The contracts" in `AGENTS.md` first, and read the two existing bridges, `_src/da/filterax_bridge.py` and `_src/da/vardax_bridge.py`, which a new one should follow.
+Read "Data-assimilation adapters" under "The contracts" in `.claude/rules/code.md` first, and read the two existing bridges, `_src/da/filterax_bridge.py` and `_src/da/vardax_bridge.py`, which a new one should follow.
 
 ## 1. Where it goes
 

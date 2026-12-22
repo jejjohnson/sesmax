@@ -1,6 +1,6 @@
 ---
 name: code-review
-description: Review a change or pull request in this repository against CODE_REVIEW.md, the contracts in AGENTS.md, reuse of what the package already provides (docs/api/capabilities.md), and the tests that enforce the rules.
+description: Review a change or pull request in this repository against CODE_REVIEW.md, the contracts in .claude/rules/code.md, reuse of what the package already provides (docs/api/capabilities.md), and the tests that enforce the rules.
 ---
 
 # Code review
