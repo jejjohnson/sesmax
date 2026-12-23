@@ -10,6 +10,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 from gridax import Mask2D
+from gridax.schemes import WENO
 
 from sesmax_ocean.qg import BaroclinicQG, BaroclinicQGState
 
@@ -91,6 +92,32 @@ def test_a_box_behind_a_wall_of_land_is_a_smaller_box() -> None:
     assert not np.allclose(end[inside], start.potential_vorticity[inside], rtol=1e-3)
     np.testing.assert_allclose(wide_end[inside], end[inside], rtol=1e-8)
     assert not np.asarray(wide_end)[:, :, 9:-1].any()
+
+
+def test_weno_beside_a_coast() -> None:
+    """The flux form of the smaller box, but for the stencils that reach land."""
+    scheme = {"scheme": WENO(5, variant="z")}
+    small = BaroclinicQG.create(**SIZE | {"nx": 9, "Lx": 9 * SIDE}, **scheme)
+    wide = BaroclinicQG.create(
+        **SIZE, **scheme, mask=_mask((slice(None), slice(9, NX)))
+    )
+    start = _random(small).potential_vorticity
+    q = jnp.zeros((3, *wide.grid.shape)).at[..., :11].set(start)
+    rate, wide_rate = (
+        np.asarray(
+            model.dynamics(
+                0.0, BaroclinicQGState(potential_vorticity=pv)
+            ).potential_vorticity
+        )
+        for model, pv in ((small, start), (wide, q.at[..., 9:].set(0.0)))
+    )
+    # a face reads three nodes to each side, and the coast is the node 9
+    clear = (slice(None), slice(1, NY), slice(1, 7))
+    np.testing.assert_allclose(wide_rate[clear], rate[clear], rtol=1e-7)
+    inside = (slice(None), slice(1, NY), slice(1, 9))
+    gap = np.abs(wide_rate - np.pad(rate, ((0, 0), (0, 0), (0, NX - 9))))[inside]
+    assert gap.max() < 0.5 * np.abs(rate[inside]).max()
+    assert not wide_rate[:, 1:NY, 10:-1].any()
 
 
 def test_the_dynamics_do_no_work_beside_a_coast() -> None:

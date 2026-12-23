@@ -159,6 +159,7 @@ CONFIGS: dict[str, int] = {
     "decaying_turbulence_bt_qg": 16,
     "doublegyre_bc_qg": 16,
     "doublegyre_bc_qg_hires": 16,
+    "doublegyre_bc_qg_weno": 16,
     "doublegyre_bt_qg": 16,
     "doublegyre_bt_qg_hires": 16,
     "doublegyre_bt_qg_nondim": 56,

@@ -156,6 +156,7 @@ def test_a_model_without_dimensionless_numbers_refuses_them() -> None:
 
 SCHEMED = {
     "multilayer_nonlinear_swm",
+    "multilayer_qg",
     "nonlinear_swm",
     "reparam_multilayer_qg",
     "spherical_qg",

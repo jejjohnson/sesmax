@@ -79,6 +79,16 @@ def test_the_numerics_are_for_a_manifest(name: str) -> None:
     json.dumps(numerics)
 
 
+def test_the_numerics_name_the_scheme_of_layered_qg() -> None:
+    spec = _spec("multilayer_qg")
+    spec["discretization"] = {**spec.get("discretization", {}), "scheme": "wenoz5"}
+    describe = _component().describe_numerics
+    assert describe is not None
+    numerics = describe(build_ocean_run(spec).model)
+    assert numerics["jacobian"] == "flux_form"
+    assert numerics["scheme"].startswith("WENO(order=5, variant='z')")
+
+
 def test_the_metrics_are_the_ocean_s() -> None:
     run = build_ocean_run(_spec("barotropic_qg"))
     evaluate = _component().evaluate
