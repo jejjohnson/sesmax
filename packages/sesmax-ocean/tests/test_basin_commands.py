@@ -73,6 +73,30 @@ def test_a_remote_is_set_for_the_checkout_alone(url: str, here: Path) -> None:
     assert _calls(here) == [f"remote add --local --default {REMOTE} {url}"]
 
 
+def test_the_remote_comes_from_the_azure_folder_of_the_environment(
+    here: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AZURE_STORAGE_CONTAINER", "shared")
+    monkeypatch.setenv("AZURE_STORAGE_FOLDER", "someone/data/")
+    monkeypatch.setenv("AZURE_STORAGE_SAS_TOKEN", "secret")
+    _run("init")
+    url = "azure://shared/someone/data/sesmax/dvc"
+    assert _calls(here) == [f"remote add --local --default {REMOTE} {url}"]
+
+
+@pytest.mark.parametrize("missing", ["AZURE_STORAGE_CONTAINER", "AZURE_STORAGE_FOLDER"])
+def test_an_incomplete_azure_environment_is_refused(
+    missing: str, here: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without the folder, the data would land at the top of a shared container."""
+    monkeypatch.setenv("AZURE_STORAGE_CONTAINER", "shared")
+    monkeypatch.setenv("AZURE_STORAGE_FOLDER", "someone")
+    monkeypatch.delenv(missing)
+    with pytest.raises(SystemExit, match="AZURE_STORAGE_FOLDER"):
+        _run("init")
+    assert not (here / "calls.txt").exists()
+
+
 @pytest.mark.parametrize(
     ("url", "message"),
     [

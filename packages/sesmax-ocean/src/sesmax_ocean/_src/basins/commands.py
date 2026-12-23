@@ -8,6 +8,7 @@ Moved from somax 9cb19b3: ``somax/_src/cli/_data.py``.
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -49,12 +50,13 @@ def bundle_path(name: str) -> Path:
 @data.command
 def init(
     url: Annotated[
-        str,
+        str | None,
         Parameter(
             help="gdrive://<folder-id>, s3://<bucket>/<key>, gs://<bucket>/<key>, "
-            "azure://<container>/<path>, or an absolute path."
+            "azure://<container>/<path>, or an absolute path. Without it, the Azure "
+            "folder that AZURE_STORAGE_CONTAINER and AZURE_STORAGE_FOLDER name."
         ),
-    ],
+    ] = None,
     *,
     force: Annotated[
         bool, Parameter(help="Replace the remote if there is one.")
@@ -66,7 +68,13 @@ def init(
         From a shell, in the directory of ``dvc.yaml``::
 
             $ sesmax-ocean data init s3://my-bucket/sesmax
+
+        In the Azure folder of the environment, under ``sesmax/dvc``::
+
+            $ sesmax-ocean data init
     """
+    if url is None:
+        url = _azure_url()
     scheme, separator, _ = url.partition("://")
     if separator and scheme not in _EXTRAS:
         raise SystemExit(f"unknown scheme {scheme!r}; known: {sorted(_EXTRAS)}")
@@ -176,6 +184,21 @@ def _remote_url() -> str | None:
         raise SystemExit("not in a DVC repository: run this in a checkout of sesmax")
     found = _run("config", f"remote.{REMOTE}.url", capture=True)
     return found.stdout.strip() if found.returncode == 0 else None
+
+
+def _azure_url() -> str:
+    """Where sesmax keeps its data in the Azure folder that the environment names.
+
+    DVC reads the account and the token from the environment too, so that neither is
+    written to a file.
+    """
+    container = os.environ.get("AZURE_STORAGE_CONTAINER", "").strip("/")
+    folder = os.environ.get("AZURE_STORAGE_FOLDER", "").strip("/")
+    if not container or not folder:
+        raise SystemExit(
+            "give a URL, or set AZURE_STORAGE_CONTAINER and AZURE_STORAGE_FOLDER"
+        )
+    return f"azure://{container}/{folder}/sesmax/dvc"
 
 
 def _need_remote() -> None:
