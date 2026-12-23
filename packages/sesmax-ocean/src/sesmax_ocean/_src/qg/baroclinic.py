@@ -67,10 +67,6 @@ from sesmax_ocean._src.terms import LateralViscosity, SumOfTerms, VorticityDrag
 # q is zero on the walls, which lie on the corners (free slip).
 _WALLS = BC(x=Dirichlet(0.0), y=Dirichlet(0.0))
 
-#: The nodes behind each wall that a scheme reads: the widest, WENO9, takes four, and
-#: the outermost faces of the array carry no flux.
-_BEHIND_A_WALL = 5
-
 
 def _is_none(x: object) -> bool:
     """Whether ``x`` is ``None``, a node ``eqx.tree_at`` must replace."""
@@ -377,10 +373,11 @@ class BaroclinicQG(SumOfTerms):
         A scheme reads several nodes to each side, and the array holds one behind a
         wall. ψ and q are odd about a free-slip wall and βy is linear, so a reflection
         of each through its value on the wall gives the others, and every face takes
-        the widest stencil. gridax's own fill (``bc=``) has the walls on the faces;
+        the widest stencil. ``advect(bc=)`` has the walls on the faces of the cells;
         here they are the nodes 0 and N.
         """
-        width = _BEHIND_A_WALL
+        # what the scheme reads, and the outermost faces, which carry no flux
+        width = scheme.halo(staggered=True) + 1
 
         def through_the_walls(
             field: Float[Array, "layer y x"],

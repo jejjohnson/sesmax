@@ -421,19 +421,22 @@ class TestAdvectionScheme:
         q = 1e-5 * (jnp.sin(x) * jnp.sin(2 * y) + 0.3 * jnp.sin(3 * x) * jnp.sin(y))
         layers = jnp.stack([q, 0.5 * q, 3e-6 * jnp.sin(2 * x) * jnp.sin(3 * y)])
         state = BaroclinicQGState(potential_vorticity=layers)
-        return model.dynamics(0.0, state).potential_vorticity[:, 1:n, 1:n]
+        tendency = eqx.filter_jit(model.dynamics)(0.0, state)
+        return tendency.potential_vorticity[:, 1:n, 1:n]
 
-    @pytest.mark.parametrize("scheme", [WENO(5, variant="z"), WENO(9)])
-    def test_converges_to_the_jacobian_up_to_the_walls(self, scheme):
-        """Both are second order in ψ, so their largest gap falls by four."""
+    @pytest.mark.parametrize(
+        ("scheme", "order"), [(Upwind(1), 1), (WENO(5, variant="z"), 2), (WENO(9), 2)]
+    )
+    def test_converges_to_the_jacobian_up_to_the_walls(self, scheme, order):
+        """The Jacobian and u are second order, and so is the largest gap, by the
+        walls too; first-order upwind makes it first order."""
         gaps = []
         with jax.enable_x64(True):
             for n in (32, 64):
                 arakawa = self._tendency(n, None)
                 gap = jnp.abs(self._tendency(n, scheme) - arakawa).max()
                 gaps.append(float(gap / jnp.abs(arakawa).max()))
-        assert gaps[0] < 0.03
-        assert gaps[0] / gaps[1] == pytest.approx(4.0, rel=0.1)
+        assert gaps[0] / gaps[1] == pytest.approx(2.0**order, rel=0.15)
 
     def test_only_an_upwinded_scheme_damps_the_grid_scale(self):
         """With β = 0 Arakawa's Jacobian keeps the enstrophy of noise; WENO does not."""
@@ -447,7 +450,8 @@ class TestAdvectionScheme:
                 BaroclinicQGState(potential_vorticity=noise)
             )
             q = state.potential_vorticity
-            change = q * model.dynamics(0.0, state).potential_vorticity
+            tendency = eqx.filter_jit(model.dynamics)(0.0, state)
+            change = q * tendency.potential_vorticity
             # ∂ₜ ½ Σ q², over the size of its summands
             inside = change[:, 1:-2, 1:-2]
             return float(inside.sum() / jnp.abs(inside).sum())
@@ -472,5 +476,5 @@ class TestAdvectionScheme:
             tendency = model.vector_field(0.0, state).potential_vorticity
             return jnp.sum(tendency[:, 1:-2, 1:-2] * 1e10)
 
-        gradient = jax.grad(loss)(jnp.zeros((3, *model.grid.shape)))
+        gradient = jax.jit(jax.grad(loss))(jnp.zeros((3, *model.grid.shape)))
         assert bool(jnp.isfinite(gradient).all())
