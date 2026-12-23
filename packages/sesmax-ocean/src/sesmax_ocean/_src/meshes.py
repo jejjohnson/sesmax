@@ -414,7 +414,7 @@ def _distance(
         np.column_stack([points.real, points.imag]), k=min(_NEAR, len(middle))
     )
     nearest = np.full(len(points), np.inf)
-    for side in np.unstack(near, axis=1):
+    for side in einx.id("point near -> near point", near):
         along = stop[side] - start[side]
         # the point in the frame of the side, which runs from 0 to 1
         framed = (points - start[side]) / along
