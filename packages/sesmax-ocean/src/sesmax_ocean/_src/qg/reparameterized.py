@@ -61,7 +61,7 @@ class ReparamQGDiagnostics(Diagnostics):
         potential_vorticity: The PV of each layer.
         relative_vorticity: ζₖ, the relative vorticity of each layer.
         kinetic_energy_field: ½ (uₖ² + vₖ²) of each layer, at T.
-        streamfunction: The streamfunction (the pressure) pₖ of each layer.
+        streamfunction: The streamfunction (the pressure) pₖ of each layer, at X.
         ageostrophic_zonal_velocity: uₖ − u_g,ₖ, the ageostrophic velocity at U.
         ageostrophic_meridional_velocity: vₖ − v_g,ₖ, the ageostrophic velocity at V.
 
@@ -129,6 +129,11 @@ class ReparameterizedQG(SumOfTerms):
     - Q, the PV: q = ζ − f₀ η / H, with η = h − H;
     - (Q G)⁻¹, the Helmholtz solve, by vertical modes and the DST;
     - G, the geostrophic state of a pressure: p ↦ (u_g, v_g, h_g).
+
+    q and p are at the corners X, as in the code of Thiry et al. (2024): ζ is
+    there, the walls p = 0 run through them, and the velocities are plain
+    differences of p. Only the thickness is averaged, η from the centres T to X
+    in Q, and p from X to T in G.
 
     In the continuous equations P is idempotent (P P = P), so projecting before
     each evaluation of the right-hand side is the same as projecting after each
@@ -210,7 +215,7 @@ class ReparameterizedQG(SumOfTerms):
     def _solve_helmholtz(
         self, q: Float[Array, "layer y x"]
     ) -> Float[Array, "layer y x"]:
-        """(Q G)⁻¹: the pressure of a PV, by one Helmholtz solve per vertical mode.
+        """(Q G)⁻¹: the pressure of a PV, by one Helmholtz solve per mode, at X.
 
         (∇² − f₀² λₘ) p̃ₘ = q̃ₘ, with q̃ = C_lm q and p = C_ml p̃.
         """
@@ -231,9 +236,9 @@ class ReparameterizedQG(SumOfTerms):
         return embed(inside, self.grid)
 
     def _potential_vorticity(self, state: PyTree) -> Float[Array, "layer y x"]:
-        """Q: the PV anomaly q = ζ − f₀ η / H of a shallow-water state."""
+        """Q: the PV anomaly q = ζ − f₀ η / H of a shallow-water state, at X."""
         thickness = values(state.thickness)
-        # ζ = ∂ₓv − ∂ᵧu
+        # ζ = ∂ₓv − ∂ᵧu, at X
         relative_vorticity = self.ops.curl(
             values(state.zonal_velocity), values(state.meridional_velocity)
         )
@@ -241,21 +246,23 @@ class ReparameterizedQG(SumOfTerms):
         anomaly = einx.subtract(
             "layer y x, layer -> layer y x", thickness, self.strat.H
         )
-        # f₀ η / H
+        # η̄, the mean of the four cells around X
+        anomaly_at_x = self.ops.interpolate(anomaly, src="T", dst="X")
+        # f₀ η̄ / H
         stretching = einx.divide(
             "layer y x, layer -> layer y x",
-            self.consts.coriolis_parameter * anomaly,
+            self.consts.coriolis_parameter * anomaly_at_x,
             self.strat.H,
         )
-        # q = ζ − f₀ η / H
+        # q = ζ − f₀ η̄ / H
         return relative_vorticity - stretching
 
     def project(self, state: PyTree) -> MultilayerSW2DState:
         """The geostrophic state of a shallow-water state, P = G (Q G)⁻¹ Q.
 
         Algorithm:
-            1. Q: the PV anomaly q = ζ − f₀ η / H of (u, v, h).
-            2. (Q G)⁻¹: the pressure p of q, by a modal Helmholtz solve.
+            1. Q: the PV anomaly q = ζ − f₀ η / H of (u, v, h), at X.
+            2. (Q G)⁻¹: the pressure p of q at X, by a modal Helmholtz solve.
             3. G: the geostrophic (u_g, v_g, h_g) of p.
 
         Args:
@@ -294,16 +301,18 @@ class ReparameterizedQG(SumOfTerms):
 
         # --- G ---
         # (u_g, v_g) = (−∂ᵧp, ∂ₓp), at U and V
-        zonal_velocity, meridional_velocity = self.ops.grad_perp(pressure, at="T")
-        # p̃ = C_lm p
-        modal_pressure = self.modal.to_modal(pressure)
+        zonal_velocity, meridional_velocity = self.ops.grad_perp(pressure, at="X")
+        # p̄, the mean of the four corners of a cell, at T
+        pressure_at_t = self.ops.interpolate(pressure, src="X", dst="T")
+        # p̃ = C_lm p̄
+        modal_pressure = self.modal.to_modal(pressure_at_t)
         # Λ p̃, with Λ = diag(λₘ)
         scaled = einx.multiply(
             "mode, mode y x -> mode y x", self.modal.eigenvalues, modal_pressure
         )
-        # A p = C_ml Λ C_lm p
+        # A p̄ = C_ml Λ C_lm p̄
         stretched = self.modal.to_layer(scaled)
-        # h_g = H (1 + f₀ A p)
+        # h_g = H (1 + f₀ A p̄)
         thickness = einx.multiply(
             "layer, layer y x -> layer y x",
             self.strat.H,
@@ -340,7 +349,7 @@ class ReparameterizedQG(SumOfTerms):
         potential_vorticity = self._potential_vorticity(state)
         pressure = self._solve_helmholtz(potential_vorticity)
         # (u_g, v_g) = (−∂ᵧp, ∂ₓp), at U and V
-        zonal_geostrophic, meridional_geostrophic = self.ops.grad_perp(pressure, at="T")
+        zonal_geostrophic, meridional_geostrophic = self.ops.grad_perp(pressure, at="X")
         # u − u_g
         zonal_ageostrophic = values(state.zonal_velocity) - zonal_geostrophic
         # v − v_g
