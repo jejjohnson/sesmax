@@ -222,7 +222,8 @@ A quasi-geostrophic state is a shallow-water state on the balanced manifold.
 ```
 
 where $\mathcal{Q}$ takes a shallow-water state to its quasi-geostrophic potential vorticity, $\nabla \times \mathbf{u} - f_ 0 \eta / H$ with $\eta$ the thickness anomaly; $(\mathcal{Q}\mathcal{G})^{-1}$ is the Helmholtz inversion above; and $\mathcal{G}$ builds the geostrophic velocity and thickness from the pressure.
-$\mathcal{P}$ is idempotent.
+$\mathcal{P}$ is idempotent; on the grid it is so to second order in the cell size.
+The pressure and the quasi-geostrophic potential vorticity are at the cell corners, where the relative vorticity is and where the walls hold $p = 0$, and the thickness is averaged between the corners and the centres, as in the code of the paper.
 `ReparameterizedQG` steps the layered shallow-water equations and applies $\mathcal{P}$ to the state, so the two models differ by one operator and can be compared term by term.
 
 ### On the sphere
