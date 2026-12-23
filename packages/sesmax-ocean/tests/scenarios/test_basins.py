@@ -287,6 +287,25 @@ def test_a_stress_accelerates_the_shelf_by_its_own_depth(
         np.testing.assert_allclose(got, expected, rtol=1e-4)
 
 
+def test_a_stress_on_a_single_layer_of_the_layered_model_is_the_same(
+    stores: Path,
+) -> None:
+    """The top layer is the lowest one, so its wind feels the shelf as well."""
+    scenario = build_scenario(_block(stores, "gulf_stream", grid={"bottom": "real"}))
+    single = {"stratification": {"H": [4000.0], "g_prime": [9.81]}}
+    pushed = []
+    for spec in (
+        _model("nonlinear_swm", mean_depth=4000.0),
+        _model("multilayer_nonlinear_swm") | single,
+    ):
+        name = spec["name"]
+        model, state = get_model(name).build(scenario, spec)
+        wind = model.wind(0.0, state)
+        pushed.append(np.asarray(wind.zonal_velocity).reshape(NY + 2, NX + 2))
+    assert np.abs(pushed[0]).max() > 0.0
+    np.testing.assert_allclose(pushed[1], pushed[0], rtol=1e-5)
+
+
 def test_the_seabed_has_to_stay_in_the_lowest_layer(stores: Path) -> None:
     """A layer of no thickness has no potential vorticity."""
     name = "multilayer_nonlinear_swm"

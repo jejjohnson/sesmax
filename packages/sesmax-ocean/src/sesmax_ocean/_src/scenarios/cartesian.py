@@ -262,7 +262,7 @@ def _nonlinear_swm(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, 
     )
     model = _closed(name, model)
     model = _with_wind(name, model, scenario, _FACE_WIND, depth=mean_depth)
-    model = over_the_seabed(model, scenario)
+    model = over_the_seabed(model, scenario, mean_depth)
     rest = jnp.zeros((model.grid.Ny, model.grid.Nx))
     match starts_from(name, scenario, "at_rest", "jet", "gaussian_eddy"):
         case "at_rest":
@@ -329,6 +329,9 @@ def _multilayer_nonlinear_swm(
     )
     model = _closed(name, model)
     model = _with_wind(name, model, scenario, _FACE_WIND)
+    if len(H) == 1:
+        # the layer the wind drives is the one on the seabed
+        model = over_the_seabed(model, scenario, H[0])
     state = _resting_layers(model)
     if starts_from(name, scenario, "at_rest", "jet") == "jet":
         # The jets of two layers are opposite, which makes a vertical shear.

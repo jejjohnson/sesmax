@@ -246,7 +246,7 @@ def _spherical_swm(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, 
         g=scenario.constants.gravity,
         **numbers,
     )
-    model = over_the_seabed(model, scenario)
+    model = over_the_seabed(model, scenario, numbers["mean_depth"])
     return model, _resting_layer(model)
 
 

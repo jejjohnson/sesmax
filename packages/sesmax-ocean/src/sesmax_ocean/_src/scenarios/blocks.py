@@ -314,7 +314,7 @@ def seabed_height(name: str, scenario: Scenario, reference: float) -> np.ndarray
     return np.where(wet, reference - depth, 0.0)
 
 
-def over_the_seabed(model: Any, scenario: Scenario) -> Any:
+def over_the_seabed(model: Any, scenario: Scenario, depth: float) -> Any:
     """A model of one layer, with a stress in Pa spread over the depth at rest.
 
     ``stress_column`` divides it by ρ₀ H, which is right over a flat bottom. Over a
@@ -325,6 +325,7 @@ def over_the_seabed(model: Any, scenario: Scenario) -> Any:
     Args:
         model: The model, with its ``wind_stress_x`` at U and ``wind_stress_y`` at V.
         scenario: The scenario.
+        depth: The depth H (m) the seabed is counted from.
 
     Returns:
         The model, the same one if it has no seabed or no stress in Pa.
@@ -341,14 +342,13 @@ def over_the_seabed(model: Any, scenario: Scenario) -> Any:
         >>> model = NonlinearShallowWater2D.create(
         ...     nx=8, ny=8, mean_depth=100.0, seabed=jnp.full((10, 10), 50.0)
         ... )
-        >>> spread = over_the_seabed(model, blowing)
+        >>> spread = over_the_seabed(model, blowing, 100.0)
         >>> ratio = spread.wind_stress_x[4, 4] / model.wind_stress_x[4, 4]
         >>> float(ratio)
         2.0
     """
     if model.seabed is None or scenario.forcing.wind_units != "Pa":
         return model
-    depth = model.consts.mean_depth
     at_rest = depth - model.seabed
 
     def spread(stress: Float[Array, "Ny Nx"], point: str) -> Float[Array, "Ny Nx"]:
