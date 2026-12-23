@@ -8,7 +8,7 @@ A run spec has a scenario, a model and a discretization; `build_ocean_run` build
 |---|---|---|
 | `scenario` | what is simulated | the extent or the basin, the constants, the wind, the initial condition |
 | `model` | the equations | the name of the model, its layers, its parameters |
-| `discretization` | how the domain is cut up | `kind`, and for a `grid` its cells `nx` and `ny` and the `scheme` of the face values |
+| `discretization` | how the domain is cut up | `kind`; for a `grid` its cells `nx` and `ny` and the `scheme` of the face values; for a `mesh` the lengths of its edges |
 
 ```yaml
 scenario:
@@ -22,9 +22,32 @@ debug:
   discretization: {nx: 32, ny: 32}
 ```
 
-`grid` is the only kind today, and it is the default. `barotropic_qg` and `multilayer_qg` advect with Arakawa's Jacobian, so they take no `scheme`. `ModelEntry.discretizations` says what each model takes, and `check_compatible` refuses a kind that a model does not run on.
+`grid` is the default kind, and every model runs on one. `barotropic_qg` and `multilayer_qg` advect with Arakawa's Jacobian, so they take no `scheme`. `ModelEntry.discretizations` says what each model takes, and `check_compatible` refuses a kind that a model does not run on.
 
 A spec without the block still runs, with `nx` and `ny` in `scenario.grid` and the scheme in `model.params.method`. It builds the same run and keeps its configuration hash; the same spec written with the block has another hash. A setting given in both places is an error.
+
+## A mesh of triangles
+
+`barotropic_qg` also runs on a mesh, where it is [`BarotropicMeshQG`](ocean_qg.md#on-a-mesh). The other models refuse one. It needs the `mesh` extra.
+
+```yaml
+scenario:
+  name: double_gyre
+  grid: {Lx: 1.0e6, Ly: 1.0e6, coastline: ellipse}
+model:
+  name: barotropic_qg
+  params: {lateral_viscosity: 500.0}
+discretization: {kind: mesh, coast: 2.0e4, offshore: 4.0e4, band: 2.0e5}
+```
+
+| Setting | Says |
+|---|---|
+| `scenario.grid.coastline` | the shape of the basin as a line, with no cells: `box` (the default) or `ellipse`, which fill `Lx` by `Ly`, or a list of corners `[x, y]` in metres |
+| `discretization.coast` | the length of a triangle's edge near the coast (m) |
+| `discretization.offshore` | the length away from it, `coast` times 2, 4, …; the same as `coast` unless given |
+| `discretization.band` | how far from the coast the finer edges reach (m), needed with `offshore` |
+
+A run on a mesh starts at rest, has no dimensionless form and no islands. The real basins are refused, because a bundle holds its coast as wet cells and not yet as a line. A snapshot has one value per vertex, along `x`; the positions and the triangles are those of `build_ocean_run(spec).model.mesh`, which the spec alone decides.
 
 ## Real basins
 
@@ -42,7 +65,7 @@ The shallow-water models (`nonlinear_swm`, `multilayer_nonlinear_swm`, `spherica
 
 ## Run configs
 
-The eight run configs of somax, and one of sesmax's own, are in `packages/sesmax-ocean/configs/`. The initial state of each, and its state after 20 steps, are held to stored reference arrays at a relative 1e-12 in float64 (`packages/sesmax-ocean/tests/scenarios/test_reference.py`).
+The eight run configs of somax, and one of sesmax's own, are in `packages/sesmax-ocean/configs/`. The initial state of each, and its state after 20 steps, are held to stored reference arrays at a relative 1e-12 in float64 (`packages/sesmax-ocean/tests/scenarios/test_reference.py`). `doublegyre_bt_qg_mesh` is a small run on a mesh, 90 days on some 2 200 vertices, held to the model on a grid instead (`packages/sesmax-ocean/tests/qg/test_mesh.py`).
 
 Some things differ from somax:
 

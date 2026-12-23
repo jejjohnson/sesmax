@@ -35,13 +35,17 @@ dependencies = [
     # Every gaussx package at the one tag gaussx-v0.10.0.
     "gaussx-linalg @ git+https://github.com/jejjohnson/gaussx@gaussx-v0.10.0#subdirectory=packages/gaussx-linalg",
     # The Coriolis parameter of the beta-plane, the radius of the Earth.
-    "geophysix @ git+https://github.com/jejjohnson/geophysix@v0.0.12",
+    "geophysix @ git+https://github.com/jejjohnson/geophysix@v0.0.14",
     # The scores of physical balance (diagnostix.skill); the tag sesmax-experiment
     # holds, the first that takes gridax's C-grids, built on gridax 0.4.3.
     "diagnostix @ git+https://github.com/jejjohnson/diagnostix@v0.0.12",
 ]
 
 [project.optional-dependencies]
+# The triangle meshes and their finite volumes; SciPy triangulates and factorises.
+mesh = [
+    "meshax[jax,scipy] @ git+https://github.com/jejjohnson/meshax@v0.1.0",
+]
 # The bundles of real basins and the command that fetches and builds them.
 data = [
     "cyclopts>=4.0",
@@ -70,5 +74,5 @@ allow-direct-references = true
 packages = ["src/sesmax_ocean"]
 
 [tool.uv.sources]
-geophysix = { git = "https://github.com/jejjohnson/geophysix", tag = "v0.0.12" }
+geophysix = { git = "https://github.com/jejjohnson/geophysix", tag = "v0.0.14" }
 gridax = { git = "https://github.com/jejjohnson/gridax", tag = "gridax-v0.4.4", subdirectory = "packages/gridax" }

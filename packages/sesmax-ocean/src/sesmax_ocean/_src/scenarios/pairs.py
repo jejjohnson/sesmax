@@ -100,6 +100,10 @@ def why_not(
     """
     if discretization not in model.discretizations:
         return f"the model runs on {sorted(model.discretizations)} only"
+    if discretization == "mesh" and scenario.geometry_kind != "rectangular":
+        return "its coast is known as the cells of a bundle, not yet as a line"
+    if discretization == "mesh" and scenario.name == "decaying_turbulence":
+        return "its random start is a sine series on the cells of a box"
     if (scenario.name, model.name) in INCOMPATIBLE:
         return "the domain reaches a pole, where the model has a wall"
     if scenario.name in ONLY and model.name not in ONLY[scenario.name]:
@@ -178,7 +182,9 @@ def build_ocean_run(spec: Mapping[str, Any]) -> BuiltRun:
             given, ``nx`` and ``ny``, and for a model that takes one a ``scheme``. A
             spec may leave it out and give ``nx`` and ``ny`` in ``scenario.grid``
             and the scheme in ``model.params.method``. The cells of a real basin are
-            those of its bundle.
+            those of its bundle. A ``kind`` of ``"mesh"`` has ``coast``, the length
+            of a triangle's edge near the coast (m), and may have ``offshore``, a
+            longer one, with ``band``, how far from the coast the finer one reaches.
 
     Returns:
         The model and its initial state, with its boundary conditions.
@@ -211,11 +217,12 @@ def build_ocean_run(spec: Mapping[str, Any]) -> BuiltRun:
         >>> type(run.model).__name__, run.state0.potential_vorticity.shape
         ('BarotropicQG', (18, 18))
     """
-    discretization = spec.get("discretization") or {}
+    discretization = dict(spec.get("discretization") or {})
     entry = get_model(spec["model"]["name"])
-    check_compatible(
-        spec["scenario"]["name"], entry.name, discretization.get("kind", "grid")
-    )
+    kind = discretization.pop("kind", "grid")
+    check_compatible(spec["scenario"]["name"], entry.name, kind)
+    if kind == "mesh":
+        return _on_mesh(spec, entry, discretization)
     try:
         blocks = on_grid(spec, entry.discretizations["grid"])
     except ValueError as error:
@@ -236,6 +243,29 @@ def build_ocean_run(spec: Mapping[str, Any]) -> BuiltRun:
         model=built,
         state0=built.apply_boundary_conditions(state),
         coordinates="nondimensional" if nondim else "si",
+    )
+
+
+def _on_mesh(
+    spec: Mapping[str, Any], entry: ModelEntry, options: Mapping[str, Any]
+) -> BuiltRun:
+    """The run of a model that :func:`why_not` lets through on a mesh.
+
+    Raises:
+        ConfigurationError: If the scenario is given in dimensionless numbers.
+    """
+    if spec["scenario"].get("nondim"):
+        raise ConfigurationError(
+            f"the model {entry.name!r} is built from dimensionless numbers on a grid "
+            "only; replace scenario.nondim by scenario.consts"
+        )
+    assert entry.build_on_mesh is not None
+    scenario = build_scenario(spec["scenario"])
+    model, state = entry.build_on_mesh(scenario, spec["model"], options)
+    return BuiltRun(
+        model=model,
+        state0=model.apply_boundary_conditions(state),
+        coordinates="si",
     )
 
 

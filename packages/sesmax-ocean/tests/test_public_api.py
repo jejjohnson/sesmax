@@ -24,6 +24,7 @@ SUBMODULES: list[str] = [
     "eval",
     "forcing",
     "initial_conditions",
+    "meshes",
     "observables",
     "priors",
     "qg",
