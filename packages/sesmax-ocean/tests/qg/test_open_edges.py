@@ -116,7 +116,7 @@ def test_a_closed_flow_evolves_as_in_the_closed_box() -> None:
 
 
 def test_the_balanced_flow_is_steady() -> None:
-    closed = BaroclinicQG.create(**SIZE, mask=_coast(), bottom_drag=1e-7)
+    closed = BaroclinicQG.create(**SIZE, mask=_coast(), bottom_drag=1e-7, scheme=None)
     psi = _flow(closed)
     free = OpenBaroclinicQG.around(closed, psi)
     held = OpenBaroclinicQG.around(closed, psi, balanced=psi)
@@ -161,7 +161,8 @@ def test_a_gradient_reaches_the_start() -> None:
 
 def test_the_gradient_in_f0_is_that_of_a_model_built_anew() -> None:
     """qᵣ follows f₀ and ψᵣ, so a leaf of the built model has its whole derivative."""
-    closed = BaroclinicQG.create(**SIZE)
+    # Arakawa's Jacobian compiles much faster than the default scheme
+    closed = BaroclinicQG.create(**SIZE, scheme=None)
     psi = _flow(closed)
 
     @eqx.filter_jit
@@ -174,7 +175,7 @@ def test_the_gradient_in_f0_is_that_of_a_model_built_anew() -> None:
     slope = eqx.filter_jit(eqx.filter_grad(loss))(model).consts.coriolis_parameter
 
     def anew(f0: float) -> Any:
-        other = BaroclinicQG.create(**SIZE, coriolis_parameter=f0)
+        other = BaroclinicQG.create(**SIZE, coriolis_parameter=f0, scheme=None)
         return loss(OpenBaroclinicQG.around(other, psi))
 
     f0 = 9.375e-5
@@ -183,7 +184,7 @@ def test_the_gradient_in_f0_is_that_of_a_model_built_anew() -> None:
 
 
 def test_a_constrained_drag_builds_and_balances() -> None:
-    closed = BaroclinicQG.create(**SIZE, bottom_drag=1e-7)
+    closed = BaroclinicQG.create(**SIZE, bottom_drag=1e-7, scheme=None)
     psi = _flow(closed)
     drag = Reparametrised("softplus").parameter(jnp.asarray(1e-7))
     constrained = eqx.tree_at(lambda m: m.params.bottom_drag, closed, drag)
