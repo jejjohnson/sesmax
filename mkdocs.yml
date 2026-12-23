@@ -124,6 +124,7 @@ nav:
   - Ocean errors: ocean_errors.md
   - Ocean metrics: ocean_eval.md
   - Ocean observables: ocean_observables.md
+  - Ocean regrid: ocean_regrid.md
   - Ocean priors: ocean_priors.md
   - Ocean forcing presets: ocean_forcing.md
   - Test problems: testing.md

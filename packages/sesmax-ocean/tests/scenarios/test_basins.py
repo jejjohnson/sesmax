@@ -31,7 +31,9 @@ LAYERS = {"H": [500.0, 3500.0], "g_prime": [9.81, 0.025]}
 LAYERED = {"multilayer_nonlinear_swm", "multilayer_qg", "reparam_multilayer_qg"}
 PERIODIC = {"multilayer_nonlinear_swm", "nonlinear_swm"}
 #: These say that they get the coast wrong, which one test looks for.
-LEAKY = {"barotropic_qg", "multilayer_qg", "reparam_multilayer_qg", "spherical_qg"}
+LEAKY = {"barotropic_qg", "reparam_multilayer_qg", "spherical_qg"}
+#: These have a flat bottom.
+FLAT = LEAKY | {"multilayer_qg"}
 pytestmark = pytest.mark.filterwarnings("ignore:.*the land of a real:UserWarning")
 PAIRS = [(basin, model) for basin in BASINS for model in compatible_models(basin)]
 
@@ -232,7 +234,7 @@ def test_an_amplitude_multiplies_the_wind(stores: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("basin", "name"), [(basin, name) for basin, name in PAIRS if name in LEAKY]
+    ("basin", "name"), [(basin, name) for basin, name in PAIRS if name in FLAT]
 )
 def test_a_real_bottom_is_refused_by_a_model_without_one(
     basin: str, name: str, stores: Path
@@ -413,6 +415,29 @@ def test_the_bundle_of_another_basin_is_refused(stores: Path) -> None:
     grid = {"bundle": str(stores / "gulf_stream.zarr")}
     with pytest.raises(ValueError, match="bundle of 'gulf_stream', not of 'med_sea'"):
         build_scenario(_block(stores, "med_sea", grid=grid))
+
+
+def test_the_coast_moves_out_to_a_depth(stores: Path) -> None:
+    """What is shallower is land, but for a bank, and a lake is no part of it."""
+    bundle = read_bundle(stores / "med_sea.zarr")
+    depth = np.full((NY, NX), 1000.0, dtype=np.float32)
+    depth[:, :4] = 100.0  # a shelf
+    depth[8:11, 10:13] = 100.0  # an island of nine cells
+    depth[3, 15] = 100.0  # a bank of one
+    depth[:, 20] = 100.0  # and a sill, with a small sea behind it
+    bundle["bathymetry"].values = depth
+    bundle["mask"].values = np.ones((NY, NX), dtype=np.int8)
+    path = write_bundle(bundle, stores / "banks" / "med_sea.zarr")
+    grid = {"bundle": str(path), "bottom": "real", "coast_depth": 250.0}
+    geometry = build_scenario(_block(stores, "med_sea", grid=grid)).geometry
+    wet = np.ones((NY, NX), dtype=bool)
+    wet[:, :4] = wet[8:11, 10:13] = wet[:, 20:] = False
+    np.testing.assert_array_equal(np.asarray(geometry.mask) > 0.5, wet)
+    assert geometry.bathymetry is not None
+    assert float(geometry.bathymetry[3, 15]) == 250.0
+    assert not np.asarray(geometry.bathymetry)[~wet].any()
+    with pytest.raises(ValueError, match="no water is so deep"):
+        build_scenario(_block(stores, "med_sea", grid=grid | {"coast_depth": 1e4}))
 
 
 def test_a_missing_bundle_says_where_to_get_it(

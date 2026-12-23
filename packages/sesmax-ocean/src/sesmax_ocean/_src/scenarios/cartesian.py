@@ -156,8 +156,8 @@ def _warn_of_the_coast(name: str, scenario: Scenario) -> None:
     if scenario.geometry.kind == "real_basin":
         warnings.warn(
             f"{name} inverts the vorticity on the whole rectangle, so its flow "
-            "crosses the land of a real basin; a shallow-water model stops at the "
-            "coast",
+            "crosses the land of a real basin; multilayer_qg and the shallow-water "
+            "models stop at the coast",
             stacklevel=2,
         )
 
@@ -368,13 +368,12 @@ def _multilayer_qg(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, 
     name = "multilayer_qg"
     H, g_prime = layers(name, spec.get("stratification", {}))
     starts_from(name, scenario, "at_rest")
-    _warn_of_the_coast(name, scenario)
     model = BaroclinicQG.create(
         **_box(name, scenario),
         num_layers=len(H),
         H=H,
         g_prime=g_prime,
-        **model_params(name, spec, {**_FRICTION, "poisson_bc": str}),
+        **model_params(name, spec, {**_FRICTION, "poisson_bc": str, "method": scheme}),
     )
     model = _with_wind(name, model, scenario, _CURL_WIND)
     q = jnp.zeros((len(H), model.grid.Ny, model.grid.Nx))
@@ -548,7 +547,13 @@ CARTESIAN = (
         _multilayer_nonlinear_swm,
         discretizations=WITH_SCHEME,
     ),
-    ModelEntry("multilayer_qg", "cartesian", True, _multilayer_qg),
+    ModelEntry(
+        "multilayer_qg",
+        "cartesian",
+        True,
+        _multilayer_qg,
+        discretizations=WITH_SCHEME,
+    ),
     ModelEntry(
         "nonlinear_swm",
         "cartesian",

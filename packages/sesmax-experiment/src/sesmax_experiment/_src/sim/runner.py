@@ -63,7 +63,12 @@ from sesmax_experiment._src.sim.progress import (
 )
 from sesmax_experiment._src.sim.record import HealthRecord
 from sesmax_experiment._src.sim.report import chunk_line
-from sesmax_experiment._src.sim.spec import RunSpec, dump_yaml, stepper_kwargs
+from sesmax_experiment._src.sim.spec import (
+    RunSpec,
+    dump_yaml,
+    load_yaml,
+    stepper_kwargs,
+)
 from sesmax_experiment._src.sim.units import (
     field_units,
     format_time_seconds,
@@ -953,11 +958,54 @@ def open_run(path: str | Path) -> Any:
     return joined.assign_attrs(parts[0].attrs)
 
 
+def _regridded(
+    component: Component,
+    built: BuiltRun,
+    state: Any,
+    found: tuple[Path, dict[str, Any]] | None,
+    path: Path,
+    among: Mapping[str, Component] | None,
+) -> Any:
+    """The state of another run on the grid of this one.
+
+    The model it is of is built again from the ``resolved.yaml`` of its run.
+    """
+    if component.regrid is None:
+        raise ValueError(f"the component {component.name!r} cannot regrid a state")
+    resolved = None if found is None else found[0] / "resolved.yaml"
+    if resolved is None or not resolved.is_file():
+        raise FileNotFoundError(
+            f"no resolved.yaml beside {path}, which says what grid its state is on"
+        )
+    _, source = build_run(load_yaml(str(resolved)), among)
+    if _shapes(state) != _shapes(source.state0):
+        raise ValueError(
+            f"the state in {path} is not on the grid of {resolved}, the run beside it"
+        )
+    return component.regrid(source.model, state, built.model)
+
+
+def _shapes(state: Any) -> list[tuple[int, ...]]:
+    """The shapes of the fields of a state."""
+    return [x.shape for x in jax.tree.leaves(state)]
+
+
+def _require_shapes(state: Any, built: BuiltRun, path: Path) -> None:
+    """Refuse a state whose fields have other shapes than a run's."""
+    shapes, wanted = _shapes(state), _shapes(built.state0)
+    if shapes != wanted:
+        raise ValueError(
+            f"{path} has fields of shape {shapes}, the run {wanted}; a state of "
+            "another grid needs regrid=True (--regrid)"
+        )
+
+
 def restart(
     spec: RunSpec,
     output_dir: str | Path,
     *,
     restart_from: str | Path,
+    regrid: bool = False,
     diagnostics_per_save: int = 1,
     monitors: Sequence[Monitor] | None = None,
     checkpointing: Checkpointing | None = None,
@@ -974,11 +1022,19 @@ def restart(
     a time, a ``final_state.zarr``, starts the whole window. Stores written by
     somax load too.
 
+    With ``regrid`` the state may be of a run on another grid, such as a cheap
+    spin-up on a coarse one: the component moves it to the grid of this run
+    (``Component.regrid``), and the run is a new one that starts the whole window
+    from it, whatever time the state records. The first days are an adjustment to
+    the new grid.
+
     Args:
         spec: The spec, with its debug block merged.
         output_dir: Where to write, not the directory of ``restart_from``.
         restart_from: A zarr store with a state, a directory of checkpoints, or the
             directory of a run. The newest complete checkpoint is taken.
+        regrid: Move the state to the grid of this run. It needs the
+            ``resolved.yaml`` of the run the state is of.
         diagnostics_per_save: Chunks between two snapshots.
         monitors: The monitors; ``default_monitors()`` by default.
         checkpointing: When checkpoints are written, and which are kept; by default
@@ -993,11 +1049,13 @@ def restart(
         which :func:`open_run` follows.
 
     Raises:
-        FileNotFoundError: If there is no store or no complete checkpoint.
+        FileNotFoundError: If there is no store or no complete checkpoint, or no
+            ``resolved.yaml`` to regrid from.
         TypeError: If the store holds another kind of state than the model's.
         ValueError: If its units or its grid are not the run's, there is nothing
-            left to run, the store is inside ``output_dir``, or the run it
-            continues was stepped with another solver or controller.
+            left to run, the store is inside ``output_dir``, the run it
+            continues was stepped with another solver or controller, or the
+            component cannot regrid the state.
         AssertionFailedError: If the run fails a check of ``spec.assertions``.
         IntegrationDivergedError: If a monitor or a guard halted the run.
     """
@@ -1017,16 +1075,22 @@ def restart(
             f"{spec.model.name!r} needs a {expected.__name__}"
         )
     state0 = io.dataset_to_state(ds, state_class=expected)
-    shapes = [x.shape for x in jax.tree.leaves(state0)]
-    wanted = [x.shape for x in jax.tree.leaves(built.state0)]
-    if shapes != wanted:
-        raise ValueError(f"{path} has fields of shape {shapes}, the run {wanted}")
     _require_coordinates(built.coordinates, ds.attrs, path)
     found = _manifest_of(Path(restart_from), path)
-    if _attr(ds.attrs, "sim_t") is not None:
+    if regrid:
+        state0 = _regridded(component, built, state0, found, path, among)
+    # A regridded state starts a new run, so its time does not count.
+    attrs = {} if regrid else ds.attrs
+    _require_shapes(state0, built, path)
+    if _attr(attrs, "sim_t") is not None:
         # The store has a time, so this continues its run.
         _require_stepper(spec, None if found is None else found[1])
     whole = timeline_of(spec, diagnostics_per_save=diagnostics_per_save)
+    timeline = _rest(whole, attrs)
+    parent = _parent(found, path, ds.attrs, Path(output_dir))
+    if regrid:
+        # Without a time, open_run does not join the two.
+        parent |= {"t": None, "regridded": True}
     return _run(
         spec,
         Path(output_dir),
@@ -1035,12 +1099,12 @@ def restart(
         component=component,
         state0=state0,
         whole=whole,
-        timeline=_rest(whole, ds.attrs),
+        timeline=timeline,
         monitors=monitors,
         checkpointing=checkpointing,
         diagnostics_per_save=diagnostics_per_save,
         writers=writers,
-        parent=_parent(found, path, ds.attrs, Path(output_dir)),
+        parent=parent,
     )
 
 

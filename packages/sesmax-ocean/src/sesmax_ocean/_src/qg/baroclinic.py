@@ -22,12 +22,15 @@ from gridax import (
     Dirichlet,
     GridOps,
     Mask2D,
+    advect,
     arakawa_jacobian,
     area_sum,
     embed,
     fill_ghosts,
+    grad_perp,
     interior,
 )
+from gridax.schemes import Scheme
 from jaxtyping import Array, Float, PyTree
 
 from sesmax_core import (
@@ -52,6 +55,7 @@ from sesmax_core.validation import (
 )
 from sesmax_ocean._src.errors import ConfigurationError
 from sesmax_ocean._src.eval import kinetic_energy as sum_kinetic_energy
+from sesmax_ocean._src.qg.coast import CoastInversion
 from sesmax_ocean._src.qg.geostrophic import geostrophic_velocity
 from sesmax_ocean._src.resolution import (
     check_deformation_radius,
@@ -210,20 +214,25 @@ class BaroclinicQG(SumOfTerms):
         1. Project the PV on the vertical modes: q̃ = C_lm q.
         2. Solve one Helmholtz problem per mode m: (∇² − f₀² λₘ) ψ̃ₘ = q̃ₘ.
         3. Project back on the layers, ψ = C_ml ψ̃, with ψ = 0 on the walls, as
-           MQGeometry does (louity/MQGeometry).
+           MQGeometry does (louity/MQGeometry), and on the coasts of a mask.
         4. Sum the terms, the drag reading the same ψ.
 
     Attributes:
         params: Differentiable parameters.
         consts: Physical constants, array leaves that ``jax.grad`` reaches.
         grid: 2D Arakawa C-grid.
-        ops: gridax's operations on the grid and the mask.
+        ops: gridax's operations on the grid. They need no mask: ψ and q are zero on
+            the nodes of a coast, as they are on the walls.
         mask: Optional Arakawa C-grid mask (``None`` = all-ocean).
+        coast: The inversion with ψ = 0 on the coasts of the mask, or ``None`` if it
+            has no land inside the walls.
         modal: Precomputed modal transform.
         strat: Stratification profile.
         y_offset: ``y - y0`` at the T-points, from the middle of the domain.
         wind_forcing: Normalised wind stress curl pattern.
         poisson_bc: Spectral solver BC type for PV inversion.
+        scheme: Scheme of the face values of the total PV, or ``None`` for
+            Arakawa's Jacobian.
 
     Examples:
         A three-layer double gyre, spun by the wind from rest:
@@ -257,20 +266,33 @@ class BaroclinicQG(SumOfTerms):
     y_offset: Float[Array, "y x"]
     wind_forcing: Float[Array, "y x"]
     poisson_bc: str = eqx.field(static=True, default="dst")
+    coast: CoastInversion | None = None
     #: The streamfunction of the state that :meth:`vector_field` is summing
     #: the terms of, so that the dynamics and the drag share one inversion
     #: (``jax.grad`` does not merge two). ``None`` everywhere else.
     _psi: Float[Array, "layer y x"] | None = eqx.field(default=None, repr=False)
-    #: The discretisation of the advection J(ψ, q), which a manifest records:
-    #: Arakawa's (1966) average of three forms, which conserves energy and
-    #: enstrophy in the discrete sum (``gridax.arakawa_jacobian``). The energy
-    #: it conserves is −½ Σₖ Hₖ Σ ψₖ qₖ ΔA, kinetic plus available potential
-    #: energy; ``diagnose().kinetic_energy`` is the first of the two. With
-    #: β and free-slip walls the enstrophy Σ q² of the relative PV is not an
-    #: invariant (β exchanges it with the planetary part), and the walls make the
-    #: total PV's enstrophy non-conservative; with β = 0 both energy and
-    #: enstrophy are conserved.
-    jacobian: ClassVar[str] = "arakawa_three_term"
+    #: ``None`` is Arakawa's Jacobian, which conserves enstrophy, so only the
+    #: viscosity removes the PV variance that the eddies bring to the grid scale.
+    #: An upwinded scheme (``gridax.schemes.WENO``) damps it there.
+    scheme: Scheme | None = eqx.field(static=True, default=None)
+
+    @property
+    def jacobian(self) -> str:
+        """The discretisation of the advection J(ψ, q), which a manifest records.
+
+        ``"arakawa_three_term"`` is Arakawa's (1966) average of three forms, which
+        conserves energy and enstrophy in the discrete sum
+        (``gridax.arakawa_jacobian``). The energy it conserves is −½ Σₖ Hₖ Σ ψₖ qₖ ΔA,
+        kinetic plus available potential energy; ``diagnose().kinetic_energy`` is the
+        first of the two. With β and free-slip walls the enstrophy Σ q² of the
+        relative PV is not an invariant (β exchanges it with the planetary part), and
+        the walls make the total PV's enstrophy non-conservative; with β = 0 both
+        energy and enstrophy are conserved.
+
+        ``"flux_form"`` is the flux ∇·(u (q + βy)) with the face values of
+        :attr:`scheme`, which conserves neither.
+        """
+        return "arakawa_three_term" if self.scheme is None else "flux_form"
 
     @property
     def beta_y(self) -> Float[Array, "y x"]:
@@ -293,13 +315,16 @@ class BaroclinicQG(SumOfTerms):
         # q̃ = C_lm q
         modal_vorticity = self.modal.to_modal(q)
         # (∇² − f₀² λₘ) ψ̃ₘ = q̃ₘ
-        modal_streamfunction = pv_inversion(
-            modal_vorticity,
-            self.grid.spacing("x"),
-            self.grid.spacing("y"),
-            lambda_=self.helmholtz_lambdas,
-            bc=self.poisson_bc,
-        )
+        if self.coast is not None:
+            modal_streamfunction = self.coast(modal_vorticity, self.helmholtz_lambdas)
+        else:
+            modal_streamfunction = pv_inversion(
+                modal_vorticity,
+                self.grid.spacing("x"),
+                self.grid.spacing("y"),
+                lambda_=self.helmholtz_lambdas,
+                bc=self.poisson_bc,
+            )
         # ψ = C_ml ψ̃
         streamfunction = self.modal.to_layer(modal_streamfunction)
         # ψ = 0 on the ghost ring
@@ -337,9 +362,56 @@ class BaroclinicQG(SumOfTerms):
             "layer y x, y x -> layer y x", potential_vorticity, self.beta_y
         )
         # ∂ₜqₖ = −J(ψₖ, qₖ + βy)
-        jacobian = arakawa_jacobian(streamfunction, total_vorticity, self.grid)
-        advection = placed(-jacobian, state.potential_vorticity, "T")
-        return BaroclinicQGState(potential_vorticity=advection)
+        if self.scheme is None:
+            advection = -arakawa_jacobian(streamfunction, total_vorticity, self.grid)
+        else:
+            advection = self._flux_form(streamfunction, total_vorticity, self.scheme)
+        return BaroclinicQGState(
+            potential_vorticity=placed(advection, state.potential_vorticity, "T")
+        )
+
+    def _flux_form(
+        self,
+        streamfunction: Float[Array, "layer y x"],
+        total_vorticity: Float[Array, "layer y x"],
+        scheme: Scheme,
+    ) -> Float[Array, "layer y x"]:
+        """−∇·(uₖ (qₖ + βy)), with the face values of ``scheme``.
+
+        A scheme reads several nodes to each side, and the array holds one behind a
+        wall. ψ and q are odd about a free-slip wall and βy is linear, so a reflection
+        of each through its value on the wall gives the others, and every face takes
+        the widest stencil. ``advect(bc=)`` has the walls on the faces of the cells;
+        here they are the nodes 0 and N. The nodes of a coast are read as they are: ψ
+        and q are zero there, so nothing flows across it, and zero further inland, so
+        a stencil that reaches over the coast is less accurate than at a wall.
+        """
+        # what the scheme reads, and the outermost faces, which carry no flux
+        width = scheme.halo(staggered=True) + 1
+
+        def through_the_walls(
+            field: Float[Array, "layer y x"],
+        ) -> Float[Array, "layer north east"]:
+            # f(−x) = 2 f(0) − f(x), from the nodes 0 … N
+            nodes = field[..., :-1, :-1]
+            pad = [(0, 0), (width, width), (width, width)]
+            return jnp.pad(nodes, pad, mode="reflect", reflect_type="odd")
+
+        extended_vorticity = through_the_walls(total_vorticity)
+        # the same cells on a larger basin
+        num_y, num_x = (size - 2 for size in extended_vorticity.shape[-2:])
+        wider = CartesianCGrid2D.from_interior(
+            num_x,
+            num_y,
+            num_x * self.grid.spacing("x"),
+            num_y * self.grid.spacing("y"),
+        )
+        # (uₖ, vₖ) = (−∂ᵧψₖ, ∂ₓψₖ), non-divergent on the faces of a cell
+        zonal, meridional = grad_perp(through_the_walls(streamfunction), wider, at="T")
+        # −∇·(uₖ (qₖ + βy))
+        tendency = advect(extended_vorticity, zonal, meridional, wider, scheme=scheme)
+        inside = tendency[..., width + 1 : -width, width + 1 : -width]
+        return embed(inside, self.grid)
 
     @property
     def wind(self) -> ForcingTerm:
@@ -388,7 +460,10 @@ class BaroclinicQG(SumOfTerms):
         return shared.terms(t, state, args)
 
     def apply_boundary_conditions(self, state: PyTree) -> BaroclinicQGState:
-        """q = 0 on the four walls (free slip), which lie on the corners 0 and N."""
+        """q = 0 on the four walls, on the corners 0 and N, and on the coasts.
+
+        Both are free slip.
+        """
         return BaroclinicQGState(
             potential_vorticity=self._hold_walls(state.potential_vorticity)
         )
@@ -400,6 +475,9 @@ class BaroclinicQG(SumOfTerms):
         of zeros, as for a field of cells, would leave the northern and eastern walls
         free.
         """
+        if self.coast is not None:
+            wet = self.coast.wet
+            q = each(lambda array: array * wet.astype(array.dtype), q)
         return each(lambda array: fill_ghosts(array, self.grid, _WALLS, stagger="X"), q)
 
     def diagnose(self, state: PyTree) -> BaroclinicQGDiagnostics:
@@ -614,6 +692,7 @@ class BaroclinicQG(SumOfTerms):
         wind_amplitude: float = 0.0,
         wind_profile: str = "doublegyre",
         poisson_bc: str = "dst",
+        scheme: Scheme | None = None,
         mask: Mask2D | None = None,
     ) -> BaroclinicQG:
         """Convenience factory for the multilayer QG model.
@@ -639,14 +718,23 @@ class BaroclinicQG(SumOfTerms):
             wind_profile: The profile F of the curl of the wind stress.
                 ``"doublegyre"`` gives −sin(2πy/L_y), ``"single"`` sin(πy/L_y).
             poisson_bc: Spectral solver BC type for PV inversion.
-            mask: Optional Arakawa C-grid mask (``None`` = all-ocean).
+            scheme: Scheme of the face values of the total PV, such as
+                ``gridax.schemes.WENO(5, variant="z")``, which damps noise at the grid
+                scale. ``None`` is Arakawa's Jacobian.
+            mask: Optional Arakawa C-grid mask (``None`` = all-ocean). Its coasts are
+                walls: ψ and q are zero on every corner that touches a dry cell. The
+                inversion is factorised for them here, for this ``f₀`` and
+                stratification, so call ``create`` outside a transformation and
+                differentiate the leaves of the model.
 
         Returns:
             A ``BaroclinicQG`` model instance.
 
         Raises:
             ConfigurationError: If ``num_layers``, ``H``, and ``g_prime`` have
-                inconsistent lengths (when ``stratification`` is None).
+                inconsistent lengths (when ``stratification`` is None), or a mask
+                with land inside the walls comes with another ``poisson_bc`` than
+                ``"dst"``.
 
         Examples:
             >>> from sesmax_ocean.qg import BaroclinicQG
@@ -680,6 +768,16 @@ class BaroclinicQG(SumOfTerms):
         # The modal transform (f₀² scales its eigenvalues)
         modal = ModalTransform.from_stratification(strat, coriolis_parameter)
 
+        coast = None
+        if mask is not None:
+            # f₀² λₘ
+            lambdas = jnp.asarray(coriolis_parameter) ** 2 * modal.eigenvalues
+            coast = CoastInversion.build(mask, grid, lambdas)
+        if coast is not None and poisson_bc != "dst":
+            raise ConfigurationError(
+                f"a mask with land needs poisson_bc='dst', not {poisson_bc!r}"
+            )
+
         params = BaroclinicQGParams(
             lateral_viscosity=as_parameter(lateral_viscosity),
             bottom_drag=as_parameter(bottom_drag),
@@ -709,11 +807,13 @@ class BaroclinicQG(SumOfTerms):
             params=params,
             consts=consts,
             grid=grid,
-            ops=GridOps(grid, mask),
+            ops=GridOps(grid, None),
             mask=mask,
             modal=modal,
             strat=strat,
             y_offset=y_offset,
             wind_forcing=wind_forcing,
             poisson_bc=poisson_bc,
+            coast=coast,
+            scheme=scheme,
         )

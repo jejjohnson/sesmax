@@ -312,6 +312,13 @@ uv run sesmax-experiment simulate --config adjustment.yaml --output-dir runs/lon
 uv run sesmax-experiment restart --config adjustment.yaml --from runs/long --output-dir runs/long-2
 ```
 
+A spin-up on a coarse grid can start a run on a fine one, for a component that can move its states (`Component.regrid`, which the ocean's box models have):
+
+```bash
+uv run sesmax-experiment spinup --config gyre_64.yaml --output-dir runs/spinup_64
+uv run sesmax-experiment restart --config gyre_128.yaml --from runs/spinup_64/final_state.zarr --regrid --output-dir runs/gyre_128
+```
+
 ## 🔬 What else is in the box
 
 Every name below is public in the module named beside it. The [capability index](https://jejjohnson.github.io/sesmax/reference/capabilities/) lists all of them, together with the ones in the libraries underneath.

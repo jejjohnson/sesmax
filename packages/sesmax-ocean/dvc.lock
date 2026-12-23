@@ -1,0 +1,165 @@
+schema: '2.0'
+stages:
+  build-basin@gulf_stream:
+    cmd: sesmax-ocean data write gulf_stream --out data/basin/gulf_stream.zarr
+    deps:
+    - path: src/sesmax_ocean/_src/basins/bundle.py
+      hash: md5
+      md5: 650b90119758ae260908085d86e6ea0e
+      size: 16086
+    outs:
+    - path: data/basin/gulf_stream.zarr
+      hash: md5
+      md5: 993068d17c4684df71ea9aaceeae4fd1.dir
+      size: 13929
+      nfiles: 19
+  build-basin@med_sea:
+    cmd: sesmax-ocean data write med_sea --out data/basin/med_sea.zarr
+    deps:
+    - path: src/sesmax_ocean/_src/basins/bundle.py
+      hash: md5
+      md5: 650b90119758ae260908085d86e6ea0e
+      size: 16086
+    outs:
+    - path: data/basin/med_sea.zarr
+      hash: md5
+      md5: 2724e0b5dc1ee704e0fd9005f1d0bf2b.dir
+      size: 11687
+      nfiles: 19
+  build-basin@north_atlantic:
+    cmd: uv run --script scripts/real_basin.py north_atlantic --lon -80 0 --lat 
+      10 70 --ref-lat 40 --cells 256 256 --out data/basin/north_atlantic.zarr
+    deps:
+    - path: scripts/real_basin.py
+      hash: md5
+      md5: 029dc0582dcaed717062319ce60ec4f1
+      size: 4782
+    outs:
+    - path: data/basin/north_atlantic.zarr
+      hash: md5
+      md5: 2f347d8b768ce5be1817bacfddd97c9f.dir
+      size: 527891
+      nfiles: 25
+  build-basin@southern_ocean:
+    cmd: sesmax-ocean data write southern_ocean --out 
+      data/basin/southern_ocean.zarr
+    deps:
+    - path: src/sesmax_ocean/_src/basins/bundle.py
+      hash: md5
+      md5: 650b90119758ae260908085d86e6ea0e
+      size: 16086
+    outs:
+    - path: data/basin/southern_ocean.zarr
+      hash: md5
+      md5: f9bd1bfa84e259ce64de4a1f06c77107.dir
+      size: 8259
+      nfiles: 15
+  simulate@doublegyre_bt_qg:
+    cmd: sesmax-experiment simulate --config configs/doublegyre_bt_qg.yaml 
+      --output-dir data/simulations/doublegyre_bt_qg
+    deps:
+    - path: configs/doublegyre_bt_qg.yaml
+      hash: md5
+      md5: a137196750088778acd7bab8923c6d99
+      size: 927
+    - path: src/sesmax_ocean
+      hash: md5
+      md5: 3bf1e8141343bc3a9a876990e98491ca.dir
+      size: 500986
+      nfiles: 56
+    outs:
+    - path: data/simulations/doublegyre_bt_qg/final_state.zarr
+      hash: md5
+      md5: 977ef5f49203d3a38eba353a898ce527.dir
+      size: 17141
+      nfiles: 5
+    - path: data/simulations/doublegyre_bt_qg/metrics.json
+      hash: md5
+      md5: 04ef6cdac8a880a4e966b9a100af3645
+      size: 928
+    - path: data/simulations/doublegyre_bt_qg/snapshots.zarr
+      hash: md5
+      md5: 23776c372a375ffae39fd676d0e4baa4.dir
+      size: 201326
+      nfiles: 31
+  simulate@swm_jet:
+    cmd: sesmax-experiment simulate --config configs/swm_jet.yaml --output-dir 
+      data/simulations/swm_jet
+    deps:
+    - path: configs/swm_jet.yaml
+      hash: md5
+      md5: d1072103097a0b6bcc58000800a66fe0
+      size: 973
+    - path: src/sesmax_ocean
+      hash: md5
+      md5: 3bf1e8141343bc3a9a876990e98491ca.dir
+      size: 500986
+      nfiles: 56
+    outs:
+    - path: data/simulations/swm_jet/final_state.zarr
+      hash: md5
+      md5: d6932beceea210f8f24446576e9f3564.dir
+      size: 89335
+      nfiles: 9
+    - path: data/simulations/swm_jet/metrics.json
+      hash: md5
+      md5: 388adb3f3ba8d53887fa8181621c321b
+      size: 1213
+    - path: data/simulations/swm_jet/snapshots.zarr
+      hash: md5
+      md5: 00c622c47f7780025ef9e93ab26db4f7.dir
+      size: 2591447
+      nfiles: 129
+  spinup-bc-qg:
+    cmd: sesmax-experiment spinup --config configs/spinup_bc_qg.yaml 
+      --output-dir data/spinup/bc_qg
+    deps:
+    - path: configs/spinup_bc_qg.yaml
+      hash: md5
+      md5: 835610deee53219eae5b947931074f64
+      size: 1074
+    - path: src/sesmax_ocean
+      hash: md5
+      md5: 3bf1e8141343bc3a9a876990e98491ca.dir
+      size: 500986
+      nfiles: 56
+    outs:
+    - path: data/spinup/bc_qg/final_state.zarr
+      hash: md5
+      md5: 23f6ca67e60f25e93fec3fa70b68709e.dir
+      size: 186259
+      nfiles: 5
+  simulate-bc-qg:
+    cmd: sesmax-experiment restart --config configs/doublegyre_bc_qg.yaml --from
+      data/spinup/bc_qg/final_state.zarr --output-dir 
+      data/simulations/doublegyre_bc_qg
+    deps:
+    - path: configs/doublegyre_bc_qg.yaml
+      hash: md5
+      md5: 6d11c30d7e68a55a394a00a39e8b341f
+      size: 986
+    - path: data/spinup/bc_qg/final_state.zarr
+      hash: md5
+      md5: 23f6ca67e60f25e93fec3fa70b68709e.dir
+      size: 186259
+      nfiles: 5
+    - path: src/sesmax_ocean
+      hash: md5
+      md5: 3bf1e8141343bc3a9a876990e98491ca.dir
+      size: 500986
+      nfiles: 56
+    outs:
+    - path: data/simulations/doublegyre_bc_qg/final_state.zarr
+      hash: md5
+      md5: cd042732837c450e86db250652ecde0e.dir
+      size: 186215
+      nfiles: 5
+    - path: data/simulations/doublegyre_bc_qg/metrics.json
+      hash: md5
+      md5: 95ab0b494e920b9d12a55dff3bd75243
+      size: 1286
+    - path: data/simulations/doublegyre_bc_qg/snapshots.zarr
+      hash: md5
+      md5: db8ea92eefbb141a78098e4009da6f74.dir
+      size: 2582781
+      nfiles: 31

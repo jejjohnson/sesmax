@@ -188,12 +188,13 @@ Every name below is public in the module named beside it. The [capability index]
 | `sesmax_ocean.checks` | `check_pv_inversion`, `check_static_stability` | Is the inversion sound, and are the layers stable? |
 | `sesmax_ocean.eval` | `compute_eval_metrics`, `kinetic_energy`, `total_enstrophy`, `rms_divergence`, `geostrophic_imbalance`, `qg_balance_residual` | Numbers about one state, with no truth to compare with |
 | `sesmax_ocean.observables`, `sesmax_ocean.priors` | `ocean_observables`; `ocean_priors` | What the component registers for an experiment: sea-surface height and surface velocity as located fields, and a Gaussian prior of the initial state |
+| `sesmax_ocean.regrid` | `regrid_state` | A state on a finer grid, so a coarse spin-up starts a fine run (`restart --regrid`) |
 | `sesmax_ocean.basins` (`[data]`) | `Basin`, `placeholder_bundle`, `read_bundle`, `write_bundle`, `bundle_covariates` | The mask, depth and wind of a real basin, as a Zarr store |
 | `sesmax_ocean.forcing` | `ssh_geostrophic`, `sss_coastal`, `sst_frontal`, `geostrophic_currents` | Reduced-order forcings for one ocean field each |
 
 ### 🏃 Run a config
 
-The package registers its models as a component, so [`sesmax-experiment`](../sesmax-experiment/README.md) runs them from a file. Ten configs are in [`configs/`](configs), each with a `debug` block that makes it small and short:
+The package registers its models as a component, so [`sesmax-experiment`](../sesmax-experiment/README.md) runs them from a file. Eleven configs are in [`configs/`](configs), each with a `debug` block that makes it small and short:
 
 | Config | Model | Cells | Time |
 |---|---|---|---|
@@ -204,9 +205,11 @@ The package registers its models as a component, so [`sesmax-experiment`](../ses
 | `decaying_turbulence_bt_qg` | `barotropic_qg` with $`\beta = 0`$, from a random vorticity | 64² | 100 days |
 | `spinup_bc_qg` | `multilayer_qg`, 3 layers | 128² | 3 years |
 | `doublegyre_bc_qg` | `multilayer_qg`, 3 layers, from the spinup | 128² | 1 year |
+| `doublegyre_bc_qg_weno` | the same with WENO advection of the potential vorticity | 128² | 1 year |
 | `doublegyre_bc_qg_hires` | `multilayer_qg`, 3 layers | 256² | 5 years |
 | `doublegyre_swm_hires` | `multilayer_nonlinear_swm`, 3 layers | 256² | 5 years |
 | `swm_jet` | `multilayer_nonlinear_swm`, 2 layers | 64² | 30 days |
+| `north_atlantic_bc_qg` | `multilayer_qg`, 3 layers, inside the real coast and under the real mean wind | 256² | 1 year |
 
 ```bash
 uv sync
@@ -218,15 +221,34 @@ uv run sesmax-experiment restart --config packages/sesmax-ocean/configs/doublegy
 
 ### 🗺️ Basin data
 
-`sesmax-ocean data` builds and fetches the bundles of four basins with [DVC](https://dvc.org), from a remote of your own. What it builds is a placeholder, with the layout of a real bundle and made-up coasts, depths and wind ([sesmax#225](https://github.com/jejjohnson/sesmax/issues/225) brings the real one). `dvc.yaml` has the stages, with those of four reference runs, so the commands run in this directory:
+`sesmax-ocean data` builds and fetches the bundles of four basins with [DVC](https://dvc.org), from a remote of your own. The North Atlantic is real: the coast and depths of ETOPO1 and the mean wind stress of ten years of QuikSCAT, which `scripts/real_basin.py` downloads with no account and [geotoolz](https://github.com/jejjohnson/geotoolz) puts on the grid. The other three are placeholders, with the layout of a real bundle and made-up coasts, depths and wind ([sesmax#225](https://github.com/jejjohnson/sesmax/issues/225) brings the real ones). `dvc.yaml` has the stages, with those of four reference runs, so the commands run in this directory:
 
 ```bash
-uv pip install dvc
+uv pip install 'dvc[azure]'
 sesmax-ocean data status
-sesmax-ocean data init s3://<bucket>/<key>
+sesmax-ocean data init azure://<container>/<path>   # or s3://, gs://, gdrive://, with that extra of dvc
 sesmax-ocean data build med_sea --push
 sesmax-ocean data fetch gulf_stream
 dvc repro simulate-bc-qg
+```
+
+`dvc.lock` records the results of the stages, so a checkout with access to the remote downloads them instead of running them again. The spinup takes the longest:
+
+```bash
+dvc pull spinup-bc-qg
+sesmax-experiment restart --config configs/doublegyre_bc_qg.yaml --from data/spinup/bc_qg/final_state.zarr --output-dir runs/bc_qg
+```
+
+After `dvc repro` runs a stage again, `dvc push` stores its result, and the commit of `dvc.lock` is what tells others about it. `dvc push` never deletes the older ones.
+
+On Azure, `data init` needs no URL. It reads the container and your folder in it from the environment, and DVC reads the account and the token (`.env.example` lists the four variables; from the root, `set -a; . ./.env; set +a` exports those of `.env`). Nothing about the storage goes into git. Each project has a folder of its own there:
+
+```text
+<container>/<your folder>/
+├── geobench/        ← another project
+└── sesmax/
+    ├── README.md    ← what is here
+    └── dvc/         ← DVC's store, named by checksum; do not edit
 ```
 
 ### 🌍 Run a real basin
@@ -245,7 +267,7 @@ timestepping: {t0: 0.0, t1: 432000.0, dt: 15.0, save_interval: 86400.0}
 output: {write_snapshots: true}
 ```
 
-The shallow-water models (`nonlinear_swm`, `multilayer_nonlinear_swm`, `spherical_swm`) run over the depths of the bundle, and the deepest water sets their stable step: with 30 s in place of 15 s this run grows a checkerboard of 3 m over the deepest cells, 6 km down, because the default solver slowly amplifies the shortest gravity waves near its limit. The Mediterranean needs 30 s, because 60 s grows 10 cm of it in 20 days. Where the water is no deeper than its upper layers together, `multilayer_nonlinear_swm` lets the layers under them thin out: on a shelf 20 m deep, layers of 400, 1100 and 4900 m become 17, 2 and 1 m. `thin_layers: {thickness: 10.0, contact_depth: 20.0, friction: 0.001}` under `model.params` sets how (`sesmax_ocean.swm.ThinLayers`). The other models have a flat bottom and refuse the depths, unless the run says `bottom: flat` under `grid`: the models of one layer then take the mean depth of the basin, and the layered models the depths of their layers. Use a shallow-water model for a real coast: the quasi-geostrophic models do not hold their streamfunction constant along it, and warn of that.
+The shallow-water models (`nonlinear_swm`, `multilayer_nonlinear_swm`, `spherical_swm`) run over the depths of the bundle, and the deepest water sets their stable step: with 30 s in place of 15 s this run grows a checkerboard of 3 m over the deepest cells, 6 km down, because the default solver slowly amplifies the shortest gravity waves near its limit. The Mediterranean needs 30 s, because 60 s grows 10 cm of it in 20 days. Where the water is no deeper than its upper layers together, `multilayer_nonlinear_swm` lets the layers under them thin out: on a shelf 20 m deep, layers of 400, 1100 and 4900 m become 17, 2 and 1 m. `thin_layers: {thickness: 10.0, contact_depth: 20.0, friction: 0.001}` under `model.params` sets how (`sesmax_ocean.swm.ThinLayers`). The other models have a flat bottom and refuse the depths, unless the run says `bottom: flat` under `grid`: the models of one layer then take the mean depth of the basin, and the layered models the depths of their layers. `multilayer_qg` holds its streamfunction at zero along the coast, so no water crosses it. It has no shelves, so `coast_depth: 250.0` under `grid` moves the coast out to the 250 m isobath. The other quasi-geostrophic models do not see the coast, and warn of that.
 
 ## 📓 Tutorials
 
