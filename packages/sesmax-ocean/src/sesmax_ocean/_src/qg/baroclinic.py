@@ -51,10 +51,8 @@ from sesmax_core.validation import (
     require_positive,
 )
 from sesmax_ocean._src.errors import ConfigurationError
-from sesmax_ocean._src.qg.geostrophic import (
-    face_kinetic_energy,
-    geostrophic_velocity,
-)
+from sesmax_ocean._src.eval import kinetic_energy as sum_kinetic_energy
+from sesmax_ocean._src.qg.geostrophic import geostrophic_velocity
 from sesmax_ocean._src.resolution import (
     check_deformation_radius,
     check_munk_width,
@@ -413,9 +411,9 @@ class BaroclinicQG(SumOfTerms):
         zonal_velocity, meridional_velocity = geostrophic_velocity(
             streamfunction, self.ops
         )
-        # ∫ ½ (uₖ² + vₖ²) dA, over the faces
-        kinetic_energy = face_kinetic_energy(
-            zonal_velocity, meridional_velocity, self.ops
+        # ∫ ½ (uₖ² + vₖ²) dA over all the faces, those by the walls too
+        kinetic_energy = sum_kinetic_energy(
+            zonal_velocity, meridional_velocity, self.grid, interior=False
         )
         # ∫ ½ qₖ² dA
         enstrophy = area_sum(0.5 * potential_vorticity**2, self.grid)

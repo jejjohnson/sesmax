@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import einx
 from gridax import GridOps
 from jaxtyping import Array, Float
 
@@ -54,39 +53,3 @@ def geostrophic_velocity(
     zonal = zonal.at[..., 0, :].set(first_zonal)
     meridional = meridional.at[..., :, 0].set(first_meridional)
     return zonal, meridional
-
-
-def face_kinetic_energy(
-    zonal: Float[Array, "*layer y x"],
-    meridional: Float[Array, "*layer y x"],
-    ops: GridOps,
-) -> Float[Array, "*layer"]:
-    """∫ ½ (u² + v²) dA, a sum over the faces, where the velocities are.
-
-    With ψ = 0 on the walls and no mask it is −½ ∑ ψ ∇²ψ ΔA, the kinetic energy
-    that Arakawa's Jacobian goes with. An average to the cells first would lose what
-    changes from one face to the next.
-
-    Args:
-        zonal: u at V, from `geostrophic_velocity`.
-        meridional: v at U.
-        ops: gridax's operations on the grid.
-
-    Returns:
-        The energy of each layer.
-
-    Examples:
-        One face with a flow of 2 m/s, in cells of 1 m²:
-
-        >>> import jax.numpy as jnp
-        >>> from gridax import CartesianCGrid2D, GridOps
-        >>> from sesmax_ocean._src.qg.geostrophic import face_kinetic_energy
-        >>> ops = GridOps(CartesianCGrid2D.from_interior(4, 4, 4.0, 4.0), None)
-        >>> still = jnp.zeros((6, 6))
-        >>> float(face_kinetic_energy(still.at[2, 0].set(2.0), still, ops))
-        2.0
-    """
-    cell = ops.grid.spacing("x") * ops.grid.spacing("y")
-    # ½ (u² + v²), each on its own face
-    density = 0.5 * (zonal**2 + meridional**2)
-    return einx.sum("... [y x] -> ...", density) * cell

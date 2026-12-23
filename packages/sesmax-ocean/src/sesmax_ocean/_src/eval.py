@@ -54,7 +54,7 @@ from sesmax_ocean._src.swm._shared import above_seabed
 
 
 #: The one-cell ghost halo dropped from every reduction (matches ``diagnose``).
-_INTERIOR = (slice(1, -1), slice(1, -1))
+_INTERIOR = (..., slice(1, -1), slice(1, -1))
 #: A field's name in sesmax-ocean's states, then its short name in the toy states
 #: of sesmax-testing, which the metrics also serve.
 _FIELD_NAMES = {
@@ -74,8 +74,8 @@ def _field(state: State, name: str) -> Any:
 
 
 def _interior(
-    field: Float[Array, "y x"] | CField, *, interior: bool
-) -> Float[Array, "inner_y inner_x"]:
+    field: Float[Array, "*batch y x"] | CField, *, interior: bool
+) -> Float[Array, "*batch inner_y inner_x"]:
     """Optionally trim the one-cell ghost halo before reducing."""
     array = values(field)
     return array[_INTERIOR] if interior else array
@@ -163,12 +163,12 @@ def total_enstrophy(
 
 
 def kinetic_energy(
-    u: Float[Array, "y x"] | CField,
-    v: Float[Array, "y x"] | CField,
+    u: Float[Array, "*batch y x"] | CField,
+    v: Float[Array, "*batch y x"] | CField,
     grid: CartesianCGrid2D,
     *,
     interior: bool = True,
-) -> Float[Array, ""]:
+) -> Float[Array, "*batch"]:
     """The kinetic energy ½ ∫ (u² + v²) dA of the domain.
 
     Mirrors the velocity term of the models' ``diagnose`` energy (summing the
@@ -182,7 +182,7 @@ def kinetic_energy(
         interior: Drop the one-cell ghost halo before reducing (default).
 
     Returns:
-        Scalar kinetic energy (per unit depth).
+        The kinetic energy (per unit depth), one value per leading index.
 
     Examples:
         A unit flow over a 1 m by 1 m basin of 2 by 2 cells:
@@ -200,7 +200,7 @@ def kinetic_energy(
     # dA = Δx Δy
     cell_area = grid.spacing("x") * grid.spacing("y")
     # ½ ∫ (u² + v²) dA
-    return 0.5 * einx.sum("[y x]", zonal**2 + meridional**2) * cell_area
+    return 0.5 * einx.sum("... [y x] -> ...", zonal**2 + meridional**2) * cell_area
 
 
 def geostrophic_imbalance(model: Any, state: State) -> Float[Array, ""]:

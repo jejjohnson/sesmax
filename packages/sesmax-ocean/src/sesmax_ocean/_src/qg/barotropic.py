@@ -40,10 +40,8 @@ from sesmax_core.fields import each, placed, values
 from sesmax_core.forcing import ConstantForcing, ForcingTerm, add_to
 from sesmax_core.gfd import streamfunction_from_vorticity
 from sesmax_core.validation import require_non_negative, require_positive
-from sesmax_ocean._src.qg.geostrophic import (
-    face_kinetic_energy,
-    geostrophic_velocity,
-)
+from sesmax_ocean._src.eval import kinetic_energy as sum_kinetic_energy
+from sesmax_ocean._src.qg.geostrophic import geostrophic_velocity
 from sesmax_ocean._src.resolution import check_munk_width, check_stommel_width
 from sesmax_ocean._src.terms import LateralViscosity, SumOfTerms, VorticityDrag
 
@@ -372,9 +370,9 @@ class BarotropicQG(SumOfTerms):
         zonal_velocity, meridional_velocity = geostrophic_velocity(
             streamfunction, self.ops
         )
-        # ∫ ½ (u² + v²) dA, over the faces
-        kinetic_energy = face_kinetic_energy(
-            zonal_velocity, meridional_velocity, self.ops
+        # ∫ ½ (u² + v²) dA over all the faces, those by the walls too
+        kinetic_energy = sum_kinetic_energy(
+            zonal_velocity, meridional_velocity, self.grid, interior=False
         )
         # ζ = ∇²ψ
         relative_vorticity = self.ops.laplacian(streamfunction, at="T")
