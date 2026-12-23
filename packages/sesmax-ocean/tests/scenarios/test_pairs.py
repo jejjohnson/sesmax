@@ -4,15 +4,18 @@ from __future__ import annotations
 
 from typing import Any
 
+import equinox as eqx
 import pytest
 
-from sesmax_ocean._src.scenarios.pairs import why_not
+from sesmax_ocean._src.scenarios.pairs import _refuse_dimensional, why_not
 from sesmax_ocean.errors import ConfigurationError
 from sesmax_ocean.scenarios import (
     MODELS,
     SCENARIOS,
+    Geometry,
     IncompatiblePairError,
     ModelEntry,
+    Scenario,
     build_ocean_run,
     check_compatible,
     compatible_models,
@@ -149,3 +152,91 @@ def test_a_model_without_dimensionless_numbers_refuses_them() -> None:
     spec["model"]["name"] = "nonlinear_swm"
     with pytest.raises(ValueError, match="not built from dimensionless numbers"):
         build_ocean_run(spec)
+
+
+SCHEMED = {
+    "multilayer_nonlinear_swm",
+    "nonlinear_swm",
+    "reparam_multilayer_qg",
+    "spherical_qg",
+    "spherical_swm",
+}
+
+
+def _gridded(model: str, **discretization: Any) -> dict[str, Any]:
+    return {
+        "scenario": {"name": "double_gyre", "grid": {"Lx": 1.0e6, "Ly": 8.0e5}},
+        "model": {"name": model, "params": {"lateral_viscosity": 500.0}},
+        "discretization": discretization,
+    }
+
+
+def test_every_model_runs_on_a_grid() -> None:
+    for name, entry in MODELS.items():
+        options = ("nx", "ny", "scheme") if name in SCHEMED else ("nx", "ny")
+        kinds = {"grid": options}
+        if name == "barotropic_qg":
+            kinds["mesh"] = ("coast", "offshore", "band")
+        assert dict(entry.discretizations) == kinds
+        assert (entry.build_on_mesh is not None) == ("mesh" in kinds)
+        hash(entry)
+
+
+def test_the_grid_in_its_old_places_makes_the_same_run() -> None:
+    new = _gridded("nonlinear_swm", kind="grid", nx=16, ny=12, scheme="weno5")
+    old = _gridded("nonlinear_swm")
+    del old["discretization"]
+    old["scenario"]["grid"] |= {"nx": 16, "ny": 12}
+    old["model"]["params"]["method"] = "weno5"
+    runs = [build_ocean_run(spec) for spec in (new, old)]
+    assert "WENO" in repr(runs[0].model.scheme)
+    assert runs[0].state0.thickness.shape == (14, 18)
+    assert eqx.tree_equal(runs[0].model, runs[1].model)
+    assert eqx.tree_equal(runs[0].state0, runs[1].state0)
+
+
+def test_an_unknown_discretization_is_an_error() -> None:
+    with pytest.raises(KeyError, match=r"unknown discretization 'cubes'.*grid.*mesh"):
+        build_ocean_run(_gridded("barotropic_qg", kind="cubes", nx=16, ny=16))
+
+
+def test_a_model_is_refused_a_discretization_it_does_not_run_on() -> None:
+    meshed = ModelEntry(
+        "meshed", "cartesian", True, lambda *a: None, discretizations={"mesh": ()}
+    )
+    assert "runs on ['mesh'] only" in (why_not(SCENARIOS["double_gyre"], meshed) or "")
+
+
+@pytest.mark.parametrize(
+    ("discretization", "message"),
+    [
+        ({"nx": 16, "ny": 16, "scheme": "weno5"}, "'barotropic_qg' reads no.*scheme"),
+        ({"nx": 16}, "missing the cells.*ny.*discretization"),
+        ({}, "missing the cells.*nx.*ny.*discretization"),
+    ],
+)
+def test_a_wrong_grid_is_refused(discretization: dict[str, Any], message: str) -> None:
+    with pytest.raises(ConfigurationError, match=message):
+        build_ocean_run(_gridded("barotropic_qg", **discretization))
+
+
+def test_a_grid_given_twice_is_refused() -> None:
+    spec = _gridded("barotropic_qg", nx=16, ny=16)
+    spec["scenario"]["grid"]["nx"] = 16
+    with pytest.raises(ConfigurationError, match="the same setting"):
+        build_ocean_run(spec)
+
+
+def test_dimensionless_numbers_go_with_no_scheme() -> None:
+    """The dimensionless factory would drop it."""
+    numbers = {"rossby": 0.1, "lamb": 10.0}
+    spec = {
+        "scenario": {"name": "southern_ocean", "nondim": numbers},
+        "model": {"name": "spherical_swm"},
+    }
+    bounds = {"lon_bounds": (0.0, 360.0), "lat_bounds": (-60.0, -30.0)}
+    band = Scenario("band", Geometry("spherical_cap", 16, 8, **bounds))
+    _refuse_dimensional(spec, band)
+    spec["discretization"] = {"scheme": "weno5"}
+    with pytest.raises(ConfigurationError, match=r"discretization\.scheme"):
+        _refuse_dimensional(spec, band)

@@ -1,6 +1,53 @@
 # Ocean: scenarios
 
-A run spec names a scenario and a model; `build_ocean_run` builds the two, and the package registers it as a component, so `sesmax-experiment` finds the models by name. `SCENARIOS` and `MODELS` hold the entries. Of the six scenarios of somax only `global_ocean` cannot be built.
+A run spec has a scenario, a model and a discretization; `build_ocean_run` builds the run of the three, and the package registers it as a component, so `sesmax-experiment` finds the models by name. `SCENARIOS` and `MODELS` hold the entries. Of the six scenarios of somax only `global_ocean` cannot be built.
+
+## The three parts of a run
+
+| Block | Says | Holds |
+|---|---|---|
+| `scenario` | what is simulated | the extent or the basin, the constants, the wind, the initial condition |
+| `model` | the equations | the name of the model, its layers, its parameters |
+| `discretization` | how the domain is cut up | `kind`; for a `grid` its cells `nx` and `ny` and the `scheme` of the face values; for a `mesh` the lengths of its edges |
+
+```yaml
+scenario:
+  name: double_gyre
+  grid: {Lx: 4.0e6, Ly: 4.0e6}
+model:
+  name: nonlinear_swm
+  params: {bc: wall}
+discretization: {kind: grid, nx: 64, ny: 64, scheme: weno5}
+debug:
+  discretization: {nx: 32, ny: 32}
+```
+
+`grid` is the default kind, and every model runs on one. `barotropic_qg` and `multilayer_qg` advect with Arakawa's Jacobian, so they take no `scheme`. `ModelEntry.discretizations` says what each model takes, and `check_compatible` refuses a kind that a model does not run on.
+
+A spec without the block still runs, with `nx` and `ny` in `scenario.grid` and the scheme in `model.params.method`. It builds the same run and keeps its configuration hash; the same spec written with the block has another hash. A setting given in both places is an error.
+
+## A mesh of triangles
+
+`barotropic_qg` also runs on a mesh, where it is [`BarotropicMeshQG`](ocean_qg.md#on-a-mesh). The other models refuse one. It needs the `mesh` extra.
+
+```yaml
+scenario:
+  name: double_gyre
+  grid: {Lx: 1.0e6, Ly: 1.0e6, coastline: ellipse}
+model:
+  name: barotropic_qg
+  params: {lateral_viscosity: 500.0}
+discretization: {kind: mesh, coast: 2.0e4, offshore: 4.0e4, band: 2.0e5}
+```
+
+| Setting | Says |
+|---|---|
+| `scenario.grid.coastline` | the shape of the basin as a line, with no cells: `box` (the default) or `ellipse`, which fill `Lx` by `Ly`, or a list of corners `[x, y]` in metres |
+| `discretization.coast` | the length of a triangle's edge near the coast (m) |
+| `discretization.offshore` | the length away from it, `coast` times 2, 4, …; the same as `coast` unless given |
+| `discretization.band` | how far from the coast the finer edges reach (m), needed with `offshore` |
+
+A run on a mesh starts at rest, has no dimensionless form and no islands. The real basins are refused, because a bundle holds its coast as wet cells and not yet as a line. A snapshot has one value per vertex, along `x`; the positions and the triangles are those of `build_ocean_run(spec).model.mesh`, which the spec alone decides.
 
 ## Real basins
 
@@ -8,7 +55,7 @@ A run spec names a scenario and a model; `build_ocean_run` builds the two, and t
 
 | From the bundle | What the scenario does with it |
 |---|---|
-| the grid and the coast | they are the model's, so the block takes no `nx` or `ny` |
+| the grid and the coast | they are the model's, so the run gives no `nx` or `ny` |
 | `tau_x`, `tau_y` (Pa) | divided by ρ₀ and the depth of the layer they drive, which over a seabed is the local depth for a model of one layer; a quasi-geostrophic model takes their curl, which is zero next to land |
 | `f0`, `beta` | the bundle has f₀ at its reference latitude and the models in the middle of the domain, so it is moved there: f₀ + β (L_y / 2 − y_ref) |
 | `bathymetry` | the `seabed` of the shallow-water models, b = H − depth. In a layered one the layers that have no room over a shelf thin out to a metre or two (`ThinLayers`), and the wind pushes the upper 20 m, whichever layers fill them. The quasi-geostrophic models have a flat bottom and refuse it. `scenario.grid.bottom: flat` runs any model without it, with its mean depth for the models of one layer |
@@ -18,7 +65,7 @@ The shallow-water models (`nonlinear_swm`, `multilayer_nonlinear_swm`, `spherica
 
 ## Run configs
 
-The eight run configs of somax, and one of sesmax's own, are in `packages/sesmax-ocean/configs/`. The initial state of each, and its state after 20 steps, are held to stored reference arrays at a relative 1e-12 in float64 (`packages/sesmax-ocean/tests/scenarios/test_reference.py`).
+The eight run configs of somax, and one of sesmax's own, are in `packages/sesmax-ocean/configs/`. The initial state of each, and its state after 20 steps, are held to stored reference arrays at a relative 1e-12 in float64 (`packages/sesmax-ocean/tests/scenarios/test_reference.py`). `doublegyre_bt_qg_mesh` is a small run on a mesh, 90 days on some 2 200 vertices, held to the model on a grid instead (`packages/sesmax-ocean/tests/qg/test_mesh.py`).
 
 Some things differ from somax:
 

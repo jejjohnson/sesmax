@@ -222,7 +222,8 @@ A quasi-geostrophic state is a shallow-water state on the balanced manifold.
 ```
 
 where $\mathcal{Q}$ takes a shallow-water state to its quasi-geostrophic potential vorticity, $\nabla \times \mathbf{u} - f_ 0 \eta / H$ with $\eta$ the thickness anomaly; $(\mathcal{Q}\mathcal{G})^{-1}$ is the Helmholtz inversion above; and $\mathcal{G}$ builds the geostrophic velocity and thickness from the pressure.
-$\mathcal{P}$ is idempotent.
+$\mathcal{P}$ is idempotent; on the grid it is so to second order in the cell size.
+The pressure and the quasi-geostrophic potential vorticity are at the cell corners, where the relative vorticity is and where the walls hold $p = 0$, and the thickness is averaged between the corners and the centres, as in the code of the paper.
 `ReparameterizedQG` steps the layered shallow-water equations and applies $\mathcal{P}$ to the state, so the two models differ by one operator and can be compared term by term.
 
 ### On the sphere
@@ -441,15 +442,17 @@ class Scenario(eqx.Module):
     forcing_params: Mapping[str, Any]
 
 
-# today (sesmax-ocean): a run spec names a scenario and a model
+# today (sesmax-ocean): a run spec has a scenario, a model and a discretization
 def build_ocean_run(spec: Mapping[str, Any]) -> BuiltRun: ...
 
-# today (sesmax-ocean): which pairs make sense
-def check_compatible(scenario: str, model: str) -> None: ...
+# today (sesmax-ocean): which go together
+def check_compatible(scenario: str, model: str, discretization: str = "grid") -> None: ...
 def compatible_models(scenario: str) -> tuple[str, ...]: ...
 ```
 
-A scenario says what is simulated and a model says how.
+A scenario says what is simulated, a model gives the equations, and a discretization says how the domain is cut up.
+A grid (`nx`, `ny`, and a `scheme` for the models that take one) is the default kind, and every model runs on one. A triangle mesh (`coast`, `offshore`, `band`, the lengths of its edges) is the second. A model on a mesh is a class of its own, because its state has another shape; `BarotropicMeshQG` is the first.
+For a mesh the double gyre gives its basin as a coastline, with no cells, and its wind as a formula of y. A real basin still holds its mask, depth and wind on the cells of its bundle, so it runs on a grid only until its coast is a line and its fields can be read anywhere.
 The package registers `build_ocean_run` as a `Component` of the core, so `sesmax-experiment` runs a config without naming an ocean model in its own code.
 
 ### Checks and metrics
@@ -580,13 +583,14 @@ solution = model.integrate(rest, 0.0, 3600.0, 60.0)
 # packages/sesmax-ocean/configs/doublegyre_bt_qg.yaml (abridged)
 scenario:
   name: double_gyre
-  grid: {nx: 64, ny: 64, Lx: 1000000.0, Ly: 1000000.0}
+  grid: {Lx: 1000000.0, Ly: 1000000.0}
   consts: {f0: 0.0001, beta: 1.6e-11}
   forcing: {wind_amplitude: 1.0e-12, wind_profile: doublegyre}
   initial_condition: {type: at_rest}
 model:
   name: barotropic_qg
   params: {lateral_viscosity: 500.0, bottom_drag: 1.0e-07}
+discretization: {kind: grid, nx: 64, ny: 64}
 timestepping: {t0: 0.0, t1: 31557600.0, dt: 600.0, save_interval: 2592000.0}
 assertions:
   cfl: {wave_speed_m_per_s: 2.0, max_cfl: 0.5}

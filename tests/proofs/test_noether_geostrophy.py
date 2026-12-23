@@ -15,6 +15,7 @@ import pytest
 pytest.importorskip("noether")
 
 import equinox as eqx
+import gridax
 import jax.numpy as jnp
 
 from sesmax_core.vertical import build_coupling_matrix
@@ -131,14 +132,16 @@ def thickness_balances_the_pressure(dx, dy, f, H, g, p, w):
     """The projected thicknesses push the flow with −f ∂ₓp in each layer.
 
     The coupling matrix of the QG models is the inverse of the pressure that the
-    layered shallow water sums over the interfaces.
+    layered shallow water sums over the interfaces. The thickness is at the centres,
+    so it balances the mean of the pressure over the corners of a cell.
     """
     pressure = _qg.between_walls(p)
     model, state = _balanced(dx, dy, f, H, g, pressure)
     rest = jnp.zeros_like(pressure)
     still = MultilayerSW2DState(state.thickness, rest, rest)
     push = model.swm.dynamics(0.0, still).zonal_velocity[:, 2, 1]
-    slope = (pressure[:, 2, 2] - pressure[:, 2, 1]) / dx
+    at_centres = gridax.avg_xbwd_ybwd_2d(pressure)
+    slope = (at_centres[:, 1, 1] - at_centres[:, 1, 0]) / dx
     return jnp.sum(w * (push + f * slope))
 
 
@@ -148,6 +151,17 @@ def geostrophic_flow_does_not_diverge(dx, dy, f, H, g, p, w):
     model, state = _balanced(dx, dy, f, H, g, _qg.between_walls(p))
     flow = state.zonal_velocity, state.meridional_velocity
     return jnp.sum(w * model.ops.divergence(*flow)[:, 2, 2])
+
+
+@claim(*GRID, "f", shapes={"p": (2, 3, 3), "w": (2, 2)}, positive=GRID)
+def geostrophic_flow_has_the_vorticity_that_the_solve_inverts(dx, dy, f, p, w):
+    """∂ₓv_g − ∂ᵧu_g is the five-point ∇²p, in the middle and in a basin corner."""
+    pressure = _qg.between_walls(p)
+    ones = jnp.ones(2)
+    model, state = _balanced(dx, dy, f, ones, ones, pressure)
+    curl = model.ops.curl(state.zonal_velocity, state.meridional_velocity)
+    error = curl - model.ops.laplacian(pressure, at="X")
+    return jnp.sum(w[0] * error[:, 2, 2] + w[1] * error[:, 1, 1])
 
 
 @claim(shapes={"H": (2,), "g": (2,), "w": (2, 2)}, positive=("H", "g"))
@@ -175,12 +189,12 @@ FLOW = {"H": (2,), "h": (2, 6, 6), "u": (2, 6, 6), "v": (2, 6, 6), "w": (2,)}
 
 @claim(*GRID, "f", shapes=FLOW, positive=(*GRID, "H"))
 def projection_inverts_the_vorticity(dx, dy, f, H, h, u, v, w):
-    """q = ∂ₓv − ∂ᵧu − f (h − H) / H, with h half a cell from the rest (sesmax#479)."""
+    """q = ∂ₓv − ∂ᵧu − f (h̄ − H) / H at a corner, with h̄ the mean of its four cells."""
     swm = _models.with_leaves(_qg.PROJECTED.swm, dx, dy, f=f, H=H)
     model = eqx.tree_at(lambda m: m.swm, _qg.PROJECTED, swm)
     q = model._potential_vorticity(MultilayerSW2DState(h, u, v))[:, 2, 2]
     curl = (v[:, 2, 3] - v[:, 2, 2]) / dx - (u[:, 3, 2] - u[:, 2, 2]) / dy
-    return jnp.sum(w * (q - curl + f * (h[:, 2, 2] - H) / H))
+    return jnp.sum(w * (q - curl + f * (gridax.avg_xfwd_yfwd_2d(h)[:, 1, 1] - H) / H))
 
 
 @claim("f", "p", false=True)

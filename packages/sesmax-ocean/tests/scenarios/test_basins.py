@@ -397,6 +397,18 @@ def test_a_block_that_is_not_the_basin_s_is_refused(
         build_scenario(_block(stores, "med_sea", **blocks))
 
 
+def test_the_cells_of_a_basin_are_its_bundle_s(stores: Path) -> None:
+    spec = {
+        "scenario": _block(stores, "med_sea"),
+        "model": _model("nonlinear_swm"),
+        "discretization": {"kind": "grid", "scheme": "weno5"},
+    }
+    assert build_ocean_run(spec).state0.thickness.shape == (NY + 2, NX + 2)
+    spec["discretization"]["nx"] = 32
+    with pytest.raises(ValueError, match="cells of its bundle"):
+        build_ocean_run(spec)
+
+
 def test_the_bundle_of_another_basin_is_refused(stores: Path) -> None:
     grid = {"bundle": str(stores / "gulf_stream.zarr")}
     with pytest.raises(ValueError, match="bundle of 'gulf_stream', not of 'med_sea'"):

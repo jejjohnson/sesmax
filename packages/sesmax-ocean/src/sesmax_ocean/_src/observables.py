@@ -165,7 +165,8 @@ def ocean_observables(model: Model) -> dict[str, Observable]:
     v from an x-difference at U; the spherical ones at U and V.
 
     Args:
-        model: The model. One that is not the ocean's shows nothing.
+        model: The model. One that is not the ocean's, or runs on a mesh, shows
+            nothing.
 
     Returns:
         ``{"ssh": ..., "u": ..., "v": ...}``, or an empty dict.

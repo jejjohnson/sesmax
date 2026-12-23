@@ -114,8 +114,12 @@ def _boundary_layer_inputs(model: Any, check: str) -> tuple[Any, float, float]:
     model = paramax.unwrap(model)
     consts = getattr(model, "consts", None)
     grid = getattr(model, "grid", None)
+    # the mean edge at the coast, for a model on a mesh
+    dx = (
+        grid.spacing("x") if grid is not None else getattr(model, "coast_spacing", None)
+    )
     params = getattr(model, "params", None)
-    if consts is None or grid is None or params is None:
+    if consts is None or dx is None or params is None:
         raise AssertionFailedError(
             f"{check}: model {type(model).__name__!r} lacks params/consts/grid; "
             f"this check applies to beta-plane QG models."
@@ -149,7 +153,7 @@ def _boundary_layer_inputs(model: Any, check: str) -> tuple[Any, float, float]:
     # to span them; on a grid with ``dy < dx`` — ``ny`` much larger
     # than ``nx`` — taking the minimum inflates both ratios and can
     # pass a western boundary current that is unresolved.
-    return params, beta, float(grid.spacing("x"))
+    return params, beta, float(dx)
 
 
 def check_munk_width(

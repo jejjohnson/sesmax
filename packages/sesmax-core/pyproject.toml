@@ -44,8 +44,8 @@ dependencies = [
     # The grids, masks and C-grid operators every grid-based model is written
     # on, with gridax.solvers (the ``jax`` extra: masked operators, multigrid,
     # capacitance) and gridax.pipekit (the ``pipekit`` extra: the diagnostic
-    # graphs). 0.4.4 is the release on geophysix v0.0.12 and on the pipekit tag
-    # below; it, geophysix and pipekit move together.
+    # graphs). 0.4.4 is the release on the pipekit tag below, and the two
+    # move together.
     "gridax[jax,pipekit] @ git+https://github.com/jejjohnson/gridax@gridax-v0.4.4#subdirectory=packages/gridax",
     # Every pipekit package at the one tag pipekit-ops-v0.4.2: per-package
     # tags make uv report conflicting URLs for pipekit-ops.
@@ -53,17 +53,17 @@ dependencies = [
     "pipekit-array @ git+https://github.com/jejjohnson/pipekit.git@pipekit-ops-v0.4.2#subdirectory=packages/pipekit-array",
     "pipekit-cycle @ git+https://github.com/jejjohnson/pipekit.git@pipekit-ops-v0.4.2#subdirectory=packages/pipekit-cycle",
     "pipekit-jax @ git+https://github.com/jejjohnson/pipekit.git@pipekit-ops-v0.4.2#subdirectory=packages/pipekit-jax",
-    # The constants gridax's operators read; held at the tag gridax 0.4.4 is
-    # released on. The wind-stress operators that read its reference density
+    # The constants gridax's operators read; held at the tag meshax 0.1.0
+    # is released on (sesmax-ocean's [mesh]). The wind-stress operators that read its reference density
     # moved to sesmax-param (sesmax#261).
-    "geophysix @ git+https://github.com/jejjohnson/geophysix@v0.0.12",
+    "geophysix @ git+https://github.com/jejjohnson/geophysix@v0.0.14",
     # The IMEX solver, its step-size controller and the CFL bound
     # (``sesmax_core.solvers`` re-exports them from ``integrix.march``), the
     # forward model of ``Model.as_forward_model``, and the path that reads
     # sampled forcing.
     "integrix @ git+https://github.com/jejjohnson/integrix@v0.0.11",
     # The 1-D schemes and end policies of ``InterpolatedForcing``.
-    "functax[jax] @ git+https://github.com/jejjohnson/functax@v0.0.16",
+    "functax[jax] @ git+https://github.com/jejjohnson/functax@v0.0.18",
 ]
 
 [project.optional-dependencies]
@@ -103,5 +103,5 @@ packages = ["src/sesmax_core"]
 # Navier-Stokes toy that did moved to sesmax-testing, sesmax#241); it comes in
 # through gridax's ``jax`` and ``pipekit`` extras.
 spectraldiffx = { git = "https://github.com/jejjohnson/spectraldiffx.git", tag = "0.1.2" }
-geophysix = { git = "https://github.com/jejjohnson/geophysix", tag = "v0.0.12" }
+geophysix = { git = "https://github.com/jejjohnson/geophysix", tag = "v0.0.14" }
 gridax = { git = "https://github.com/jejjohnson/gridax", tag = "gridax-v0.4.4", subdirectory = "packages/gridax" }

@@ -44,7 +44,7 @@ from sesmax_ocean._src.scenarios.blocks import (
     stress_column,
     wind_profile,
 )
-from sesmax_ocean._src.scenarios.types import ModelEntry, Scenario
+from sesmax_ocean._src.scenarios.types import WITH_SCHEME, ModelEntry, Scenario
 from sesmax_ocean._src.spherical.qg import SphericalQG, SphericalQGState
 from sesmax_ocean._src.spherical.swm import SphericalSWM, SphericalSWMState
 
@@ -312,7 +312,12 @@ def _spherical_qg_nondimensional(
 #: The models on the sphere.
 SPHERICAL = (
     ModelEntry(
-        "spherical_qg", "spherical", True, _spherical_qg, _spherical_qg_nondimensional
+        "spherical_qg",
+        "spherical",
+        True,
+        _spherical_qg,
+        _spherical_qg_nondimensional,
+        WITH_SCHEME,
     ),
     ModelEntry(
         "spherical_swm",
@@ -320,5 +325,6 @@ SPHERICAL = (
         True,
         _spherical_swm,
         _spherical_swm_nondimensional,
+        WITH_SCHEME,
     ),
 )

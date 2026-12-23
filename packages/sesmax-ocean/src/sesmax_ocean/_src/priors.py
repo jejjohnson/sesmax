@@ -115,7 +115,8 @@ def ocean_priors(
     change of ``strat.H`` alone would not move the run.
 
     Args:
-        model: The model. One that is not the ocean's gets no priors.
+        model: The model. One that is not the ocean's, or runs on a mesh, gets no
+            priors.
         background: The background state, the prior's mean.
         scales: The scale of a field by its name, in the field's units, in
             place of its spread: a number, or an array that broadcasts to

@@ -12,4 +12,26 @@ The quasi-geostrophic models, moved from somax. Their tendencies, end states and
 
 `residual` is the rate from the model's whole tendency minus the sum of the named terms. It is round-off, measured at 5e-16 of the largest term of a ring on a random two-layer state, and the tests bound it at 1e-14. `imbalance` is the net rate over the sum of the terms' magnitudes; how small it must be for a run to count as equilibrated has not been measured yet, so no threshold is set.
 
+## On a mesh
+
+`BarotropicMeshQG` is `BarotropicQG`'s equation on a mesh of triangles from [`basin_mesh`](ocean_meshes.md), with the operators of [meshax](https://jejjohnson.github.io/meshax/). Its state is one value of the PV per vertex. The coast can have any shape and is followed without steps, and the edges can be short near the coast and long offshore.
+
+| | On a grid | On a mesh |
+|---|---|---|
+| Inversion of ∇²ψ = q | a sine transform | a sparse LU, factorised once |
+| Advection | Arakawa's Jacobian, which keeps the energy and the enstrophy | the centred flux of q + βy through the median dual, which keeps the total PV and its square; the energy only as the mesh is refined |
+| Coast | ψ = 0, q = 0 on the four walls | ψ = 0, q = 0 along the coastline |
+
+A double gyre in a square basin of 1000 km, spun up from rest for 360 days with a step of 30 minutes, gives this kinetic energy against a grid of 128²:
+
+| Run | Points | Energy | Time on a CPU |
+|---|---|---|---|
+| grid of 64² | 4 225 | −0.4 % | 15 s |
+| mesh, edges of 15.6 km | 4 818 | −0.2 % | 133 s |
+| mesh, 15.6 km within 200 km of the coast and 31 km offshore | 3 515 | −1.3 % | not timed alone |
+
+So on a square a grid is the better tool: the mesh is for a coast that a grid does not follow. On a graded mesh the current has a small bump where the two spacings meet, because the pointwise error of the Laplacian does not shrink there.
+
+There are no islands: ψ on an island is a constant that the circulation around it decides, and no condition here solves for it. A mesh with one is refused. The model shows no [observables](ocean_observables.md) and has no [prior](ocean_priors.md) of its own yet, since both read a grid.
+
 ::: sesmax_ocean.qg

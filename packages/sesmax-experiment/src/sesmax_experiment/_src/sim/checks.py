@@ -19,8 +19,14 @@ from sesmax_experiment._src.sim.spec import RunSpec
 
 
 def _narrowest_cell(model: Model) -> float:
-    """The narrowest cell of a model's grid, off the ghost ring."""
+    """The narrowest cell of a model's grid, off the ghost ring.
+
+    A model without a grid may give its ``smallest_spacing`` instead, as one on a
+    mesh does.
+    """
     grid = getattr(model, "grid", None)
+    if grid is None and (spacing := getattr(model, "smallest_spacing", None)):
+        return float(spacing)
     if grid is None:
         raise AssertionFailedError(
             f"cfl: model {type(model).__name__!r} has no .grid attribute; "

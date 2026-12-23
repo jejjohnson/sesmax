@@ -41,6 +41,7 @@ def test_a_config_builds(path: Path) -> None:
     [
         "decaying_turbulence_bt_qg",
         "doublegyre_bt_qg",
+        "doublegyre_bt_qg_mesh",
         "doublegyre_bt_qg_nondim",
         "swm_jet",
     ],
