@@ -1,0 +1,4 @@
+# What a run writes beside the results that dvc.yaml tracks
+manifest.json
+metrics.jsonl
+resolved.yaml

@@ -4,6 +4,6 @@ Needs the `[data]` extra (`pip install sesmax-ocean[data]`). A bundle is the mas
 
 `placeholder_bundle` makes a stand-in with the same layout. Its shapes are made up, as in somax, and a scenario warns when it reads one. A placeholder on a plane is on a Mercator map, as a real bundle is, where somax had cells uniform in degrees and rounded lengths.
 
-The command `sesmax-ocean data` builds and fetches the bundles with DVC. `init` takes the URL of a DVC remote and writes it for the checkout alone; in somax it asked for a backend as well and changed the configuration that git tracks. `write` makes one bundle without DVC.
+The command `sesmax-ocean data` builds and fetches the bundles with DVC. `init` takes the URL of a DVC remote and writes it for the checkout alone; in somax it asked for a backend as well and changed the configuration that git tracks. Without a URL it uses `<AZURE_STORAGE_FOLDER>/sesmax/dvc` in the container `AZURE_STORAGE_CONTAINER`. `write` makes one bundle without DVC.
 
 ::: sesmax_ocean.basins

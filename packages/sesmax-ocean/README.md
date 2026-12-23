@@ -222,12 +222,31 @@ uv run sesmax-experiment restart --config packages/sesmax-ocean/configs/doublegy
 `sesmax-ocean data` builds and fetches the bundles of four basins with [DVC](https://dvc.org), from a remote of your own. What it builds is a placeholder, with the layout of a real bundle and made-up coasts, depths and wind ([sesmax#225](https://github.com/jejjohnson/sesmax/issues/225) brings the real one). `dvc.yaml` has the stages, with those of four reference runs, so the commands run in this directory:
 
 ```bash
-uv pip install dvc
+uv pip install 'dvc[azure]'
 sesmax-ocean data status
-sesmax-ocean data init s3://<bucket>/<key>
+sesmax-ocean data init azure://<container>/<path>   # or s3://, gs://, gdrive://, with that extra of dvc
 sesmax-ocean data build med_sea --push
 sesmax-ocean data fetch gulf_stream
 dvc repro simulate-bc-qg
+```
+
+`dvc.lock` records the results of the stages, so a checkout with access to the remote downloads them instead of running them again. The spinup takes the longest:
+
+```bash
+dvc pull spinup-bc-qg
+sesmax-experiment restart --config configs/doublegyre_bc_qg.yaml --from data/spinup/bc_qg/final_state.zarr --output-dir runs/bc_qg
+```
+
+After `dvc repro` runs a stage again, `dvc push` stores its result, and the commit of `dvc.lock` is what tells others about it. `dvc push` never deletes the older ones.
+
+On Azure, `data init` needs no URL. It reads the container and your folder in it from the environment, and DVC reads the account and the token (`.env.example` lists the four variables; from the root, `set -a; . ./.env; set +a` exports those of `.env`). Nothing about the storage goes into git. Each project has a folder of its own there:
+
+```text
+<container>/<your folder>/
+├── geobench/        ← another project
+└── sesmax/
+    ├── README.md    ← what is here
+    └── dvc/         ← DVC's store, named by checksum; do not edit
 ```
 
 ### 🌍 Run a real basin
