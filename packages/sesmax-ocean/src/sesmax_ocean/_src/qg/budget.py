@@ -91,6 +91,10 @@ def spectral_energy_budget(model: BaroclinicQG, state: PyTree) -> EnergyBudget:
     - ``bottom_drag``: −κ ∇²ψ on the bottom layer (``KEfrictionspec``);
     - ``lateral_viscosity``: ν ∇²q, the small-scale dissipation (``Dissspec``).
 
+    A model with a ``scheme`` has one more term, ``scheme``: what its advection does
+    beyond Arakawa's Jacobian, of which the three advective terms are then the
+    parts. It is mostly the damping at the grid scale.
+
     pyqg's potential energy generation by a mean shear has no counterpart: the
     model has no imposed mean flow. ``residual`` is what the named terms leave
     of the rate from the model's whole tendency. The terms are the tendency's
@@ -162,6 +166,10 @@ def spectral_energy_budget(model: BaroclinicQG, state: PyTree) -> EnergyBudget:
         "bottom_drag": zeros.at[-1].set(drag),
         "lateral_viscosity": viscosity,
     }
+    if model.scheme is not None:
+        advected = values(model.dynamics(0.0, state).potential_vorticity)
+        # what the scheme adds to −J(ψ, q + βy)
+        terms["scheme"] = advected - advection(potential_vorticity + model.beta_y)
     tendency = values(model.vector_field(0.0, state).potential_vorticity)
 
     # Hₖ / H

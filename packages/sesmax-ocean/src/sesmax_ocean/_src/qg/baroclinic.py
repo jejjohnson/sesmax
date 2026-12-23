@@ -22,12 +22,15 @@ from gridax import (
     Dirichlet,
     GridOps,
     Mask2D,
+    advect,
     arakawa_jacobian,
     area_sum,
     embed,
     fill_ghosts,
+    grad_perp,
     interior,
 )
+from gridax.schemes import Scheme
 from jaxtyping import Array, Float, PyTree
 
 from sesmax_core import (
@@ -224,6 +227,8 @@ class BaroclinicQG(SumOfTerms):
         y_offset: ``y - y0`` at the T-points, from the middle of the domain.
         wind_forcing: Normalised wind stress curl pattern.
         poisson_bc: Spectral solver BC type for PV inversion.
+        scheme: Scheme of the face values of the total PV, or ``None`` for
+            Arakawa's Jacobian.
 
     Examples:
         A three-layer double gyre, spun by the wind from rest:
@@ -261,16 +266,28 @@ class BaroclinicQG(SumOfTerms):
     #: the terms of, so that the dynamics and the drag share one inversion
     #: (``jax.grad`` does not merge two). ``None`` everywhere else.
     _psi: Float[Array, "layer y x"] | None = eqx.field(default=None, repr=False)
-    #: The discretisation of the advection J(ψ, q), which a manifest records:
-    #: Arakawa's (1966) average of three forms, which conserves energy and
-    #: enstrophy in the discrete sum (``gridax.arakawa_jacobian``). The energy
-    #: it conserves is −½ Σₖ Hₖ Σ ψₖ qₖ ΔA, kinetic plus available potential
-    #: energy; ``diagnose().kinetic_energy`` is the first of the two. With
-    #: β and free-slip walls the enstrophy Σ q² of the relative PV is not an
-    #: invariant (β exchanges it with the planetary part), and the walls make the
-    #: total PV's enstrophy non-conservative; with β = 0 both energy and
-    #: enstrophy are conserved.
-    jacobian: ClassVar[str] = "arakawa_three_term"
+    #: ``None`` is Arakawa's Jacobian, which conserves enstrophy, so only the
+    #: viscosity removes the PV variance that the eddies bring to the grid scale.
+    #: An upwinded scheme (``gridax.schemes.WENO``) damps it there.
+    scheme: Scheme | None = eqx.field(static=True, default=None)
+
+    @property
+    def jacobian(self) -> str:
+        """The discretisation of the advection J(ψ, q), which a manifest records.
+
+        ``"arakawa_three_term"`` is Arakawa's (1966) average of three forms, which
+        conserves energy and enstrophy in the discrete sum
+        (``gridax.arakawa_jacobian``). The energy it conserves is −½ Σₖ Hₖ Σ ψₖ qₖ ΔA,
+        kinetic plus available potential energy; ``diagnose().kinetic_energy`` is the
+        first of the two. With β and free-slip walls the enstrophy Σ q² of the
+        relative PV is not an invariant (β exchanges it with the planetary part), and
+        the walls make the total PV's enstrophy non-conservative; with β = 0 both
+        energy and enstrophy are conserved.
+
+        ``"flux_form"`` is the flux ∇·(u (q + βy)) with the face values of
+        :attr:`scheme`, which conserves neither.
+        """
+        return "arakawa_three_term" if self.scheme is None else "flux_form"
 
     @property
     def beta_y(self) -> Float[Array, "y x"]:
@@ -337,9 +354,54 @@ class BaroclinicQG(SumOfTerms):
             "layer y x, y x -> layer y x", potential_vorticity, self.beta_y
         )
         # ∂ₜqₖ = −J(ψₖ, qₖ + βy)
-        jacobian = arakawa_jacobian(streamfunction, total_vorticity, self.grid)
-        advection = placed(-jacobian, state.potential_vorticity, "T")
-        return BaroclinicQGState(potential_vorticity=advection)
+        if self.scheme is None:
+            advection = -arakawa_jacobian(streamfunction, total_vorticity, self.grid)
+        else:
+            advection = self._flux_form(streamfunction, total_vorticity, self.scheme)
+        return BaroclinicQGState(
+            potential_vorticity=placed(advection, state.potential_vorticity, "T")
+        )
+
+    def _flux_form(
+        self,
+        streamfunction: Float[Array, "layer y x"],
+        total_vorticity: Float[Array, "layer y x"],
+        scheme: Scheme,
+    ) -> Float[Array, "layer y x"]:
+        """−∇·(uₖ (qₖ + βy)), with the face values of ``scheme``.
+
+        A scheme reads several nodes to each side, and the array holds one behind a
+        wall. ψ and q are odd about a free-slip wall and βy is linear, so a reflection
+        of each through its value on the wall gives the others, and every face takes
+        the widest stencil. ``advect(bc=)`` has the walls on the faces of the cells;
+        here they are the nodes 0 and N.
+        """
+        # what the scheme reads, and the outermost faces, which carry no flux
+        width = scheme.halo(staggered=True) + 1
+
+        def through_the_walls(
+            field: Float[Array, "layer y x"],
+        ) -> Float[Array, "layer north east"]:
+            # f(−x) = 2 f(0) − f(x), from the nodes 0 … N
+            nodes = field[..., :-1, :-1]
+            pad = [(0, 0), (width, width), (width, width)]
+            return jnp.pad(nodes, pad, mode="reflect", reflect_type="odd")
+
+        extended_vorticity = through_the_walls(total_vorticity)
+        # the same cells on a larger basin
+        num_y, num_x = (size - 2 for size in extended_vorticity.shape[-2:])
+        wider = CartesianCGrid2D.from_interior(
+            num_x,
+            num_y,
+            num_x * self.grid.spacing("x"),
+            num_y * self.grid.spacing("y"),
+        )
+        # (uₖ, vₖ) = (−∂ᵧψₖ, ∂ₓψₖ), non-divergent on the faces of a cell
+        zonal, meridional = grad_perp(through_the_walls(streamfunction), wider, at="T")
+        # −∇·(uₖ (qₖ + βy))
+        tendency = advect(extended_vorticity, zonal, meridional, wider, scheme=scheme)
+        inside = tendency[..., width + 1 : -width, width + 1 : -width]
+        return embed(inside, self.grid)
 
     @property
     def wind(self) -> ForcingTerm:
@@ -614,6 +676,7 @@ class BaroclinicQG(SumOfTerms):
         wind_amplitude: float = 0.0,
         wind_profile: str = "doublegyre",
         poisson_bc: str = "dst",
+        scheme: Scheme | None = None,
         mask: Mask2D | None = None,
     ) -> BaroclinicQG:
         """Convenience factory for the multilayer QG model.
@@ -639,6 +702,9 @@ class BaroclinicQG(SumOfTerms):
             wind_profile: The profile F of the curl of the wind stress.
                 ``"doublegyre"`` gives −sin(2πy/L_y), ``"single"`` sin(πy/L_y).
             poisson_bc: Spectral solver BC type for PV inversion.
+            scheme: Scheme of the face values of the total PV, such as
+                ``gridax.schemes.WENO(5, variant="z")``, which damps noise at the grid
+                scale. ``None`` is Arakawa's Jacobian.
             mask: Optional Arakawa C-grid mask (``None`` = all-ocean).
 
         Returns:
@@ -716,4 +782,5 @@ class BaroclinicQG(SumOfTerms):
             y_offset=y_offset,
             wind_forcing=wind_forcing,
             poisson_bc=poisson_bc,
+            scheme=scheme,
         )

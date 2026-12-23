@@ -15,6 +15,7 @@ from __future__ import annotations
 import jax
 import jax.numpy as jnp
 import pytest
+from gridax.schemes import WENO
 
 from sesmax_ocean.qg import BaroclinicQG, BaroclinicQGState, spectral_energy_budget
 
@@ -108,3 +109,12 @@ def test_forced_the_dissipation_drains_energy() -> None:
     _, _, budget = _budget(**_FORCED)
     assert float(budget.terms["bottom_drag"].sum()) < 0.0
     assert float(budget.terms["lateral_viscosity"].sum()) < 0.0
+
+
+def test_a_scheme_is_a_term_of_its_own() -> None:
+    _, _, arakawa = _budget(**_FORCED)
+    _, _, weno = _budget(**_FORCED, scheme=WENO(5, variant="z"))
+    assert "scheme" not in arakawa.terms
+    # on noise at the grid scale the scheme takes energy out
+    assert float(weno.terms["scheme"].sum()) < 0.0
+    assert float(jnp.abs(weno.residual).max()) < _ROUND_OFF * _largest(weno)
