@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+import einx
 import equinox as eqx
 import jax
 import jax.numpy as jnp
@@ -116,7 +117,7 @@ def _solve_jvp(primals: tuple, tangents: tuple) -> tuple:
     if dq is not None:
         source = source + dq
     if dlambdas is not None:
-        source = source + dlambdas[:, None, None] * psi
+        source = source + einx.multiply("mode, mode y x -> mode y x", dlambdas, psi)
     # the jvp of a linear map, which JAX can transpose where it cannot the map
     dpsi = jax.jvp(lambda q: _each_mode(solvers, q), (q,), (source,))[1]
     return psi, dpsi
