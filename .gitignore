@@ -124,3 +124,10 @@ public/
 docs/_build/
 ci-reports/
 .jax-cache/
+
+# noether's Lean project (`noether init` writes it); only the hand proofs are kept
+/lean/*
+!/lean/Noether/
+/lean/Noether/*
+!/lean/Noether/Proofs/
+.noether/

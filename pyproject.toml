@@ -83,6 +83,9 @@ dev = [
     "cyclopts>=5.3.3",
     "loguru>=0.7.3",
 ]
+# Lean proofs (tests/proofs). Pinned: a new version can change the statements
+# that the proofs in lean/Noether/Proofs/ were finished against.
+proof = ["noether-jax==0.3.1"]
 lint = [
     "ruff>=0.15.22",
 ]
@@ -192,6 +195,7 @@ markers = [
     "slow: correct but over the 5 s unit budget; runs after the merge",
     "integration: an end-to-end workflow, or several stack libraries together; runs after the merge",
     "validation: compares with a reference outside the repository; runs weekly",
+    "proof: a Lean proof in tests/proofs; needs Lean; runs weekly, and where a change reaches it",
 ]
 # The moved gridax tests share one input module (grids, masks and fields),
 # which sits on the path as ``gridax_inputs``; the ocean's tests read their
@@ -351,12 +355,16 @@ help = "Run the slow and integration tests (CI runs them after the merge)"
 cmd = "uv run --script .github/scripts/ci.py run extended"
 
 [tool.poe.tasks.test-all]
-help = "Run every tier, validation included"
+help = "Run every tier but the proofs, validation included"
 cmd = "uv run --script .github/scripts/ci.py run all"
+
+[tool.poe.tasks.test-proofs]
+help = "Check the Lean proofs (needs elan and about 12 GB; the first run downloads)"
+cmd = "uv run --script .github/scripts/ci.py run proof"
 
 [tool.poe.tasks.test-cov]
 help = "Run tests with coverage report"
-cmd = "uv run pytest -n auto --dist loadfile --cov --cov-report=term-missing --cov-report=xml:coverage.xml"
+cmd = "uv run pytest -n auto --dist loadfile --ignore=tests/proofs --cov --cov-report=term-missing --cov-report=xml:coverage.xml"
 
 # --- Pre-commit -------------------------------------------------------------
 

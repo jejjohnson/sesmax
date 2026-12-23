@@ -37,7 +37,7 @@ Claude Code loads a rule file when it opens a matching file. With any other agen
 | Before you change… | Read | It holds |
 |---|---|---|
 | `packages/*/src/**`, `scripts/**` | [`.claude/rules/code.md`](.claude/rules/code.md) | What it is built on, Reuse before you write, The contracts, Python |
-| `tests/**`, `packages/*/tests/**` | [`.claude/rules/tests.md`](.claude/rules/tests.md) | What enforces them, Test tiers, Tests that assert on random draws |
+| `tests/**`, `packages/*/tests/**`, `lean/**` | [`.claude/rules/tests.md`](.claude/rules/tests.md) | What enforces them, Test tiers, Proofs, Tests that assert on random draws |
 | `docs/**`, `README.md`, `mkdocs.yml` | [`.claude/rules/docs.md`](.claude/rules/docs.md) | Documentation |
 
 ## Reuse before you write
@@ -76,8 +76,9 @@ uv run poe install              # uv sync --all-packages --all-groups + pre-comm
 uv run poe test                 # the unit tier: unmarked tests and doctests, no coverage
 uv run poe test-docs            # the tests that read a README, a page or a notebook
 uv run poe test-extended        # the slow and integration tests (CI runs them after the merge)
-uv run poe test-all             # every tier
-uv run poe test-cov             # every test with coverage and its gate
+uv run poe test-all             # every tier but the proofs
+uv run poe test-proofs          # the Lean proofs in tests/proofs (needs elan)
+uv run poe test-cov             # every test but the proofs, with coverage and its gate
 uv run poe lint                 # ruff check .   (entire repo)
 uv run poe format               # ruff format . && ruff check --fix .
 uv run poe typecheck            # ty check packages/*/src scripts (what CI runs)

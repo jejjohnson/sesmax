@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 
-CLASSES = ("meta", "docs", "source", "everything")
+CLASSES = ("meta", "docs", "proof", "source", "everything")
 
 EVERYTHING = (
     "pyproject.toml",
@@ -68,11 +68,13 @@ DOCS = (
     "mkdocs.yml",
     "CITATION.cff",
 )
+# The Lean proofs, which no other tier reads.
+PROOF = ("tests/proofs/*", "lean/*")
 SOURCE = ("src/*", "tests/*", "scripts/*", "examples/*", "benchmarks/*", "packages/*")
 
 # What no test can see in a pyproject.toml or a lock file: the groups (or
 # extras) of the other jobs, the developers' tools, and their settings.
-OTHER_GROUPS = {"docs", "lint", "typecheck"}
+OTHER_GROUPS = {"docs", "lint", "typecheck", "proof"}
 OTHER_TOOLS = {"nbstripout", "poethepoet", "pre-commit", "ruff", "ty"}
 OTHER_TABLES = {"importlinter", "poe", "ruff", "ty"}
 VERSION_LINE = r"""^(__version__(?:: str)? = )(["'])[^"'\n]*\2"""
@@ -113,6 +115,8 @@ def classify(path: str, table: dict[str, Any] | None = None) -> str:
         return "meta"
     if _match(path, DOCS_CODE):
         return "docs"
+    if _match(path, PROOF):
+        return "proof"
     # a README inside a test or source tree is an input of that code
     if re.match(r"(packages/[^/]+/)?(src|tests)/", path):
         return "source"
@@ -229,8 +233,9 @@ def classify_change(
 
     Two files hold settings for every job, and their content decides. A
     ``pyproject.toml`` or ``uv.lock`` that changed only what no test can see is
-    ``docs``, whose job builds the site and reads the packaging. So is a module
-    in which a release rewrote ``__version__`` and nothing else.
+    ``docs``, whose job builds the site and reads the packaging, or ``proof`` if
+    the ``proof`` group changed. A module in which a release rewrote
+    ``__version__`` and nothing else is ``docs`` too.
     """
     name = classify(path, table)
     if name == "source" and Path(path).name in VERSION_FILES and before and after:
@@ -245,7 +250,12 @@ def classify_change(
         return name
     skip = _untested_groups(table or {})
     same = reader(tomllib.loads(before), skip) == reader(tomllib.loads(after), skip)
-    return "docs" if same else name
+    if not same:
+        return name
+    groups = [
+        tomllib.loads(text).get("dependency-groups", {}) for text in (before, after)
+    ]
+    return "docs" if groups[0].get("proof") == groups[1].get("proof") else "proof"
 
 
 def package_of(path: str) -> str | None:

@@ -28,6 +28,12 @@ on:
       validation:
         description: The validation jobs, as a JSON list
         value: ${{ jobs.plan.outputs.validation }}
+      proof:
+        description: The proof job, as a JSON list
+        value: ${{ jobs.plan.outputs.proof }}
+      proof-base:
+        description: The commit whose claims need no new proof; empty to prove them all
+        value: ${{ jobs.plan.outputs.proof-base }}
       packages:
         description: The workspace packages to test, or * for all of them
         value: ${{ jobs.plan.outputs.packages }}
@@ -59,6 +65,8 @@ jobs:
       docs: ${{ steps.plan.outputs.docs }}
       extended: ${{ steps.plan.outputs.extended }}
       validation: ${{ steps.plan.outputs.validation }}
+      proof: ${{ steps.plan.outputs.proof }}
+      proof-base: ${{ steps.plan.outputs.proof-base }}
       packages: ${{ steps.plan.outputs.packages }}
       changed-tests: ${{ steps.plan.outputs.changed-tests }}
       python: ${{ steps.plan.outputs.python }}
