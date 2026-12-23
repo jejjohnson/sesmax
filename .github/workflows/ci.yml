@@ -5,14 +5,16 @@ name: Tests
 #   docs        read a README, a page or a notebook pull requests
 #   extended    slow and integration tests          pushes to main, or the ci:full label
 #   validation  against an outside reference        weekly (full-tests.yml)
+#   proof       Lean proofs, in tests/proofs        weekly, the ci:proof label, and
+#                                                   the claims that a change reaches
 #
 # `scope` decides from the changed paths which of them a pull request runs, and
 # a pull request that another one is stacked on leaves its tests to the top.
 # What differs between repositories is in [tool.geostack.ci] in pyproject.toml.
 #
-# For every tier but validation, on any branch:
+# For every tier but validation and proof, on any branch:
 #   gh workflow run ci.yml --ref <branch>
-# The ci:full label counts from the next push, or from a re-run.
+# A label counts from the next push, or from a re-run.
 #
 # Synced from pypackage_template; change it there.
 
@@ -117,6 +119,24 @@ jobs:
           job: ${{ toJSON(matrix) }}
           packages: ${{ needs.scope.outputs.packages }}
 
+  proof:
+    name: proof (${{ matrix.label }}, ${{ matrix.python }}, ${{ matrix.os }})
+    needs: scope
+    if: needs.scope.outputs.proof != '[]'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.scope.outputs.proof) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/run-tier
+        with:
+          tier: proof
+          job: ${{ toJSON(matrix) }}
+          proof-base: ${{ needs.scope.outputs.proof-base }}
+
   coverage:
     needs: [scope, unit]
     if: needs.scope.outputs.coverage == 'true'
@@ -144,7 +164,7 @@ jobs:
   passed:
     name: Tests passed
     if: ${{ always() }}
-    needs: [scope, unit, docs, extended, validation, coverage]
+    needs: [scope, unit, docs, extended, validation, proof, coverage]
     runs-on: ubuntu-latest
     steps:
       - name: Check the jobs
@@ -158,7 +178,7 @@ jobs:
   # A failure on main files an issue, and the next run that passes the same
   # tier in the same environment closes it.
   issue:
-    needs: [scope, unit, docs, extended, validation]
+    needs: [scope, unit, docs, extended, validation, proof]
     if: >-
       always() && needs.scope.result == 'success' && github.ref == 'refs/heads/main'
       && github.event_name != 'pull_request'
@@ -181,4 +201,5 @@ jobs:
             ${{ needs.scope.outputs.docs }}
             ${{ needs.scope.outputs.extended }}
             ${{ needs.scope.outputs.validation }}
+            ${{ needs.scope.outputs.proof }}
         run: uv run --script .github/scripts/ci.py issue "$JOBS"

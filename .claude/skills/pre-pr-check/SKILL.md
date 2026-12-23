@@ -18,7 +18,7 @@ uv run poe test                                 # the unit tier: tests and docte
 uv run poe test-docs                            # the tests that read docs
 ```
 
-For a part of the suite, run it with pytest: `uv run pytest tests/<file>.py`. CI runs the slow and integration tiers after the merge; add the `ci:full` label to a pull request that touches tests marked `slow` or `integration`. `uv run poe test-cov` runs every test with the coverage gate.
+For a part of the suite, run it with pytest: `uv run pytest tests/<file>.py`. CI runs the slow and integration tiers after the merge; add the `ci:full` label to a pull request that touches tests marked `slow` or `integration`. `uv run poe test-cov` runs every test but the proofs with the coverage gate.
 
 ## When the public API changed
 

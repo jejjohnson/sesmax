@@ -3,7 +3,7 @@ description: One job of ci.yml. Synced from pypackage_template; change it there.
 
 inputs:
   tier:
-    description: unit, docs, extended or validation
+    description: unit, docs, extended, validation or proof
     required: true
   job:
     description: The job's entry in the plan, as JSON
@@ -14,6 +14,9 @@ inputs:
   changed-tests:
     description: The test files the pull request changes; the unit budget fails only these
     default: ""
+  proof-base:
+    description: Prove only the claims that changed since this commit; empty for all
+    default: ""
 
 runs:
   using: composite
@@ -21,6 +24,13 @@ runs:
     - uses: astral-sh/setup-uv@v7
       with:
         python-version: ${{ fromJSON(inputs.job).python }}
+    # elan fetches the Lean version that noether pins; `ci.py run proof` does the rest.
+    - name: Install elan
+      if: inputs.tier == 'proof'
+      shell: bash
+      run: |
+        curl -sSf https://elan.lean-lang.org/elan-init.sh | sh -s -- -y --default-toolchain none
+        echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
     # Every branch reads the cache of main; only main writes it.
     - uses: actions/cache/restore@v6
       with:
@@ -33,6 +43,7 @@ runs:
       env:
         CI_PACKAGES: ${{ inputs.packages }}
         CI_CHANGED_TESTS: ${{ inputs.changed-tests }}
+        CI_PROOF_BASE: ${{ inputs.proof-base }}
         JOB_LANE: ${{ fromJSON(inputs.job).lane }}
         JOB_SHARD: ${{ fromJSON(inputs.job).shard }}
         JOB_KEY: ${{ fromJSON(inputs.job).key }}

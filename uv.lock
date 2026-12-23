@@ -145,7 +145,7 @@ name = "cffi"
 version = "2.0.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "pycparser", marker = "implementation_name != 'PyPy'" },
+    { name = "pycparser" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/eb/56/b1ba7935a17738ae8453301356628e8147c79dbb825bcbc73dc7401f9846/cffi-2.0.0.tar.gz", hash = "sha256:44d1b5909021139fe36001ae048dbdde8214afa20200eda0f64c068cac5d5529", size = 523588, upload-time = "2025-09-08T23:24:04.541Z" }
 wheels = [
@@ -1860,6 +1860,19 @@ wheels = [
 ]
 
 [[package]]
+name = "noether-jax"
+version = "0.3.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "jax" },
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/96/42/05eddcecc33f063b4d6ea356377af45964e22efecd5223696eea9432950d/noether_jax-0.3.1.tar.gz", hash = "sha256:25057d0f0c490a2a5458da213dd07a154143c5e3956c416f2c5a7ea06d5d3251", size = 339199, upload-time = "2026-12-21T23:13:23.75Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e6/dd/172cbe5157b71fbfe26546a2eb74044323ace61d8cd32a089e76919ffcbd/noether_jax-0.3.1-py3-none-any.whl", hash = "sha256:5b0f2c4cd4c263be440ec15ca36829acc627990f1a379eee83fe7d60db217c04", size = 326547, upload-time = "2026-12-21T23:13:22.152Z" },
+]
+
+[[package]]
 name = "numcodecs"
 version = "0.17.1"
 source = { registry = "https://pypi.org/simple" }
@@ -2136,7 +2149,7 @@ name = "pexpect"
 version = "4.9.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "ptyprocess", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
+    { name = "ptyprocess" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/42/92/cc564bf6381ff43ce1f4d06852fc19a2f11d180f23dc32d9588bee2f149d/pexpect-4.9.0.tar.gz", hash = "sha256:ee7d41123f3c9911050ea2c2dac107568dc43b2d3b0c7557a33212c398ead30f", size = 166450, upload-time = "2023-11-25T09:07:26.339Z" }
 wheels = [
@@ -3122,6 +3135,9 @@ docs = [
 lint = [
     { name = "ruff" },
 ]
+proof = [
+    { name = "noether-jax" },
+]
 typecheck = [
     { name = "ty" },
 ]
@@ -3155,6 +3171,7 @@ docs = [
     { name = "zensical", specifier = ">=0.0.74" },
 ]
 lint = [{ name = "ruff", specifier = ">=0.15.22" }]
+proof = [{ name = "noether-jax", specifier = "==0.3.1" }]
 typecheck = [{ name = "ty", specifier = ">=0.0.83" }]
 
 [[package]]

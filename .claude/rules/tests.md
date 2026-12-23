@@ -2,6 +2,7 @@
 paths:
   - "tests/**"
   - "packages/*/tests/**"
+  - "lean/**"
 ---
 
 # Tests
@@ -24,11 +25,12 @@ Most rules here are tests, so CI tells you when one breaks. Read a test's docstr
 | `packages/sesmax-core/tests/da/test_filterax.py`, `da/test_vardax.py` | A twin experiment through each DA adapter improves on the background (skipped without `[da]`) |
 | `packages/sesmax-testing/tests/` | The test problems against analytic or published solutions, for example Ghia's cavity and Poiseuille flow in `test_navier_stokes.py` |
 | `tests/test_build_docs.py` | The two-tool docs pipeline: inventory parsing, anchor repair, link checking, the inventory port and the absolute nav URL in `docs/myst.yml`, the files copied to the site root (`ROOT_FILES`) |
+| `tests/proofs/` (tier `proof`) | Lean proofs, by [noether](https://github.com/pmocz/noether), about the one-layer and layered shallow-water models: the pressure and the reported energy agree, and the one-layer dynamics conserve that energy over a seabed; a uniform flow turns with the rotation; a change of units rescales the terms and the energy as their units say; the drag takes kinetic energy out, and the viscosity lowers ∑ (u² + v²) |
 | The `bare-install` job in `ci.yml` | Each package installs and imports alone, with no workspace around it |
 | `--doctest-modules` on each package's sources (`addopts`) | Every docstring `Examples:` block runs and prints what it says |
 | `filterwarnings = ["error", …]` | A warning in a test is a failure (deprecation warnings excepted) |
 | `[tool.coverage.report] fail_under` | Coverage of the unit tier in CI, of all packages together; deliberately low to start, raised as the moved code gains tests |
-| `strict_markers = true` | Only the registered markers (`docs`, `slow`, `integration`, `validation`) exist |
+| `strict_markers = true` | Only the registered markers (`docs`, `slow`, `integration`, `validation`, `proof`) exist |
 | ruff (`select = E, F, I, UP, B, SIM, RUF`), ty | Lint (the whole repo, notebook code cells included), format, types on `packages/*/src` and `scripts` |
 
 ### Test tiers
@@ -40,6 +42,7 @@ The tiers, their names and the workflows are the same in every repository of the
 - **`@pytest.mark.slow`:** correct but over 5 s (a large sweep, a long fit). Make it smaller first. For a parametrised test, mark only the expensive cases (`pytest.param(..., marks=pytest.mark.slow)`).
 - **`@pytest.mark.integration`:** an end-to-end workflow, an optional dependency or external tool, or several stack libraries together.
 - **`@pytest.mark.validation`:** compares with a reference outside the repository. None here yet.
+- **`proof`:** a claim in `tests/proofs/`, proved in Lean. The folder's `conftest.py` sets the marker. See "Proofs" below.
 
 Every test whose name starts with `test_grad` is tagged `slow` automatically (`packages/sesmax-core/tests/conftest.py`, as in somax).
 
@@ -47,8 +50,10 @@ Every test whose name starts with `test_grad` is tagged `slow` automatically (`p
 |---|---|
 | Pull request | unit and docs, by what changed |
 | Pull request with the `ci:full` label | slow and integration too |
+| Pull request that changes the source, `tests/proofs/`, `lean/` or the dependencies | the proofs whose statement changed (see "Proofs") |
+| Pull request with the `ci:proof` label | every proof |
 | Push to main, or `gh workflow run ci.yml --ref <branch>` | unit, docs, slow, integration |
-| Weekly (`full-tests.yml`) | all, on the lowest and the newest Python |
+| Weekly (`full-tests.yml`) | all, on the lowest and the newest Python; the proofs on one |
 
 The unit tier runs one lane per package and one for the workspace checks in `tests/`, each in a runner of its own with pytest-xdist (`-n auto --dist loadfile`), and only the packages a change can reach run: a change to the shared config, sesmax-core or sesmax-testing runs every package, a change to sesmax-param runs param, ocean and experiment, and so on up the tiers of the workspace. Coverage of the unit tier is gated by `fail_under` in `pyproject.toml`. `environments.yml` installs each package alone, with no workspace around it. A failure on main files an issue labelled `ci-failure`. `uv run --script .github/scripts/ci.py plan origin/main` shows what a branch would run. What differs from other repositories goes in `[tool.geostack.ci]` in `pyproject.toml`; `ci.yml` and the `ci*.py` scripts are synced from pypackage_template and are never edited here.
 
@@ -57,6 +62,19 @@ To run one package's tests locally:
 ```bash
 uv run --script .github/scripts/ci.py run unit packages/sesmax-param/tests packages/sesmax-param/src/sesmax_param
 ```
+
+### Proofs
+
+A proof holds for every value of the fields and parameters for which each division in it is defined, where a test holds for the ones it tries. It treats numbers as exact, so it says nothing about rounding, time stepping or stability: keep the numerical test of the same property.
+
+- gridax proves its own operators (the Jacobian, the vortex force, the fluxes). A claim here is about what a model builds from them: that its terms, its energy and its units agree.
+- `claim` in `tests/proofs/_scalars.py` proves a claim at the sizes that its `shapes` give. It says nothing about other sizes, so keep them small and say them in the module's docstring. `eqx.error_if` is dropped: assume what it checks.
+- `tests/proofs/_models.py` puts free numbers in the leaves of a model that its factory built with ordinary ones, because the factories compute with their arguments. The mass flux is centred, since the default upwind one depends on the sign of the flow, and the boxes are periodic. So the factories (`from_nondimensional` too), the upwind flux and the coasts are not covered.
+- The units show a lost factor, not a wrong sign or a wrong field of the same unit, such as a thickness in place of an interface height. The energy shows those, but not in the rotation, which does no work. So claim a balance too, such as ∂ₜu = f v for a uniform flow.
+- Beside each group of claims, put one that is false and must fail (`false=True`). It passes whenever Lean cannot prove it, so check with numbers that it is false. Leave it one or two free numbers: Lean tries everything before it gives up.
+- On a pull request, CI compares each claim's Lean statement before and after the change, which needs no Lean, and proves only the claims that differ. `uv run poe test-proofs --since origin/main` does the same locally.
+- `uv run poe test-proofs` needs [elan](https://lean-lang.org/install/) and about 12 GB; the first run downloads Lean's library in about 3 minutes. `uv run poe install` installs noether, so a bare `pytest` then collects the claims too; add `--ignore=tests/proofs` to leave them out.
+- When Lean cannot finish a proof alone, noether writes a stub to `lean/Noether/Proofs/`: finish it there and commit it. The `stmt-hash` ties a proof to its statement: when the function changes, the proof fails as stale, so run the proofs again, copy the new statement and hash over, and repair it. Delete the stub of a claim that turned out false.
 
 ### Tests that assert on random draws
 
