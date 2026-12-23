@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 import jax.numpy as jnp
 import numpy as np
 from geophysix.rotation import beta_plane
+from gridax.solvers import wet_components
 
 from sesmax_ocean._src.errors import BundleError, ConfigurationError
 from sesmax_ocean._src.scenarios.blocks import known, read
@@ -26,6 +27,11 @@ if TYPE_CHECKING:
     import xarray as xr
 
 
+#: The least cells of an island, and of a basin, that ``coast_depth`` leaves; the
+#: ``min_area_cells`` of ``xrops.ocn.build_basin_bundle``.
+_MIN_CELLS = 4
+
+
 def real_basin(name: str, params: Mapping[str, Any]) -> Scenario:
     """A real basin at rest, driven by the wind of its bundle.
 
@@ -35,8 +41,10 @@ def real_basin(name: str, params: Mapping[str, Any]) -> Scenario:
     Args:
         name: The basin, the ``basin_name`` of the bundle.
         params: The ``scenario`` block of a run spec: ``grid`` with ``bundle``, the
-            Zarr store (``data/basin/<name>.zarr`` unless given), and ``bottom``,
-            ``"real"`` or ``"flat"`` (``"real"`` unless given); ``consts`` with any
+            Zarr store (``data/basin/<name>.zarr`` unless given), ``bottom``,
+            ``"real"`` or ``"flat"`` (``"real"`` unless given), and ``coast_depth``,
+            the depth (m) the coast is moved out to, for a model with no shelves
+            (the coast of the bundle unless given); ``consts`` with any
             of ``reference_density`` and ``gravity``; ``forcing`` with
             ``wind_amplitude``, which multiplies the wind of the bundle; and
             ``initial_condition``, ``"at_rest"``. The shallow-water models take a real
@@ -78,7 +86,9 @@ def real_basin(name: str, params: Mapping[str, Any]) -> Scenario:
             f"{where}: a real basin has the cells of its bundle; give no nx or ny"
         )
     grid = read(
-        f"{where}.grid", params.get("grid", {}), {"bundle": Path, "bottom": str}
+        f"{where}.grid",
+        params.get("grid", {}),
+        {"bundle": Path, "bottom": str, "coast_depth": float},
     )
     bottom = grid.get("bottom", "real")
     if bottom not in ("real", "flat"):
@@ -118,6 +128,8 @@ def real_basin(name: str, params: Mapping[str, Any]) -> Scenario:
             f"{path} is a placeholder: its coast, depth and wind are made up",
             stacklevel=2,
         )
+    if "coast_depth" in grid:
+        bundle = _coast_at(f"{where}.grid", bundle, grid["coast_depth"])
     return Scenario(
         name=name,
         geometry=_geometry(bundle, flat=bottom == "flat"),
@@ -129,6 +141,33 @@ def real_basin(name: str, params: Mapping[str, Any]) -> Scenario:
         ),
         initial_condition=InitialCondition("at_rest"),
         forcing_params=forcing,
+    )
+
+
+def _coast_at(where: str, bundle: xr.Dataset, depth: float) -> xr.Dataset:
+    """``bundle`` with its coast along the isobath ``depth``.
+
+    Shallower water becomes land. Of what is left only the largest body of water
+    stays, and a bank of fewer than ``_MIN_CELLS`` cells is water ``depth`` deep.
+
+    Raises:
+        ConfigurationError: If no water is that deep.
+    """
+    bathymetry = bundle["bathymetry"].values
+    wet = (bundle["mask"].values == 1) & (bathymetry >= depth)
+    if not wet.any():
+        raise ConfigurationError(f"{where}.coast_depth={depth!r}; no water is so deep")
+    # numbered from one; the first size is no piece's
+    bodies, sizes = map(np.asarray, wet_components(wet))
+    wet = bodies == 1 + np.argmax(sizes[1:])
+    lands, sizes = map(np.asarray, wet_components(~wet))
+    small = np.flatnonzero(sizes[1:] < _MIN_CELLS) + 1
+    # not a cell of dry land, where the bundle has no wind
+    wet |= np.isin(lands, small) & (bundle["mask"].values == 1)
+    deep = np.where(wet, np.maximum(bathymetry, depth), 0.0)
+    return bundle.assign(
+        mask=bundle["mask"].copy(data=wet.astype(np.int8)),
+        bathymetry=bundle["bathymetry"].copy(data=deep.astype(bathymetry.dtype)),
     )
 
 
