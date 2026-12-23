@@ -140,17 +140,20 @@ def test_the_rim_damps_the_departure() -> None:
 
 
 def test_a_gradient_reaches_the_start() -> None:
-    closed = BaroclinicQG.create(**SIZE, mask=_coast(), scheme=WENO(5, variant="z"))
+    closed = BaroclinicQG.create(**SIZE, mask=_coast(), scheme=None)
     model = OpenBaroclinicQG.around(closed, _flow(closed))
 
+    @jax.jit
     def loss(amplitude: Any) -> Any:
         x, y = _nodes(model)
         q = 1e-6 * jnp.exp(-((x - 2.4e5) ** 2 + (y - 1.5e5) ** 2) / 5e4**2)
         state = BaroclinicQGState(potential_vorticity=jnp.stack([amplitude * q] * 3))
-        after = model.step(state, 1800.0)
-        return 1e10 * jnp.sum(after.potential_vorticity**2)
+        # one Euler step; the tests of the core differentiate the steppers
+        tendency = model.vector_field(0.0, state).potential_vorticity
+        after = state.potential_vorticity + 1800.0 * tendency
+        return 1e10 * jnp.sum(after**2)
 
-    slope = jax.grad(loss)(1.0)
+    slope = jax.jit(jax.grad(loss))(1.0)
     step = 1e-4
     expected = (loss(1.0 + step) - loss(1.0 - step)) / (2 * step)
     np.testing.assert_allclose(slope, expected, rtol=1e-5)
@@ -161,13 +164,14 @@ def test_the_gradient_in_f0_is_that_of_a_model_built_anew() -> None:
     closed = BaroclinicQG.create(**SIZE)
     psi = _flow(closed)
 
+    @eqx.filter_jit
     def loss(model: OpenBaroclinicQG) -> Any:
         return 1e24 * jnp.sum(
             model.vector_field(0.0, _zeros(closed)).potential_vorticity ** 2
         )
 
     model = OpenBaroclinicQG.around(closed, psi)
-    slope = eqx.filter_grad(loss)(model).consts.coriolis_parameter
+    slope = eqx.filter_jit(eqx.filter_grad(loss))(model).consts.coriolis_parameter
 
     def anew(f0: float) -> Any:
         other = BaroclinicQG.create(**SIZE, coriolis_parameter=f0)
