@@ -55,7 +55,7 @@ def _build(seabed: Any = None, **kwargs: Any) -> MultilayerShallowWater2D:
 
 def _stirred(model: MultilayerShallowWater2D, speed: float = 0.2) -> Any:
     """The layers at rest, with a random flow in each."""
-    rest = model.at_rest()
+    rest = eqx.filter_jit(model.at_rest)()
     flow = speed * jax.random.normal(jax.random.key(1), (2, *rest.thickness.shape))
     return model.apply_boundary_conditions(
         eqx.tree_at(
@@ -77,8 +77,9 @@ def test_layers_at_rest_over_a_shelf_stay_at_rest(bc: str, thickness: float) -> 
     with float64():
         thin = ThinLayers(thickness=thickness)
         model = _build(_shelf(), bc=bc, thin_layers=thin)
-        rest = model.at_rest()
-        tendency = model.vector_field(0.0, model.apply_boundary_conditions(rest))
+        rest = eqx.filter_jit(model.at_rest)()
+        vector_field = eqx.filter_jit(model.vector_field)
+        tendency = vector_field(0.0, model.apply_boundary_conditions(rest))
         for leaf in jax.tree.leaves(tendency):
             assert float(jnp.abs(leaf).max()) < 1e-13
         # both lower layers have lost all but a part of h₀, and none is empty
@@ -94,8 +95,8 @@ def test_layers_at_rest_with_a_coast_stay_at_rest() -> None:
         wet = jnp.ones((NY + 2, NX + 2), dtype=bool).at[4:8, 11:14].set(False)
         seabed = jnp.where(wet, _shelf(), 0.0)
         model = _build(seabed, mask=Mask2D.from_mask(wet))
-        rest = model.apply_boundary_conditions(model.at_rest())
-        for leaf in jax.tree.leaves(model.vector_field(0.0, rest)):
+        rest = model.apply_boundary_conditions(eqx.filter_jit(model.at_rest)())
+        for leaf in jax.tree.leaves(eqx.filter_jit(model.vector_field)(0.0, rest)):
             assert float(jnp.abs(leaf).max()) < 1e-13
 
 
@@ -177,10 +178,11 @@ def test_a_flow_over_a_shelf_keeps_its_water_and_feeds_nothing() -> None:
         model = _build(_shelf())
         states = _run(model, _stirred(model), dt=30.0, n_steps=2880)
         assert float(states.thickness[INSIDE].min()) > 0.0
-        report = jax.vmap(model.diagnose)(states)
+        diagnose = eqx.filter_jit(model.diagnose)
+        report = eqx.filter_jit(eqx.filter_vmap(model.diagnose))(states)
         mass = np.asarray(report.mass)
         np.testing.assert_allclose(mass, np.broadcast_to(mass[0], mass.shape), 1e-12)
-        still = float(model.diagnose(model.at_rest()).total_energy)
+        still = float(diagnose(eqx.filter_jit(model.at_rest)()).total_energy)
         moving = np.asarray(report.total_energy) - still
     assert (moving > 0.0).all()
     assert (np.diff(moving) < 1e-3 * moving[0]).all(), moving

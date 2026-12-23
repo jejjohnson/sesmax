@@ -28,6 +28,8 @@ from sesmax_ocean.swm import ThinLayers
 NX, NY = 24, 16
 RHO = 1025.0
 LAYERS = {"H": [500.0, 3500.0], "g_prime": [9.81, 0.025]}
+#: The shelf of the placeholder is shallower than this upper layer.
+THICK = {"H": [1000.0, 3000.0], "g_prime": [9.81, 0.025]}
 LAYERED = {"multilayer_nonlinear_swm", "multilayer_qg", "reparam_multilayer_qg"}
 PERIODIC = {"multilayer_nonlinear_swm", "nonlinear_swm"}
 #: These say that they get the coast wrong, which one test looks for.
@@ -320,21 +322,13 @@ def test_layers_thin_out_over_a_shelf_shallower_than_the_upper_ones(
             _block(stores, "gulf_stream", grid={"bottom": "real"})
         )
         calm = dataclasses.replace(scenario, forcing=ForcingFields())
-        thick = _model(name) | {
-            "stratification": {"H": [1000.0, 3000.0], "g_prime": [9.81, 0.025]}
-        }
+        thick = _model(name) | {"stratification": THICK}
         model, state = get_model(name).build(calm, thick)
         assert eqx.tree_equal(model.thin_layers, ThinLayers())
-        tendency = model.vector_field(0.0, model.apply_boundary_conditions(state))
+        vector_field = eqx.filter_jit(model.vector_field)
+        tendency = vector_field(0.0, model.apply_boundary_conditions(state))
         for leaf in jax.tree.leaves(tendency):
             assert float(jnp.abs(leaf).max()) < 1e-12
-        # the numbers of a run spec
-        thick["params"] = dict(thick["params"]) | {
-            "thin_layers": {"thickness": 5, "contact_depth": 30}
-        }
-        thinner, _ = get_model(name).build(calm, thick)
-        asked = ThinLayers(thickness=5.0, contact_depth=30.0)
-        assert eqx.tree_equal(thinner.thin_layers, asked)
     depth = np.asarray(scenario.geometry.bathymetry)
     wet = np.asarray(scenario.geometry.mask) > 0.5
     thickness = np.asarray(state.thickness)[:, 1:-1, 1:-1]
@@ -342,6 +336,15 @@ def test_layers_thin_out_over_a_shelf_shallower_than_the_upper_ones(
     assert thickness[1][wet].min() < 5.0
     # the surface is flat to 1 mm
     np.testing.assert_allclose(thickness.sum(axis=0)[wet], depth[wet], atol=1e-3)
+
+
+def test_a_run_spec_sets_the_thin_layers(stores: Path) -> None:
+    name = "multilayer_nonlinear_swm"
+    scenario = build_scenario(_block(stores, "gulf_stream", grid={"bottom": "real"}))
+    asked = _model(name, thin_layers={"thickness": 5, "contact_depth": 30})
+    model, _ = get_model(name).build(scenario, asked | {"stratification": THICK})
+    expected = ThinLayers(thickness=5.0, contact_depth=30.0)
+    assert eqx.tree_equal(model.thin_layers, expected)
 
 
 def test_layers_that_all_have_room_do_not_thin_out(stores: Path) -> None:
