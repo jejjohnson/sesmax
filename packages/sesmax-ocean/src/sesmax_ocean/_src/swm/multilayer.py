@@ -2,9 +2,9 @@
 
 In each layer k: ∂ₜhₖ = −∇·(hₖ uₖ), ∂ₜuₖ = q̄ₖ (h̄ₖ vₖ)‾ − ∂ₓPₖ and
 ∂ₜvₖ = −q̄ₖ (h̄ₖ uₖ)‾ − ∂ᵧPₖ, where qₖ = (ζₖ + f)/hₖ is the potential vorticity
-and Pₖ = Kₖ + Σᵢ≤ₖ g′ᵢ ηᵢ the Bernoulli potential, with ηᵢ = Σⱼ≥ᵢ hⱼ the height of the
-interface above layer i, plus the wind on the top layer, the drag on the bottom one
-and the viscosity in all.
+and Pₖ = Kₖ + Σᵢ≤ₖ g′ᵢ ηᵢ the Bernoulli potential, with ηᵢ = b + Σⱼ≥ᵢ hⱼ the height
+of the interface above layer i over a seabed of height b, plus the wind on the top
+layer, the drag on the bottom one and the viscosity in all.
 """
 
 from __future__ import annotations
@@ -57,9 +57,14 @@ from sesmax_ocean._src.swm._shared import (
     WALLS,
     WRAPS,
     FreeSlip,
+    above_seabed,
     fill_box,
+    filled_seabed,
     hold_walls,
+    thickness_tendency,
+    under_the_lowest,
     velocity_laplacian,
+    vortex_force,
     wrap,
 )
 from sesmax_ocean._src.terms import BottomDrag, LateralViscosity, SumOfTerms
@@ -68,7 +73,7 @@ from sesmax_ocean._src.terms import BottomDrag, LateralViscosity, SumOfTerms
 def _interface_heights(
     thickness: Float[Array, "layer y x"],
 ) -> Float[Array, "layer y x"]:
-    """ηᵢ = Σⱼ≥ᵢ hⱼ, the height above a flat bottom of the interface over layer i."""
+    """Σⱼ≥ᵢ hⱼ, the height above the seabed of the interface over layer i."""
     # einx has no cumulative sum
     return jnp.cumsum(thickness[::-1], axis=0)[::-1]
 
@@ -159,8 +164,9 @@ class MultilayerSW2DDiagnostics(Diagnostics):
     """Diagnostics for the multilayer 2D shallow water model.
 
     Attributes:
-        energy: ∫ (hₖ Kₖ + ½ g′ₖ ηₖ²) dA, the kinetic energy of each layer and the
-            potential energy of the interface above it, at the height ηₖ = Σⱼ≥ₖ hⱼ.
+        energy: ∫ (hₖ Kₖ + ½ g′ₖ (ηₖ² − b²)) dA, the kinetic energy of each layer and
+            the potential energy of the interface above it, at the height
+            ηₖ = b + Σⱼ≥ₖ hⱼ.
         total_energy: The energy, summed over the layers.
         enstrophy: ∫ ½ qₖ² hₖ dA, the potential enstrophy of each layer.
         total_enstrophy: The potential enstrophy, summed over the layers.
@@ -235,9 +241,9 @@ class MultilayerShallowWater2D(SumOfTerms):
     ∂ₜvₖ = −q̄ₖ (h̄ₖ uₖ)‾ − ∂ᵧPₖ + forcing,
     where qₖ = (ζₖ + f)/hₖ is the potential vorticity and Pₖ = Kₖ + pₖ the
     Bernoulli potential, which couples the layers through the hydrostatic
-    pressure pₖ = Σᵢ≤ₖ g′ᵢ ηᵢ, with ηᵢ = Σⱼ≥ᵢ hⱼ the height of the interface above
-    layer i. The wind acts on the top layer only, the bottom drag on the bottom
-    one only.
+    pressure pₖ = Σᵢ≤ₖ g′ᵢ ηᵢ, with ηᵢ = b + Σⱼ≥ᵢ hⱼ the height of the interface
+    above layer i, over a seabed of height b (zero unless given). The wind acts
+    on the top layer only, the bottom drag on the bottom one only.
 
     Attributes:
         params: Differentiable parameters.
@@ -251,6 +257,8 @@ class MultilayerShallowWater2D(SumOfTerms):
         free_slip: The potential vorticity on the walls and coasts.
         wind_stress_x: Precomputed x-wind stress pattern (normalised).
         wind_stress_y: Precomputed y-wind stress pattern (normalised).
+        seabed: The height b of the seabed above the reference depth (m), at
+            T-points with its ghosts filled, positive up (``None`` = flat).
         bc_type: Boundary condition type.
         scheme: Scheme of the face values in the mass equation.
 
@@ -304,6 +312,7 @@ class MultilayerShallowWater2D(SumOfTerms):
     free_slip: FreeSlip
     wind_stress_x: Float[Array, "y x"]
     wind_stress_y: Float[Array, "y x"]
+    seabed: Float[Array, "y x"] | None = None
     bc_type: str = eqx.field(static=True, default="periodic")
     scheme: Scheme = eqx.field(static=True, default=UPWIND)
 
@@ -355,8 +364,17 @@ class MultilayerShallowWater2D(SumOfTerms):
 
     def _mass_tendency(self, h: Any, u: Any, v: Any) -> Any:
         """−∇·(h u), with the boundary condition of h at the edge faces."""
-        return self.ops.advect(
-            h, u, v, scheme=self.scheme, bc=BCS[self.bc_type]["thickness"]
+        seabed = self.seabed
+        if seabed is not None:
+            seabed = under_the_lowest(seabed, values(h))
+        return thickness_tendency(
+            self.ops,
+            h,
+            u,
+            v,
+            seabed,
+            scheme=self.scheme,
+            bc=BCS[self.bc_type]["thickness"],
         )
 
     @property
@@ -406,12 +424,10 @@ class MultilayerShallowWater2D(SumOfTerms):
         # at zero.
         zonal_flux = self._wrap(zonal_flux, "U")
         meridional_flux = self._wrap(meridional_flux, "V")
-        vorticity_at_u = self.ops.interpolate(potential_vorticity, src="X", dst="U")
-        vorticity_at_v = self.ops.interpolate(potential_vorticity, src="X", dst="V")
-        # (h̄ₖ vₖ)‾, at U: v drives u through the rotation
-        cross_flux_at_u = self.ops.interpolate(meridional_flux, src="V", dst="U")
-        # (h̄ₖ uₖ)‾, at V: u drives v
-        cross_flux_at_v = self.ops.interpolate(zonal_flux, src="U", dst="V")
+        # qₖ (h̄ₖ vₖ)‾ at U and −qₖ (h̄ₖ uₖ)‾ at V
+        turn_x, turn_y = vortex_force(
+            self.ops, potential_vorticity, zonal_flux, meridional_flux, self.seabed
+        )
 
         # --- Bernoulli potential ---
         reduced_gravity, rest = self.strat.g_prime, self.strat.H
@@ -422,11 +438,11 @@ class MultilayerShallowWater2D(SumOfTerms):
             # hⱼ − Hⱼ: the rest depths only add a constant to pₖ, and in float32
             # they would round away the last millimetre of the interfaces
             anomaly = einx.subtract("layer y x, layer -> layer y x", depth, rest)
-            # g′ᵢ ηᵢ, with ηᵢ = Σⱼ≥ᵢ (hⱼ − Hⱼ)
+            # g′ᵢ ηᵢ, with ηᵢ = b + Σⱼ≥ᵢ (hⱼ − Hⱼ): b is the lowest interface
             weighted = einx.multiply(
                 "layer, layer y x -> layer y x",
                 reduced_gravity,
-                _interface_heights(anomaly),
+                above_seabed(_interface_heights(anomaly), self.seabed),
             )
             # pₖ = Σᵢ≤ₖ g′ᵢ ηᵢ, the hydrostatic pressure, interface by interface from
             # the top. einx has no cumulative sum, and a sum in another order moves
@@ -446,19 +462,9 @@ class MultilayerShallowWater2D(SumOfTerms):
         # ∂ᵧPₖ, at V
         slope_y = self.ops.difference(potential, axis="y", src="T", dst="V")
         # ∂ₜuₖ = q̄ₖ (h̄ₖ vₖ)‾ − ∂ₓPₖ
-        zonal_tendency = each(
-            lambda pv, flux, slope: pv * flux - slope,
-            vorticity_at_u,
-            cross_flux_at_u,
-            slope_x,
-        )
+        zonal_tendency = each(operator.sub, turn_x, slope_x)
         # ∂ₜvₖ = −q̄ₖ (h̄ₖ uₖ)‾ − ∂ᵧPₖ
-        meridional_tendency = each(
-            lambda pv, flux, slope: -pv * flux - slope,
-            vorticity_at_v,
-            cross_flux_at_v,
-            slope_y,
-        )
+        meridional_tendency = each(operator.sub, turn_y, slope_y)
         return MultilayerSW2DState(
             thickness=thickness_tendency,
             zonal_velocity=zonal_tendency,
@@ -548,13 +554,17 @@ class MultilayerShallowWater2D(SumOfTerms):
         )
         thickness_at_x = self.ops.interpolate(thickness, src="T", dst="X")
         # The sums keep the layer axis, so every quantity below is per layer.
-        # ½ g′ₖ ηₖ²
+        # sₖ = Σⱼ≥ₖ hⱼ, the height above the seabed
+        heights = _interface_heights(thickness)
+        squares = heights**2
+        if self.seabed is not None:
+            # ηₖ² − b² = sₖ² + 2 sₖ b: the b² alone does not move
+            squares += 2.0 * heights * self.seabed
+        # ½ g′ₖ (ηₖ² − b²)
         potential = einx.multiply(
-            "layer, layer y x -> layer y x",
-            0.5 * self.strat.g_prime,
-            _interface_heights(thickness) ** 2,
+            "layer, layer y x -> layer y x", 0.5 * self.strat.g_prime, squares
         )
-        # ∫ (hₖ Kₖ + ½ g′ₖ ηₖ²) dA
+        # ∫ (hₖ Kₖ + ½ g′ₖ (ηₖ² − b²)) dA
         energy = area_sum(thickness * kinetic + potential, grid)
         # ∫ ½ qₖ² hₖ dA, with hₖ at X
         enstrophy = area_sum(0.5 * potential_vorticity**2 * thickness_at_x, grid)
@@ -717,6 +727,7 @@ class MultilayerShallowWater2D(SumOfTerms):
         bc: str = "periodic",
         scheme: Scheme = UPWIND,
         mask: Mask2D | None = None,
+        seabed: Float[Array, "y x"] | None = None,
     ) -> MultilayerShallowWater2D:
         """Convenience factory for the multilayer shallow water model.
 
@@ -747,6 +758,15 @@ class MultilayerShallowWater2D(SumOfTerms):
             bc: Boundary condition type.
             scheme: Scheme of the face values in the mass equation.
             mask: Optional Arakawa C-grid mask (``None`` = all-ocean).
+            seabed: The height b of the seabed (m), positive up from the depth
+                Σₖ Hₖ, on every point of the grid, as
+                :func:`~sesmax_ocean.initial_conditions.gaussian_mountain` gives
+                it (``None`` = flat). With one the rotation takes the scheme
+                of Arakawa and Lamb (1981), so a seabed of zero is not ``None``
+                to the last digit. The lowest layer at rest is then
+                H_K − b thick. The seabed has to stay inside it, which is not
+                checked here (a run stops at a layer with no thickness), and
+                the deepest water sets the stable step.
 
         Returns:
             A ``MultilayerShallowWater2D`` model instance.
@@ -754,6 +774,7 @@ class MultilayerShallowWater2D(SumOfTerms):
         Raises:
             ConfigurationError: If ``num_layers``, ``H``, and ``g_prime`` have
                 inconsistent lengths (when ``stratification`` is None).
+            GeometryError: If ``seabed`` has another shape than the grid.
 
         Examples:
             >>> from sesmax_ocean.swm import MultilayerShallowWater2D
@@ -837,6 +858,9 @@ class MultilayerShallowWater2D(SumOfTerms):
             ),
             wind_stress_x=wind_stress_x,
             wind_stress_y=wind_stress_y,
+            seabed=filled_seabed(
+                "MultilayerShallowWater2D.create", seabed, grid, BCS[bc]["thickness"]
+            ),
             bc_type=bc,
             scheme=scheme,
         )

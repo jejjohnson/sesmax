@@ -41,9 +41,9 @@ class Geometry:
         lon_bounds: Longitudes (degrees), for a spherical geometry.
         lat_bounds: Latitudes (degrees), for a spherical geometry.
         mask: The wet cells, one on water, on the interior T-points.
-        bathymetry: The depth (m), on the interior T-points.
-        mean_depth: The mean depth of the water (m), for a model of one layer over
-            a flat bottom.
+        bathymetry: The depth (m), positive down, on the interior T-points.
+        mean_depth: The mean depth of the water (m), for a model of one layer: all
+            of it over a flat bottom, and what a seabed is counted from.
 
     Examples:
         >>> from sesmax_ocean.scenarios import Geometry

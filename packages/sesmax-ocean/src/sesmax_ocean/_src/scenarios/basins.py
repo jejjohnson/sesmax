@@ -39,8 +39,9 @@ def real_basin(name: str, params: Mapping[str, Any]) -> Scenario:
             ``"real"`` or ``"flat"`` (``"real"`` unless given); ``consts`` with any
             of ``reference_density`` and ``gravity``; ``forcing`` with
             ``wind_amplitude``, which multiplies the wind of the bundle; and
-            ``initial_condition``, ``"at_rest"``. No model takes a real bottom yet
-            (sesmax#465). With a flat one the scenario has no depth but its mean.
+            ``initial_condition``, ``"at_rest"``. The shallow-water models take a real
+            bottom. With a flat one, which the quasi-geostrophic models need, the
+            scenario has no depth but its mean.
 
     Returns:
         The scenario.

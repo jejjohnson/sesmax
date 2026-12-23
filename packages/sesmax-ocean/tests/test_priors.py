@@ -210,6 +210,43 @@ def test_with_a_mask_the_spread_is_over_the_wet_cells() -> None:
     np.testing.assert_array_less(std.thickness, 10.0)
 
 
+@pytest.mark.parametrize("model_class", [NonlinearShallowWater2D, SphericalSWM])
+def test_the_relief_of_the_seabed_is_no_spread_of_the_thickness(model_class) -> None:
+    """The scale of h is that of the surface, over a mountain as over a plain."""
+    state_class = (
+        SphericalSWMState if model_class is SphericalSWM else NonlinearSW2DState
+    )
+    with jax.enable_x64(True):
+        relief = 500.0 * jax.random.uniform(jax.random.key(0), (8, 10))
+        wave = 0.1 * jax.random.normal(jax.random.key(1), (8, 10))
+        scales = []
+        for seabed in (None, relief):
+            model = model_class.create(nx=8, ny=6, mean_depth=1000.0, seabed=seabed)
+            b = 0.0 if model.seabed is None else model.seabed
+            state = state_class(
+                thickness=1000.0 + wave - b,
+                zonal_velocity=wave,
+                meridional_velocity=wave,
+            )
+            scales.append(ocean_priors(model, state)["state"].std.thickness)
+        np.testing.assert_allclose(scales[1], scales[0], rtol=1e-9)
+
+
+def test_the_seabed_is_under_the_lowest_layer_of_the_prior_only() -> None:
+    with jax.enable_x64(True):
+        relief = 500.0 * jax.random.uniform(jax.random.key(0), (10, 10))
+        model = MultilayerShallowWater2D.create(**_BOX, seabed=relief)
+        wave = 0.1 * jax.random.normal(jax.random.key(1), (3, 10, 10))
+        rest = wave + model.strat.H[:, None, None]
+        state = MultilayerSW2DState(
+            thickness=rest.at[-1].add(-model.seabed),
+            zonal_velocity=wave,
+            meridional_velocity=wave,
+        )
+        std = ocean_priors(model, state)["state"].std
+        np.testing.assert_allclose(std.thickness, std.zonal_velocity, rtol=1e-9)
+
+
 def test_a_model_of_another_component_gets_none() -> None:
     model = Lorenz96.create(F=8.0)
     assert ocean_priors(model, L96State(x=jnp.ones(40))) == {}

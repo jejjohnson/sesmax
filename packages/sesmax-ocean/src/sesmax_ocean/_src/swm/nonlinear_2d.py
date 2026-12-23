@@ -2,7 +2,8 @@
 
 ∂ₜh = −∇·(h u), ∂ₜu = q h v − ∂ₓP + ν ∇²u − κ u + τ₀ τˣ and
 ∂ₜv = −q h u − ∂ᵧP + ν ∇²v − κ v + τ₀ τʸ on an Arakawa C-grid, where
-q = (ζ + f)/h is the potential vorticity and P = K + g h the Bernoulli potential.
+q = (ζ + f)/h is the potential vorticity and P = K + g (h + b) the Bernoulli
+potential over a seabed of height b.
 """
 
 from __future__ import annotations
@@ -50,9 +51,13 @@ from sesmax_ocean._src.swm._shared import (
     WALLS,
     WRAPS,
     FreeSlip,
+    above_seabed,
     fill_box,
+    filled_seabed,
     hold_walls,
+    thickness_tendency,
     velocity_laplacian,
+    vortex_force,
     wrap,
 )
 from sesmax_ocean._src.terms import BottomDrag, LateralViscosity, SumOfTerms
@@ -147,7 +152,7 @@ class NonlinearSW2DDiagnostics(Diagnostics):
     """Diagnostics for the 2D nonlinear shallow water model.
 
     Attributes:
-        energy: ∫ (h K + ½ g h²) dA, the total energy.
+        energy: ∫ (h K + ½ g h² + g h b) dA, the total energy.
         enstrophy: ∫ ½ q² h dA, the potential enstrophy.
         mass: ∫ h dA, the volume, which the flux-form mass equation conserves to
             round-off.
@@ -199,8 +204,9 @@ class NonlinearShallowWater2D(SumOfTerms):
     ∂ₜh = −∇·(h u),
     ∂ₜu = q̄ (h̄ v)‾ − ∂ₓP + ν ∇²u − κ u + τ₀ τˣ,
     ∂ₜv = −q̄ (h̄ u)‾ − ∂ᵧP + ν ∇²v − κ v + τ₀ τʸ,
-    where q = (ζ + f)/h is the potential vorticity, P = K + g h the Bernoulli
-    potential and an overbar an average onto the velocity point.
+    where q = (ζ + f)/h is the potential vorticity, P = K + g (h + b)
+    the Bernoulli potential over a seabed of height b (zero unless given) and an
+    overbar an average onto the velocity point.
 
     Attributes:
         params: Differentiable parameters.
@@ -212,6 +218,8 @@ class NonlinearShallowWater2D(SumOfTerms):
         free_slip: The potential vorticity on the walls and coasts.
         wind_stress_x: Precomputed x-wind stress pattern (normalised).
         wind_stress_y: Precomputed y-wind stress pattern (normalised).
+        seabed: The height b of the seabed above the reference depth (m), at
+            T-points with its ghosts filled, positive up (``None`` = flat).
         bc_type: Boundary condition type.
         scheme: Scheme of the face values in the mass equation.
 
@@ -236,6 +244,24 @@ class NonlinearShallowWater2D(SumOfTerms):
         ... )
         (0.0, 0.0)
 
+        So does the sea over a seamount, if its surface is flat:
+
+        >>> from sesmax_ocean.initial_conditions import gaussian_mountain
+        >>> b = gaussian_mountain(
+        ...     model.grid, height=50.0, center=(5e5, 5e5), width=2e5
+        ... )
+        >>> model = NonlinearShallowWater2D.create(nx=8, ny=8, seabed=b)
+        >>> over = NonlinearSW2DState(
+        ...     thickness=100.0 - b,
+        ...     zonal_velocity=jnp.zeros_like(h),
+        ...     meridional_velocity=jnp.zeros_like(h),
+        ... )
+        >>> tendency = model.vector_field(
+        ...     0.0, model.apply_boundary_conditions(over)
+        ... )
+        >>> bool(jnp.abs(tendency.zonal_velocity).max() < 1e-9)
+        True
+
         The wind spins up a closed basin:
 
         >>> basin = NonlinearShallowWater2D.create(
@@ -255,6 +281,7 @@ class NonlinearShallowWater2D(SumOfTerms):
     free_slip: FreeSlip
     wind_stress_x: Float[Array, "y x"]
     wind_stress_y: Float[Array, "y x"]
+    seabed: Float[Array, "y x"] | None = None
     bc_type: str = eqx.field(static=True, default="periodic")
     scheme: Scheme = eqx.field(static=True, default=UPWIND)
 
@@ -300,8 +327,14 @@ class NonlinearShallowWater2D(SumOfTerms):
 
     def _mass_tendency(self, h: Any, u: Any, v: Any) -> Any:
         """−∇·(h u), with the boundary condition of h at the edge faces."""
-        return self.ops.advect(
-            h, u, v, scheme=self.scheme, bc=BCS[self.bc_type]["thickness"]
+        return thickness_tendency(
+            self.ops,
+            h,
+            u,
+            v,
+            self.seabed,
+            scheme=self.scheme,
+            bc=BCS[self.bc_type]["thickness"],
         )
 
     @property
@@ -348,18 +381,20 @@ class NonlinearShallowWater2D(SumOfTerms):
         # at zero.
         zonal_flux = self._wrap(zonal_flux, "U")
         meridional_flux = self._wrap(meridional_flux, "V")
-        vorticity_at_u = self.ops.interpolate(potential_vorticity, src="X", dst="U")
-        vorticity_at_v = self.ops.interpolate(potential_vorticity, src="X", dst="V")
-        # (h̄ v)‾, at U: v drives u through the rotation
-        cross_flux_at_u = self.ops.interpolate(meridional_flux, src="V", dst="U")
-        # (h̄ u)‾, at V: u drives v
-        cross_flux_at_v = self.ops.interpolate(zonal_flux, src="U", dst="V")
+        # q (h̄ v)‾ at U and −q (h̄ u)‾ at V
+        turn_x, turn_y = vortex_force(
+            self.ops, potential_vorticity, zonal_flux, meridional_flux, self.seabed
+        )
 
         # --- Bernoulli potential ---
         # K = ½ (u² + v²), at T
         kinetic = kinetic_energy(zonal, meridional, self.grid)
-        # P = K + g h
-        bernoulli = each(lambda k, depth: k + gravity * depth, kinetic, thickness)
+        # P = K + g (h + b)
+        bernoulli = each(
+            lambda k, depth: k + gravity * above_seabed(depth, self.seabed),
+            kinetic,
+            thickness,
+        )
         bernoulli = self._wrap(bernoulli, "T")
 
         # --- momentum ---
@@ -368,19 +403,9 @@ class NonlinearShallowWater2D(SumOfTerms):
         # ∂ᵧP, at V
         slope_y = self.ops.difference(bernoulli, axis="y", src="T", dst="V")
         # ∂ₜu = q̄ (h̄ v)‾ − ∂ₓP
-        zonal_tendency = each(
-            lambda pv, flux, slope: pv * flux - slope,
-            vorticity_at_u,
-            cross_flux_at_u,
-            slope_x,
-        )
+        zonal_tendency = each(operator.sub, turn_x, slope_x)
         # ∂ₜv = −q̄ (h̄ u)‾ − ∂ᵧP
-        meridional_tendency = each(
-            lambda pv, flux, slope: -pv * flux - slope,
-            vorticity_at_v,
-            cross_flux_at_v,
-            slope_y,
-        )
+        meridional_tendency = each(operator.sub, turn_y, slope_y)
         return NonlinearSW2DState(
             thickness=thickness_tendency,
             zonal_velocity=zonal_tendency,
@@ -457,8 +482,12 @@ class NonlinearShallowWater2D(SumOfTerms):
         potential_vorticity = self.ops.sw_potential_vorticity(
             zonal, meridional, thickness, self.f_field
         )
-        # ∫ (h K + ½ g h²) dA
+        # h K + ½ g h²
         energy_density = thickness * kinetic + 0.5 * self.consts.gravity * thickness**2
+        if self.seabed is not None:
+            # + g h b
+            energy_density += self.consts.gravity * thickness * self.seabed
+        # ∫ (h K + ½ g h² + g h b) dA
         energy = area_sum(energy_density, grid)
         # ∫ ½ q² h dA, with h at X
         thickness_at_x = self.ops.interpolate(thickness, src="T", dst="X")
@@ -524,7 +553,7 @@ class NonlinearShallowWater2D(SumOfTerms):
             wind_hat: Dimensionless wind acceleration.
             aspect: ``Ly / Lx``; the domain is ``Lx = 1``.
             **create_kw: Forwarded to :meth:`create` (``bc``,
-                ``scheme``, ``wind_profile``, ``mask``).
+                ``scheme``, ``wind_profile``, ``mask``, ``seabed`` in units of H).
 
         Returns:
             ``(model, scales)`` with ``scales.kind == "inertial"``.
@@ -632,7 +661,8 @@ class NonlinearShallowWater2D(SumOfTerms):
 
         Raises:
             ValueError: If ``g_prime`` or ``H`` is not finite and positive, or
-                if ``g`` or ``H0`` is passed in ``create_kw``.
+                if ``g`` or ``H0`` is passed in ``create_kw``, or a ``seabed``,
+                which the layer does not touch.
 
         Examples:
             >>> import math
@@ -649,6 +679,11 @@ class NonlinearShallowWater2D(SumOfTerms):
             raise ConfigurationError(
                 f"{context}: {clash} is set by g_prime and H and cannot be "
                 f"passed through to create(); drop it, or call create() directly."
+            )
+        if create_kw.get("seabed") is not None:
+            raise ConfigurationError(
+                f"{context}: the upper layer floats on a deep one at rest, so it "
+                "feels no seabed; drop it, or use MultilayerShallowWater2D"
             )
         require_positive(context, g_prime=g_prime, H=H)
         return NonlinearShallowWater2D.create(g=g_prime, mean_depth=H, **create_kw)
@@ -670,6 +705,7 @@ class NonlinearShallowWater2D(SumOfTerms):
         bc: str = "periodic",
         scheme: Scheme = UPWIND,
         mask: Mask2D | None = None,
+        seabed: Float[Array, "y x"] | None = None,
     ) -> NonlinearShallowWater2D:
         """Convenience factory.
 
@@ -690,9 +726,20 @@ class NonlinearShallowWater2D(SumOfTerms):
             bc: Boundary condition type.
             scheme: Scheme of the face values in the mass equation.
             mask: Optional Arakawa C-grid mask (``None`` = all-ocean).
+            seabed: The height b of the seabed (m), positive up from the depth
+                ``mean_depth``, on every point of the grid, as
+                :func:`~sesmax_ocean.initial_conditions.gaussian_mountain` gives
+                it (``None`` = flat). With one the rotation takes the scheme
+                of Arakawa and Lamb (1981), so a seabed of zero is not ``None``
+                to the last digit. The water at rest is then H₀ − b
+                thick. It has to stay under water, which is not checked, and
+                the deepest water sets the stable step.
 
         Returns:
             A ``NonlinearShallowWater2D`` model instance.
+
+        Raises:
+            GeometryError: If ``seabed`` has another shape than the grid.
 
         Examples:
             >>> from sesmax_ocean.swm import NonlinearShallowWater2D
@@ -748,6 +795,9 @@ class NonlinearShallowWater2D(SumOfTerms):
             ),
             wind_stress_x=wind_stress_x,
             wind_stress_y=wind_stress_y,
+            seabed=filled_seabed(
+                "NonlinearShallowWater2D.create", seabed, grid, BCS[bc]["thickness"]
+            ),
             bc_type=bc,
             scheme=scheme,
         )

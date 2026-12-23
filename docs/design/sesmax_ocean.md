@@ -204,11 +204,11 @@ One layer of thickness $h$ and velocity $\mathbf{u} = (u, v)$, in vector-invaria
 \partial_t v = -q \overline{h u} - \partial_y P + \tau_0 F_y + \nu \nabla^2 v - \kappa v
 ```
 
-where $q = (\zeta + f) / h$ is the potential vorticity, $\zeta = \partial_ x v - \partial_ y u$ the relative vorticity, $P = \frac{1}{2} \vert \mathbf{u} \vert^2 + g h$ the Bernoulli potential, and the bar an average to the velocity point.
-Without forcing and friction the flow conserves the mass $\int h$, the energy $\int \frac{1}{2} h \vert \mathbf{u} \vert^2 + \frac{1}{2} g h^2$, and the potential enstrophy $\int \frac{1}{2} h q^2$; $q$ is conserved along the flow.
+where $q = (\zeta + f) / h$ is the potential vorticity, $\zeta = \partial_ x v - \partial_ y u$ the relative vorticity, $P = \frac{1}{2} \vert \mathbf{u} \vert^2 + g (h + b)$ the Bernoulli potential over a seabed of height $b$, and the bar an average to the velocity point.
+Without forcing and friction the flow conserves the mass $\int h$, the energy $\int \frac{1}{2} h \vert \mathbf{u} \vert^2 + \frac{1}{2} g h^2 + g h b$, and the potential enstrophy $\int \frac{1}{2} h q^2$; $q$ is conserved along the flow.
 Gravity waves travel at $c = \sqrt{g H}$, which sets the time step.
 
-The layered model has one such system per layer, with the Bernoulli potential $P_ k = \frac{1}{2} \vert \mathbf{u}_ k \vert^2 + p_ k$ and the hydrostatic pressure $p_ k = \sum_ {i \leq k} g'_ i \eta_ i$, where $\eta_ i = \sum_ {j \geq i} h_ j$ is the height of the interface above layer $i$.
+The layered model has one such system per layer, with the Bernoulli potential $P_ k = \frac{1}{2} \vert \mathbf{u}_ k \vert^2 + p_ k$ and the hydrostatic pressure $p_ k = \sum_ {i \leq k} g'_ i \eta_ i$, where $\eta_ i = b + \sum_ {j \geq i} h_ j$ is the height of the interface above layer $i$.
 Its energy is $\int \sum_ k \frac{1}{2} h_ k \vert \mathbf{u}_ k \vert^2 + \frac{1}{2} g'_ k \eta_ k^2$, and its gravity waves travel at $c_ m = f_ 0 R_ m$, with $R_ m$ the deformation radius of the vertical mode $m$.
 The wind acts on the top layer and the drag on the bottom one.
 
@@ -238,7 +238,7 @@ An instrument does not see a state. It sees a field that the state implies, and 
 
 | Observable | Quasi-geostrophy | Shallow water |
 | --- | --- | --- |
-| sea-surface height $\eta$ | $f_ 0 \psi_ 1 / g$, after the inversion | $h - H$, or $\sum_ k h_ k - \sum_ k H_ k$ for layers |
+| sea-surface height $\eta$ | $f_ 0 \psi_ 1 / g$, after the inversion | $h + b - H$, or $b + \sum_ k h_ k - \sum_ k H_ k$ for layers |
 | surface velocity | $(-\partial_ y \psi_ 1, \partial_ x \psi_ 1)$ | $(u_ 1, v_ 1)$ |
 | relative vorticity | $\nabla^2 \psi_ 1$ | $\zeta_ 1$ |
 
@@ -279,10 +279,11 @@ The QG models use the Jacobian of [Arakawa (1966)](https://hdl.handle.net/10.101
 `SphericalQG` advects in flux form with an upwind scheme instead, because the metric breaks the symmetry the Jacobian relies on.
 
 **The Coriolis term of shallow water.**
-The momentum equations take the potential vorticity averaged to the velocity point times the mass flux averaged to it, the averaging of [Sadourny (1975)](https://hdl.handle.net/10.1175/1520-0469(1975)032<0680:TDOFDM>2.0.CO;2). [Arakawa and Lamb (1981)](https://hdl.handle.net/10.1175/1520-0493(1981)109<0018:APEAEC>2.0.CO;2) conserve energy as well, at a wider stencil, and are not implemented.
+The momentum equations take the potential vorticity averaged to the velocity point times the mass flux averaged to it, the averaging of [Sadourny (1975)](https://hdl.handle.net/10.1175/1520-0469(1975)032<0680:TDOFDM>2.0.CO;2). [Arakawa and Lamb (1981)](https://hdl.handle.net/10.1175/1520-0493(1981)109<0018:APEAEC>2.0.CO;2) conserve energy as well, at a wider stencil. Over a flat bottom the models keep Sadourny's averaging. Over a seabed they take Arakawa and Lamb's: there $q$ jumps between two cells as $h$ does, the averaging makes energy, and an unforced wave over the slopes of a real basin grew fourteen times in 60 days (sesmax#465). So a run over a seabed of zero is not the run without one to the last digit.
 
 **The mass equation.**
 The thickness is advected in flux form, so the sum of the tendencies telescopes and mass is conserved to round-off. The face values come from a gridax scheme, first-order upwind by default, with WENO as an option ([Jiang and Shu, 1996](https://doi.org/10.1006/jcph.1996.0130)).
+Over a seabed of height $b$ the scheme acts on $h + b$, and the flux of $b$ is taken off again with the mean of the two cells. On $h$ alone an upwind scheme smears the seabed too, so the flux of mass is not the $\bar{h} u$ that the pressure works on, and a run over the real Mediterranean grew without end from the wind of its first days (sesmax#465).
 An upwind or WENO flux switches on the sign of the velocity, so its gradient is one-sided at a switch (the slope of the Taylor test falls to 1.84 there, as [sesmax-testing](sesmax_testing.md) measures).
 
 **The inversions.**
@@ -595,7 +596,8 @@ Counted at sesmax `a34e46c`: 6,992 lines of source, 497 test functions in 37 fil
 | masks and coasts | merged, in every model | `mask=` |
 | the scenario `double_gyre`, the model registry, `build_ocean_run` | merged | `sesmax_ocean.scenarios` |
 | eight run configs, each with a `debug` block | merged | `packages/sesmax-ocean/configs/` |
-| four scenarios on real basins | built, over a flat bottom | sesmax#115; the seabed is sesmax#465, the run configs sesmax#226 |
+| a seabed under the shallow-water models | built | `seabed=` (sesmax#465) |
+| four scenarios on real basins | built | sesmax#115; the run configs are sesmax#226 |
 | four basin bundles, with `sesmax-ocean data` and DVC | geotoolz makes the real ones; the DVC stages write placeholders (sesmax#225) | `sesmax_ocean.basins` |
 | the resolution checks, `check_pv_inversion`, `check_static_stability` | merged | `sesmax_ocean.resolution`, `sesmax_ocean.checks` |
 | the metrics of one state | merged | `sesmax_ocean.eval` |
@@ -709,7 +711,7 @@ Decided on 25 November 2026, and kept.
 | --- | --- | --- | --- |
 | SO-1 | How do the models become sums of terms? | the same names and factories return the sum | new classes beside the old ones |
 | SO-2 | Where do the metrics live? | gridax for the fields, diagnostix for the scores, a thin `compute_eval_metrics` here | keep `sesmax_ocean.eval` as it is |
-| SO-3 | The Coriolis scheme | keep Sadourny's averaging, and add Arakawa–Lamb when a run needs energy conservation | switch the default |
+| SO-3 | The Coriolis scheme | Sadourny's averaging over a flat bottom, Arakawa–Lamb over a seabed (built, sesmax#465) | Arakawa–Lamb everywhere, which moves the reference numbers |
 | SO-4 | A wind product as a covariate | `ForcingFields` and the bundles feed `Covariates` | each model keeps its own wind pattern |
 | SO-5 | The default time stepper of a config | a strong-stability-preserving scheme from integrix for shallow water | Tsit5 for every model |
 | SO-7 | Does `IncompressibleNS2D` stay a toy, or join the ocean models? | a toy, moving to `sesmax-testing`: its cavity and channel are tests, and the ocean's form of it is `BarotropicQG` | register it as an ocean model as well |

@@ -227,23 +227,21 @@ dvc repro simulate-bc-qg
 
 ### 🌍 Run a real basin
 
-[geotoolz](https://github.com/jejjohnson/geotoolz) makes a real bundle from GEBCO depths and ERA5 wind (`xrops.ocn.build_basin_bundle`), and the scenarios `gulf_stream`, `med_sea`, `north_atlantic` and `southern_ocean` run on it. The bundle fixes the grid, the coast and the wind, and $`f_0`$ and $`\beta`$ on a plane:
+[geotoolz](https://github.com/jejjohnson/geotoolz) makes a real bundle from GEBCO depths and ERA5 wind (`xrops.ocn.build_basin_bundle`), and the scenarios `gulf_stream`, `med_sea`, `north_atlantic` and `southern_ocean` run on it. The bundle fixes the grid, the coast, the seabed and the wind, and $`f_0`$ and $`\beta`$ on a plane:
 
 ```yaml
 scenario:
   name: gulf_stream
   grid:
     bundle: gulf_stream.zarr  # data/basin/gulf_stream.zarr unless given
-    bottom: flat
 model:
-  name: multilayer_nonlinear_swm
-  stratification: {H: [500.0, 3500.0], g_prime: [9.81, 0.025]}
-  params: {bc: wall, lateral_viscosity: 1000.0, bottom_drag: 1.0e-07}
-timestepping: {t0: 0.0, t1: 432000.0, dt: 30.0, save_interval: 86400.0}
+  name: nonlinear_swm
+  params: {bc: wall, lateral_viscosity: 1000.0, bottom_drag: 1.0e-06}
+timestepping: {t0: 0.0, t1: 432000.0, dt: 15.0, save_interval: 86400.0}
 output: {write_snapshots: true}
 ```
 
-The models have a flat bottom until [sesmax#465](https://github.com/jejjohnson/sesmax/issues/465), so a run says `bottom: flat`: without it the depths of the bundle are refused, not dropped. `nonlinear_swm`, `barotropic_qg` and the models on the sphere then take the mean depth of the basin, and the layered models the depths of their layers. Use a shallow-water model for a real coast: the quasi-geostrophic models do not hold their streamfunction constant along it, and warn of that.
+The shallow-water models (`nonlinear_swm`, `multilayer_nonlinear_swm`, `spherical_swm`) run over the depths of the bundle, and the deepest water sets their stable step: with 30 s in place of 15 s this run grows a checkerboard of 3 m over the deepest cells, 6 km down, because the default solver slowly amplifies the shortest gravity waves near its limit. A layer cannot run dry, so `multilayer_nonlinear_swm` needs a basin whose shelves are deeper than its upper layers together. The other models have a flat bottom and refuse the depths, unless the run says `bottom: flat` under `grid`: the models of one layer then take the mean depth of the basin, and the layered models the depths of their layers. Use a shallow-water model for a real coast: the quasi-geostrophic models do not hold their streamfunction constant along it, and warn of that.
 
 ## 📓 Tutorials
 

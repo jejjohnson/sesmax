@@ -31,11 +31,15 @@ from jaxtyping import Array, Float
 from sesmax_core import Model, State
 from sesmax_ocean._src.errors import ConfigurationError, GeometryError
 from sesmax_ocean._src.scenarios.blocks import (
+    has_ghosts,
     known,
     model_params,
     no_layers,
+    over_the_seabed,
     read,
+    refuse_unread,
     scheme,
+    seabed_height,
     starts_from,
     stress_column,
     wind_profile,
@@ -66,23 +70,22 @@ def _with_ghosts(
         ValueError: If the field has another shape.
     """
     array = np.asarray(field)
-    ny, nx = scenario.geometry.ny, scenario.geometry.nx
-    if array.shape == (ny + 2, nx + 2):
+    if has_ghosts(name, array.shape, scenario):
         return array
-    if array.shape != (ny, nx):
-        raise GeometryError(
-            f"{name} has shape {array.shape}; expected the physical grid "
-            f"{(ny, nx)} or the ghosted grid {(ny + 2, nx + 2)}"
-        )
     geometry = scenario.geometry
     grid = SphericalCGrid2D.from_interior(
-        nx, ny, geometry.lon_bounds, geometry.lat_bounds
+        geometry.nx, geometry.ny, geometry.lon_bounds, geometry.lat_bounds
     )
     return np.asarray(fill_ghosts(embed(array, grid), grid, _FIELD_BC))
 
 
-def _band(name: str, scenario: Scenario) -> dict[str, Any]:
+def _band(name: str, scenario: Scenario, *, seabed: bool = False) -> dict[str, Any]:
     """The grid and the mask of a scenario, as arguments of ``create``.
+
+    Args:
+        name: The model.
+        scenario: The scenario.
+        seabed: Whether the model has a seabed.
 
     Raises:
         ValueError: If the geometry has no bounds.
@@ -94,16 +97,7 @@ def _band(name: str, scenario: Scenario) -> dict[str, Any]:
             f"{name} requires a spherical geometry, with lon_bounds and lat_bounds; "
             f"got kind={geometry.kind!r}"
         )
-    fields = {
-        "geometry.bathymetry": geometry.bathymetry,
-        "forcing.heat": scenario.forcing.heat,
-    }
-    if unread := [key for key, value in fields.items() if value is not None]:
-        raise NotImplementedError(
-            f"{name} reads no {unread} of a scenario yet; the models have a flat "
-            "bottom (sesmax#465), which a real basin takes with "
-            "scenario.grid.bottom='flat'"
-        )
+    refuse_unread(name, scenario, seabed=seabed)
     mask = None
     if geometry.mask is not None:
         wet = _with_ghosts(f"{name}: geometry.mask", geometry.mask, scenario) > 0.5
@@ -205,6 +199,9 @@ def _numbers(
 def _resting_layer(model: SphericalSWM) -> SphericalSWMState:
     """A state at rest, dry on land: what stands there would count as mass."""
     depth = jnp.full((model.grid.Ny, model.grid.Nx), model.consts.mean_depth)
+    if model.seabed is not None:
+        # h = H − b
+        depth = depth - model.seabed
     if model.mask is not None:
         depth = apply_mask(depth, model.mask, at="T")
     return SphericalSWMState(
@@ -237,12 +234,19 @@ def _spherical_swm(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, 
         forcing = replace(scenario.forcing, tau_x=zonal, tau_y=meridional)
         scenario = replace(scenario, forcing=forcing)
     names = {"tau_x": "wind_stress_x", "tau_y": "wind_stress_y"}
+    seabed = None
+    if scenario.geometry.bathymetry is not None:
+        # b = H − d; the model fills the ghost ring
+        height = seabed_height(name, scenario, numbers["mean_depth"])
+        seabed = jnp.pad(jnp.asarray(height), 1)
     model = SphericalSWM.create(
-        **_band(name, scenario),
+        **_band(name, scenario, seabed=True),
+        seabed=seabed,
         **_wind(name, scenario, names, depth=numbers["mean_depth"]),
         g=scenario.constants.gravity,
         **numbers,
     )
+    model = over_the_seabed(model, scenario)
     return model, _resting_layer(model)
 
 

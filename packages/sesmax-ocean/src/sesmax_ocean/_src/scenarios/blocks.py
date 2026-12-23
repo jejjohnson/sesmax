@@ -9,7 +9,12 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
+import equinox as eqx
+import jax.numpy as jnp
+import numpy as np
+from gridax import interpolate
 from gridax.schemes import TVD, WENO, Scheme, Upwind
+from jaxtyping import Array, Float
 
 from sesmax_ocean._src.errors import (
     ConfigurationError,
@@ -210,6 +215,155 @@ def stress_column(name: str, scenario: Scenario, depth: float | None) -> float:
             "geometry.mean_depth"
         )
     return scenario.constants.reference_density * depth
+
+
+def has_ghosts(label: str, shape: tuple[int, ...], scenario: Scenario) -> bool:
+    """Whether a field of a scenario has its ghost ring, by its shape.
+
+    Raises:
+        GeometryError: If it is neither the interior nor the grid with its ring.
+
+    Examples:
+        >>> from sesmax_ocean._src.scenarios.blocks import has_ghosts
+        >>> from sesmax_ocean.scenarios import Geometry, Scenario
+        >>> box = Scenario("box", Geometry(kind="rectangular", nx=8, ny=4))
+        >>> has_ghosts("demo", (4, 8), box), has_ghosts("demo", (6, 10), box)
+        (False, True)
+    """
+    ny, nx = scenario.geometry.ny, scenario.geometry.nx
+    if shape not in ((ny, nx), (ny + 2, nx + 2)):
+        raise GeometryError(
+            f"{label} has shape {shape}; expected the interior {(ny, nx)} or the grid "
+            f"with its ghost ring {(ny + 2, nx + 2)}"
+        )
+    return shape != (ny, nx)
+
+
+def refuse_unread(name: str, scenario: Scenario, *, seabed: bool) -> None:
+    """Refuse a field of a scenario that a model does not read, rather than drop it.
+
+    Args:
+        name: The model.
+        scenario: The scenario.
+        seabed: Whether the model has a seabed.
+
+    Raises:
+        NotImplementedError: If the scenario has a heat flux, or a depth the model
+            does not read.
+
+    Examples:
+        >>> from sesmax_ocean._src.scenarios.blocks import refuse_unread
+        >>> from sesmax_ocean.scenarios import Geometry, Scenario
+        >>> box = Geometry(kind="rectangular", nx=8, ny=8, Lx=1e6, Ly=1e6)
+        >>> refuse_unread("demo", Scenario("box", box), seabed=False)
+    """
+    if scenario.forcing.heat is not None:
+        raise NotImplementedError(
+            f"{name} reads no forcing.heat of a scenario; no model has a temperature"
+        )
+    if scenario.geometry.bathymetry is not None and not seabed:
+        raise NotImplementedError(
+            f"{name} reads no geometry.bathymetry of a scenario; it has a flat bottom, "
+            "which a real basin takes with scenario.grid.bottom='flat'. The "
+            "shallow-water models have a seabed"
+        )
+
+
+def seabed_height(name: str, scenario: Scenario, reference: float) -> np.ndarray:
+    """b = H − d, the height of the seabed of a scenario on its interior cells (m).
+
+    Land has b = 0, so the layer that a model on a plane has there keeps its
+    thickness; nothing reads it.
+
+    Args:
+        name: The model, for the message.
+        scenario: The scenario, with ``geometry.bathymetry``, its depth d.
+        reference: The depth H (m) the model counts b from, which moves no water:
+            at rest it is H − b = d thick.
+
+    Raises:
+        GeometryError: If the depth has another shape than the interior, or is not
+            positive on water.
+
+    Examples:
+        >>> import jax.numpy as jnp
+        >>> from sesmax_ocean._src.scenarios.blocks import seabed_height
+        >>> from sesmax_ocean.scenarios import Geometry, Scenario
+        >>> channel = Geometry(
+        ...     kind="rectangular",
+        ...     nx=3,
+        ...     ny=1,
+        ...     mask=jnp.array([[1.0, 1.0, 0.0]]),
+        ...     bathymetry=jnp.array([[4000.0, 100.0, 0.0]]),
+        ... )
+        >>> seabed_height("demo", Scenario("box", channel), 4000.0).tolist()
+        [[0.0, 3900.0, 0.0]]
+    """
+    geometry = scenario.geometry
+    ny, nx = geometry.ny, geometry.nx
+
+    def inside(key: str) -> np.ndarray:
+        field = np.asarray(getattr(geometry, key), dtype=float)
+        ringed = has_ghosts(f"{name}: geometry.{key}", field.shape, scenario)
+        return field[1:-1, 1:-1] if ringed else field
+
+    depth = inside("bathymetry")
+    wet = np.full((ny, nx), True) if geometry.mask is None else inside("mask") > 0.5
+    if not (depth[wet] > 0.0).all():
+        raise GeometryError(f"{name}: geometry.bathymetry is not positive on water")
+    return np.where(wet, reference - depth, 0.0)
+
+
+def over_the_seabed(model: Any, scenario: Scenario) -> Any:
+    """A model of one layer, with a stress in Pa spread over the depth at rest.
+
+    ``stress_column`` divides it by ρ₀ H, which is right over a flat bottom. Over a
+    seabed the water at rest is H − b thick, so τ / (ρ₀ H) becomes τ / (ρ₀ (H − b)̄),
+    with the mean of the two cells beside a face, as in the volume flux. On a shelf
+    that is a wind forty times stronger than the mean depth would give.
+
+    Args:
+        model: The model, with its ``wind_stress_x`` at U and ``wind_stress_y`` at V.
+        scenario: The scenario.
+
+    Returns:
+        The model, the same one if it has no seabed or no stress in Pa.
+
+    Examples:
+        In water half as deep as H the same stress pushes twice as hard:
+
+        >>> import jax.numpy as jnp
+        >>> from sesmax_ocean._src.scenarios.blocks import over_the_seabed
+        >>> from sesmax_ocean.scenarios import ForcingFields, Geometry, Scenario
+        >>> from sesmax_ocean.swm import NonlinearShallowWater2D
+        >>> box = Geometry(kind="rectangular", nx=8, ny=8, Lx=1e6, Ly=1e6)
+        >>> blowing = Scenario("box", box, forcing=ForcingFields(wind_units="Pa"))
+        >>> model = NonlinearShallowWater2D.create(
+        ...     nx=8, ny=8, mean_depth=100.0, seabed=jnp.full((10, 10), 50.0)
+        ... )
+        >>> spread = over_the_seabed(model, blowing)
+        >>> ratio = spread.wind_stress_x[4, 4] / model.wind_stress_x[4, 4]
+        >>> float(ratio)
+        2.0
+    """
+    if model.seabed is None or scenario.forcing.wind_units != "Pa":
+        return model
+    depth = model.consts.mean_depth
+    at_rest = depth - model.seabed
+
+    def spread(stress: Float[Array, "Ny Nx"], point: str) -> Float[Array, "Ny Nx"]:
+        # (H − b)̄ at the face; gridax leaves the ghost ring at zero
+        beside = interpolate(at_rest, model.grid, src="T", dst=point)
+        inside = beside > 0.0
+        return jnp.where(
+            inside, stress * depth / jnp.where(inside, beside, 1.0), stress
+        )
+
+    return eqx.tree_at(
+        lambda m: (m.wind_stress_x, m.wind_stress_y),
+        model,
+        (spread(model.wind_stress_x, "U"), spread(model.wind_stress_y, "V")),
+    )
 
 
 def layers(

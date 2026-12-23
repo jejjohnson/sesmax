@@ -9,9 +9,9 @@ A run spec names a scenario and a model; `build_ocean_run` builds the two, and t
 | From the bundle | What the scenario does with it |
 |---|---|
 | the grid and the coast | they are the model's, so the block takes no `nx` or `ny` |
-| `tau_x`, `tau_y` (Pa) | divided by ρ₀ and the depth of the layer they drive; a quasi-geostrophic model takes their curl, which is zero next to land |
+| `tau_x`, `tau_y` (Pa) | divided by ρ₀ and the depth of the layer they drive, which over a seabed is the local depth for a model of one layer; a quasi-geostrophic model takes their curl, which is zero next to land |
 | `f0`, `beta` | the bundle has f₀ at its reference latitude and the models in the middle of the domain, so it is moved there: f₀ + β (L_y / 2 − y_ref) |
-| `bathymetry` | no model has a seabed yet (sesmax#465). `scenario.grid.bottom: flat` runs without it, with its mean depth for the models of one layer; without that key the models refuse it |
+| `bathymetry` | the `seabed` of the shallow-water models, b = H − depth. A layered one refuses a basin with water no deeper than its upper layers together, because a layer cannot run dry. The quasi-geostrophic models have a flat bottom and refuse it. `scenario.grid.bottom: flat` runs any model without it, with its mean depth for the models of one layer |
 | `heat` | left out, because no model has a temperature |
 
 The shallow-water models (`nonlinear_swm`, `multilayer_nonlinear_swm`, `spherical_swm`) stop at the coast. The quasi-geostrophic ones do not hold the streamfunction constant along it, and warn of that on a real basin. On a plane they, and `reparam_multilayer_qg`, invert the vorticity on the whole rectangle, so their flow crosses land. On the sphere `spherical_qg` makes vorticity beside the coast.

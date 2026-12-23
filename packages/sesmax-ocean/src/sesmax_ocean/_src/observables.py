@@ -18,6 +18,7 @@ from sesmax_ocean._src.qg.barotropic import BarotropicQG
 from sesmax_ocean._src.qg.reparameterized import ReparameterizedQG
 from sesmax_ocean._src.spherical.qg import SphericalQG
 from sesmax_ocean._src.spherical.swm import SphericalSWM
+from sesmax_ocean._src.swm._shared import above_seabed
 from sesmax_ocean._src.swm.multilayer import MultilayerShallowWater2D
 from sesmax_ocean._src.swm.nonlinear_2d import NonlinearShallowWater2D
 
@@ -111,23 +112,20 @@ def _quasi_geostrophic(model: Model) -> dict[str, Callable[[PyTree], CField]]:
 
 
 def _shallow_water(model: Model) -> dict[str, Callable[[PyTree], CField]]:
-    """η = Σₖ hₖ − Σₖ Hₖ at T, and the top layer's u at U and v at V."""
+    """η = b + Σₖ hₖ − Σₖ Hₖ at T, and the top layer's u at U and v at V."""
     layered = isinstance(model, MultilayerShallowWater2D | ReparameterizedQG)
     # A prior on a leaf wraps it, so the rest depth is read unwrapped.
     unwrapped = paramax.unwrap(model)
-    if layered:
-        swm = unwrapped.swm if isinstance(model, ReparameterizedQG) else unwrapped
-        # Σₖ Hₖ
-        rest_depth = einx.sum("[layer]", swm.strat.H)
-    else:
-        rest_depth = unwrapped.consts.mean_depth
+    swm = unwrapped.swm if isinstance(model, ReparameterizedQG) else unwrapped
+    # Σₖ Hₖ
+    rest_depth = einx.sum("[layer]", swm.strat.H) if layered else swm.consts.mean_depth
 
     def ssh(state: PyTree) -> Float[Array, "y x"]:
         thickness = values(state.thickness)
         # Σₖ hₖ
         depth = einx.sum("[layer] y x", thickness) if layered else thickness
-        # η = Σₖ hₖ − Σₖ Hₖ
-        return depth - rest_depth
+        # η = b + Σₖ hₖ − Σₖ Hₖ
+        return above_seabed(depth, swm.seabed) - rest_depth
 
     def top(name: str) -> Read:
         def read(state: PyTree) -> Float[Array, "y x"]:
@@ -150,7 +148,8 @@ def ocean_observables(model: Model) -> dict[str, Observable]:
     the model's grid and mask, so an experiment can read it along a track.
 
     - ``"ssh"``, the sea-surface height η at T: η = f ψ₁ / g after the inversion
-      in quasi-geostrophy, η = Σₖ hₖ − Σₖ Hₖ in shallow water.
+      in quasi-geostrophy, η = b + Σₖ hₖ − Σₖ Hₖ in shallow water, over
+      a seabed of height b.
     - ``"u"``, the eastward surface velocity: u₁ = −∂ᵧψ₁, or u₁ at U.
     - ``"v"``, the northward surface velocity: v₁ = ∂ₓψ₁, or v₁ at V.
 

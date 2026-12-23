@@ -567,8 +567,8 @@ class ReparameterizedQG(SumOfTerms):
     ) -> ReparameterizedQG:
         """Convenience factory for the reparameterized QG model.
 
-        Accepts all arguments of ``MultilayerShallowWater2D.create()``
-        plus ``poisson_bc`` for the Helmholtz solver.
+        Accepts all arguments of ``MultilayerShallowWater2D.create()`` but
+        ``seabed``, plus ``poisson_bc`` for the Helmholtz solver.
 
         Note:
             The geostrophic projection uses a Dirichlet (DST) Helmholtz
