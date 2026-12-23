@@ -386,7 +386,14 @@ def _multilayer_qg(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, 
         H=H,
         g_prime=g_prime,
         **model_params(
-            name, spec, {**_FRICTION, "poisson_bc": str, "method": _vorticity_scheme}
+            name,
+            spec,
+            {
+                **_FRICTION,
+                "poisson_bc": str,
+                "method": _vorticity_scheme,
+                "keep_volume": bool,
+            },
         ),
     )
     model = _with_wind(name, model, scenario, _CURL_WIND)
@@ -540,7 +547,7 @@ def _multilayer_qg_on_mesh(
         **_mesh_box(name, scenario, options),
         H=H,
         g_prime=g_prime,
-        **model_params(name, spec, _FRICTION),
+        **model_params(name, spec, {**_FRICTION, "keep_volume": bool}),
     )
     # the wind term divides by the depth of the top layer
     model = _with_wind_on_mesh(name, model, scenario, depth=1.0)

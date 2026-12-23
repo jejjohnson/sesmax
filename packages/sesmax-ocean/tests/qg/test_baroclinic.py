@@ -414,8 +414,8 @@ class TestAdvectionScheme:
 
     @staticmethod
     def _tendency(n, scheme):
-        """−J(ψ, q + βy) of smooth fields that are odd about the walls."""
-        model = BaroclinicQG.create(nx=n, ny=n, scheme=scheme)
+        """−J(ψ, q + βy) of smooth fields that are odd about the walls, as ψ is then."""
+        model = BaroclinicQG.create(nx=n, ny=n, scheme=scheme, keep_volume=False)
         angle = jnp.arange(n + 2) * jnp.pi / n
         x, y = jnp.meshgrid(angle, angle)
         q = 1e-5 * (jnp.sin(x) * jnp.sin(2 * y) + 0.3 * jnp.sin(3 * x) * jnp.sin(y))
@@ -439,11 +439,18 @@ class TestAdvectionScheme:
         assert gaps[0] / gaps[1] == pytest.approx(2.0**order, rel=0.15)
 
     def test_only_an_upwinded_scheme_damps_the_grid_scale(self):
-        """With β = 0 Arakawa's Jacobian keeps the enstrophy of noise; WENO does not."""
+        """With β = 0 Arakawa's Jacobian keeps the enstrophy of noise; WENO does not.
+
+        Σ q² over the free nodes is kept where q = 0 on the walls.
+        """
 
         def rate(scheme):
             model = BaroclinicQG.create(
-                nx=32, ny=32, coriolis_gradient=0.0, scheme=scheme
+                nx=32,
+                ny=32,
+                coriolis_gradient=0.0,
+                scheme=scheme,
+                keep_volume=False,
             )
             noise = 1e-5 * jax.random.normal(jax.random.key(0), (3, *model.grid.shape))
             state = model.apply_boundary_conditions(

@@ -8,6 +8,7 @@ median dual.
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -39,6 +40,7 @@ from sesmax_ocean._src.qg.barotropic import (
     _is_none,
     wind_curl,
 )
+from sesmax_ocean._src.qg.coast import WallSolution, solve_walls, wall_solution
 from sesmax_ocean._src.terms import LateralViscosity, SumOfTerms, VorticityDrag
 
 
@@ -190,7 +192,9 @@ class _MeshQG(SumOfTerms):
         flux = mx.dual_flux_from_streamfunction(streamfunction, self.geometry)
         # q + βy, the total PV
         total_vorticity = einx.add(
-            "... vertex, vertex -> ... vertex", potential_vorticity, self.beta_y
+            "... vertex, vertex -> ... vertex",
+            self._with_coast(potential_vorticity),
+            self.beta_y,
         )
         # ∂ₜq = −∇·(u (q + βy))
         advection = mx.advect(
@@ -203,7 +207,7 @@ class _MeshQG(SumOfTerms):
         """The lateral viscosity, ν ∇²q."""
         return LateralViscosity(
             self.params.lateral_viscosity,
-            self._laplacian,
+            lambda field, at: self._laplacian(self._with_coast(field), at),
             fields=(("potential_vorticity", "vertex"),),
         )
 
@@ -214,6 +218,12 @@ class _MeshQG(SumOfTerms):
             field,
             jnp.asarray(self.interior, field.dtype),
         )
+
+    def _with_coast(
+        self, q: Float[Array, "*layer vertex"]
+    ) -> Float[Array, "*layer vertex"]:
+        """q with the PV that the tendency reads on the coast: q itself here."""
+        return q
 
     def _curl_of_flow(
         self, psi: Float[Array, "*layer vertex"]
@@ -523,15 +533,18 @@ class BaroclinicMeshQG(_MeshQG):
     ∂ₜqₖ = −∇·(uₖ (qₖ + βy)) + ν ∇²qₖ in each layer k, plus the wind τ₀ F / H₁ on the
     top layer and the drag −κ ζ_K on the bottom one, with q = (∇² − f₀² A) ψ. It is
     the equation of `BaroclinicQG` on a basin of any shape, whose coast, that of its
-    islands too, has ψ = 0 and q = 0 (free slip).
+    islands too, is free slip.
 
     Algorithm:
         1. Project the PV on the vertical modes: q̃ = C_lm q.
         2. Solve per mode m: (G + f₀² λₘ W) ψ̃ₘ = −W q̃ₘ, with ψ̃ = 0 on the coast, G
            the stiffness matrix of the cotangent weights and W the areas around the
            vertices.
-        3. Project back on the layers, ψ = C_ml ψ̃.
-        4. Sum the terms, the drag reading the same ψ, and hold the coast.
+        3. Add to each mode the constant on the coast that keeps the volume of every
+           layer, ∫ ψ̃ₘ dA = 0, as `BaroclinicQG` does. The coast is one body of water's,
+           so ψₖ is one number on it.
+        4. Project back on the layers, ψ = C_ml ψ̃.
+        5. Sum the terms, the drag reading the same ψ, and hold the coast.
 
     The inversion is that of `BarotropicMeshQG`, a sparse LU on the host per mode, with
     the same limits. f₀ is read at every call, so ``grad`` reaches it.
@@ -545,6 +558,8 @@ class BaroclinicMeshQG(_MeshQG):
         wind_forcing: F, the normalised curl of the wind stress, at the vertices.
         modal: Precomputed modal transform.
         strat: Stratification profile.
+        walls: The solution that is one on the coast, with which the inversion keeps
+            the volume of each layer, or ``None`` for ψ = 0 on the coast.
 
     Examples:
         The wind reaches only the top layer:
@@ -571,25 +586,24 @@ class BaroclinicMeshQG(_MeshQG):
     consts: BaroclinicQGPhysConsts
     modal: ModalTransform = eqx.field(kw_only=True)
     strat: StratificationProfile = eqx.field(kw_only=True)
+    walls: WallSolution | None = eqx.field(kw_only=True, default=None)
 
     @property
     def helmholtz_lambdas(self) -> Float[Array, " mode"]:
         """f₀² λₘ, the modal eigenvalues λₘ scaled by ``consts.coriolis_parameter``."""
         return self.consts.coriolis_parameter**2 * self.modal.eigenvalues
 
-    def _invert_pv(
-        self, q: Float[Array, "layer vertex"]
-    ) -> Float[Array, "layer vertex"]:
-        """The streamfunction of each layer's PV anomaly, zero on the coast."""
+    def _solve_modes(
+        self, q: Float[Array, "mode vertex"], lambdas: Float[Array, " mode"]
+    ) -> Float[Array, "mode vertex"]:
+        """ψ̃ₘ of (∇² − f₀² λₘ) ψ̃ₘ = q̃ₘ, zero on the coast."""
         import meshax as mx
         from meshax import solvers
 
-        # q̃ = C_lm q
-        modal_vorticity = self.modal.to_modal(q)
         # −W q̃
         source = -einx.multiply(
             "mode vertex, vertex -> mode vertex",
-            modal_vorticity,
+            q,
             jnp.asarray(self.geometry.vertex_area, q.dtype),
         )
         modes = []
@@ -597,7 +611,7 @@ class BaroclinicMeshQG(_MeshQG):
             # G + f₀² λₘ W, with ψ̃ = 0 on the coast
             operator = solvers.helmholtz_operator(
                 self.geometry,
-                shift=self.helmholtz_lambdas[index],
+                shift=lambdas[index],
                 boundary={COAST: mx.Dirichlet(0.0)},
             )
             # (G + f₀² λₘ W) ψ̃ₘ = −W q̃ₘ
@@ -606,8 +620,47 @@ class BaroclinicMeshQG(_MeshQG):
                     operator, source[index], solver=solvers.HostLU()
                 )
             )
+        return jnp.stack(modes)
+
+    def _invert_pv(
+        self, q: Float[Array, "layer vertex"]
+    ) -> Float[Array, "layer vertex"]:
+        """The streamfunction of each layer's PV anomaly, constant on the coast."""
+        lambdas = self.helmholtz_lambdas
+        # q̃ = C_lm q
+        modal_streamfunction = self._solve_modes(self.modal.to_modal(q), lambdas)
+        if self.walls is not None:
+            homogeneous = wall_solution(self, lambdas)
+            area = jnp.asarray(self.geometry.vertex_area, q.dtype)
+
+            def integral(field: Float[Array, "mode vertex"]) -> Float[Array, " mode"]:
+                return einx.dot("mode vertex, vertex -> mode", field, area)
+
+            # αₘ = −∫ ψ̃ₘ dA / ∫ hₘ dA
+            wall_value = -integral(modal_streamfunction) / integral(homogeneous)
+            # ψ̃ₘ + αₘ hₘ
+            modal_streamfunction = modal_streamfunction + einx.multiply(
+                "mode, mode vertex -> mode vertex", wall_value, homogeneous
+            )
         # ψ = C_ml ψ̃
-        return self.modal.to_layer(jnp.stack(modes))
+        return self.modal.to_layer(modal_streamfunction)
+
+    def _with_coast(
+        self, q: Float[Array, "layer vertex"]
+    ) -> Float[Array, "layer vertex"]:
+        """q with qₖ = −f₀² Σⱼ Aₖⱼ ψⱼ on the coast, where ζ = 0."""
+        if self.walls is None:
+            return q
+        streamfunction = self._streamfunction(q)
+        # −f₀² λₘ ψ̃ₘ
+        stretching = self.modal.to_layer(
+            einx.multiply(
+                "mode, mode vertex -> mode vertex",
+                -self.helmholtz_lambdas,
+                self.modal.to_modal(streamfunction),
+            )
+        )
+        return jnp.where(self.interior > 0.0, q, stretching)
 
     @property
     def wind(self) -> ForcingTerm:
@@ -665,6 +718,7 @@ class BaroclinicMeshQG(_MeshQG):
         bottom_drag: float = 0.0,
         wind_amplitude: float = 0.0,
         wind_profile: str = "doublegyre",
+        keep_volume: bool = True,
     ) -> BaroclinicMeshQG:
         """Convenience factory.
 
@@ -681,6 +735,8 @@ class BaroclinicMeshQG(_MeshQG):
             wind_amplitude: The amplitude τ₀ of the wind forcing.
             wind_profile: The profile F of the curl of the wind stress, as in
                 :meth:`BarotropicMeshQG.create`.
+            keep_volume: Whether the inversion keeps the volume of each layer.
+                ``False`` has ψ = 0 on the coast.
 
         Returns:
             A ``BaroclinicMeshQG`` model instance.
@@ -705,7 +761,7 @@ class BaroclinicMeshQG(_MeshQG):
                 f"{len(g_prime)}"
             )
         strat = StratificationProfile.from_layers(H=list(H), g_prime=list(g_prime))
-        return BaroclinicMeshQG(
+        model = BaroclinicMeshQG(
             **BaroclinicMeshQG._of(mesh, wind_profile),
             params=BaroclinicQGParams(
                 lateral_viscosity=as_parameter(lateral_viscosity),
@@ -720,3 +776,8 @@ class BaroclinicMeshQG(_MeshQG):
             modal=ModalTransform.from_stratification(strat, coriolis_parameter),
             strat=strat,
         )
+        if not keep_volume:
+            return model
+        lambdas = model.helmholtz_lambdas
+        walls = WallSolution(solve_walls(model, lambdas), lambdas)
+        return dataclasses.replace(model, walls=walls)

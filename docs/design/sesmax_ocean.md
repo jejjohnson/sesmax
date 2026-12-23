@@ -187,6 +187,7 @@ Each layer is then advected as in the barotropic model, with the wind on the top
 ```
 
 The formulation follows MQGeometry ([Thiry et al., 2024a](https://doi.org/10.5194/gmd-17-1749-2024)).
+So does the condition on the walls: ψ is one number per layer there, which varies in time so that $\int \tilde\psi_ m \, dA = 0$ for each mode $m$, and every layer keeps its volume.
 
 ### Shallow water
 

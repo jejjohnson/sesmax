@@ -64,7 +64,7 @@ def _stretching(model: Any) -> np.ndarray:
 
 def test_the_inversion_is_that_of_the_matrix_of_the_water() -> None:
     """(∇² − f₀² A) ψ = q vertex by vertex, by a dense solve that knows no modes."""
-    model = _around_an_island()
+    model = _around_an_island(keep_volume=False)
     q = np.asarray(_random(model).potential_vorticity)
     wet = np.asarray(model.interior) > 0.0
     laplacian = np.asarray(mx.laplacian(np.eye(wet.size), model.geometry, at="vertex"))
@@ -77,6 +77,27 @@ def test_the_inversion_is_that_of_the_matrix_of_the_water() -> None:
     psi = np.asarray(model._invert_pv(jnp.asarray(q)))
     np.testing.assert_allclose(psi[:, wet], expected, rtol=1e-8, atol=1e-6)
     assert not psi[:, ~wet].any()
+
+
+def test_the_inversion_keeps_the_volumes() -> None:
+    """∫ ψₖ dA = 0, ψₖ is one number on the coasts, and q is still the PV of ψ."""
+    model = _around_an_island()
+    q = _random(model).potential_vorticity
+    psi = model._invert_pv(q)
+    area = np.asarray(model.geometry.vertex_area)
+    volumes, size = (
+        np.abs(psi * area).sum(1) if a else np.abs((psi * area).sum(1)) for a in (0, 1)
+    )
+    assert np.all(volumes < 1e-11 * size)
+    wet = np.asarray(model.interior) > 0.0
+    coast = np.asarray(psi)[:, ~wet]
+    np.testing.assert_allclose(coast, np.broadcast_to(coast[:, :1], coast.shape))
+    assert np.abs(coast).min() > 0.0
+    stretching = _stretching(model) @ np.asarray(psi)
+    pv = np.asarray(mx.laplacian(psi, model.geometry, at="vertex")) - stretching
+    np.testing.assert_allclose(pv[:, wet], q[:, wet], rtol=1e-6, atol=1e-13)
+    # on the coast ζ = 0, which is what the tendency reads
+    np.testing.assert_allclose(model._with_coast(q)[:, ~wet], -stretching[:, ~wet])
 
 
 def test_the_advection_moves_vorticity_and_makes_none() -> None:

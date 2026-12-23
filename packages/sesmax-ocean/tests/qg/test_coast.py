@@ -45,8 +45,11 @@ def _random(model: BaroclinicQG) -> BaroclinicQGState:
 
 
 def test_the_inversion_is_that_of_the_matrix_of_the_water() -> None:
-    """(∇² − f₀² A) ψ = q node by node, by a dense solve that knows no modes."""
-    model = BaroclinicQG.create(**SIZE, mask=_island())
+    """(∇² − f₀² A) ψ = q node by node, by a dense solve that knows no modes.
+
+    With ψ = 0 on the coasts; `test_layer_volume` has the constant that is not 0.
+    """
+    model = BaroclinicQG.create(**SIZE, mask=_island(), keep_volume=False)
     q = np.asarray(_random(model).potential_vorticity)
     wet = np.asarray(model.mask.wet(at="X", kind="strict")) > 0.5
     nodes = np.argwhere(wet)
@@ -126,7 +129,7 @@ def test_weno_beside_a_coast() -> None:
 def test_the_dynamics_do_no_work_beside_a_coast() -> None:
     """d/dt of −½ Σ H ψ q is zero under the Jacobian without β, wind and friction."""
     model = BaroclinicQG.create(
-        **SIZE, mask=_island(), coriolis_gradient=0.0, scheme=None
+        **SIZE, mask=_island(), coriolis_gradient=0.0, scheme=None, keep_volume=False
     )
     state = _random(model)
     rate = model.dynamics(0.0, state).potential_vorticity

@@ -55,6 +55,7 @@ def _largest(budget) -> float:
 def test_the_rings_sum_to_the_energy_in_physical_space() -> None:
     model, state, budget = _budget()
     psi = model.diagnose(state).streamfunction
+    psi = psi - psi[:, :1, :1]  # from the walls
     weights = model.strat.H / model.strat.H.sum()
     area = model.grid.spacing("x") * model.grid.spacing("y")
     energy = (

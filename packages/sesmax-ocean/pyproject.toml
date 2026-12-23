@@ -29,6 +29,8 @@ dependencies = [
     "equinox>=0.13.8",
     # Reductions, contractions and broadcasts by named axes (the house style).
     "einx>=0.4.3",
+    # The pieces of water that land cuts apart.
+    "scipy>=1.14",
     "paramax>=0.0.5",
     # The thickness of thin layers at rest.
     "optimistix>=0.1",
