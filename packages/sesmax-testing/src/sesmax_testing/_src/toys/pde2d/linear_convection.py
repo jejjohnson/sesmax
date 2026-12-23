@@ -91,6 +91,11 @@ class LinearConvection2D(Model):
             lambda u: self.params.cy * u,
             self.ops.interpolate(state.u, src="T", dst="V"),
         )
+        # The interpolations leave the ghost faces at zero, and the first cells
+        # read the ones before them. A masked domain is not periodic here.
+        if self.mask is None:
+            flux_x = fill_ghosts(flux_x, self.grid, PERIODIC, stagger="U")
+            flux_y = fill_ghosts(flux_y, self.grid, PERIODIC, stagger="V")
         du_dt = each(
             lambda fx, fy: -(fx + fy),
             self.ops.difference(flux_x, axis="x", src="U", dst="T"),
