@@ -15,6 +15,7 @@ from gridax import apply_mask
 
 from sesmax_core.component import AssertionFailedError
 from sesmax_ocean._src.eval import pv_unknowns
+from sesmax_ocean._src.qg.mesh import BarotropicMeshQG
 
 
 def check_pv_inversion(spec: object | None, model: Any, *, tol: float = 1e-3) -> None:
@@ -49,13 +50,17 @@ def check_pv_inversion(spec: object | None, model: Any, *, tol: float = 1e-3) ->
             f"pv_inversion: {type(model).__name__!r} is no barotropic QG model, with "
             "q = laplacian(psi)"
         )
-    grid = model.grid
-    q = jnp.zeros((grid.Ny, grid.Nx))
-    inside = pv_unknowns(model)
-    q = q.at[inside].set(jax.random.normal(jax.random.key(0), q[inside].shape))
-    if model.mask is not None:
-        q = apply_mask(q, model.mask, at="T")
-    undone = model.ops.laplacian(invert(q), at="T")
+    if isinstance(model, BarotropicMeshQG):
+        inside = model.interior > 0.0
+        q = jax.random.normal(jax.random.key(0), inside.shape) * inside
+        undone = model._laplacian(invert(q), "vertex")
+    else:
+        q = jnp.zeros((model.grid.Ny, model.grid.Nx))
+        inside = pv_unknowns(model)
+        q = q.at[inside].set(jax.random.normal(jax.random.key(0), q[inside].shape))
+        if model.mask is not None:
+            q = apply_mask(q, model.mask, at="T")
+        undone = model.ops.laplacian(invert(q), at="T")
     residual = float(jnp.linalg.norm((undone - q)[inside]) / jnp.linalg.norm(q))
     if not residual <= tol:
         raise AssertionFailedError(

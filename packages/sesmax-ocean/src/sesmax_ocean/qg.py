@@ -2,9 +2,10 @@
 
 :class:`BarotropicQG` and :class:`BaroclinicQG` step a potential vorticity on
 T-points and invert it for the streamfunction, ∇²ψ = q for one layer and mode by
-mode for several. :class:`ReparameterizedQG` steps the thickness and the velocity
-of :class:`sesmax_ocean.swm.MultilayerShallowWater2D` and projects them onto
-geostrophic balance. :func:`spectral_energy_budget` splits the energy of a layered
+mode for several. :class:`BarotropicMeshQG` is the one-layer model on a triangle
+mesh, with a value per vertex. :class:`ReparameterizedQG` steps the thickness and
+the velocity of :class:`sesmax_ocean.swm.MultilayerShallowWater2D` and projects them
+onto geostrophic balance. :func:`spectral_energy_budget` splits the energy of a layered
 state by wavenumber and says which terms change it, with what they leave over.
 """
 
@@ -25,6 +26,11 @@ from sesmax_ocean._src.qg.barotropic import (
     BarotropicQGState,
 )
 from sesmax_ocean._src.qg.budget import EnergyBudget, spectral_energy_budget
+from sesmax_ocean._src.qg.mesh import (
+    BarotropicMeshQG,
+    BarotropicMeshQGDiagnostics,
+    BarotropicMeshQGState,
+)
 from sesmax_ocean._src.qg.reparameterized import (
     ReparameterizedQG,
     ReparamQGDiagnostics,
@@ -37,6 +43,9 @@ __all__ = [
     "BaroclinicQGParams",
     "BaroclinicQGPhysConsts",
     "BaroclinicQGState",
+    "BarotropicMeshQG",
+    "BarotropicMeshQGDiagnostics",
+    "BarotropicMeshQGState",
     "BarotropicQG",
     "BarotropicQGDiagnostics",
     "BarotropicQGParams",

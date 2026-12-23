@@ -18,7 +18,9 @@ from sesmax_ocean.scenarios import build_ocean_run
 
 def test_every_config_is_compared() -> None:
     stems = {path.stem for path in CONFIG_DIRECTORY.glob("*.yaml")}
-    assert stems == set(CONFIGS)
+    # a mesh depends on Qhull's triangles: tests/qg/test_mesh.py holds that model to
+    # the one on a grid instead
+    assert stems == set(CONFIGS) | {"doublegyre_bt_qg_mesh"}
 
 
 @pytest.mark.parametrize("name", list(CONFIGS))

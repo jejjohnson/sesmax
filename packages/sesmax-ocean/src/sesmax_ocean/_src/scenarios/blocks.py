@@ -230,7 +230,7 @@ def has_ghosts(label: str, shape: tuple[int, ...], scenario: Scenario) -> bool:
         >>> has_ghosts("demo", (4, 8), box), has_ghosts("demo", (6, 10), box)
         (False, True)
     """
-    ny, nx = scenario.geometry.ny, scenario.geometry.nx
+    ny, nx = scenario.geometry.cells
     if shape not in ((ny, nx), (ny + 2, nx + 2)):
         raise GeometryError(
             f"{label} has shape {shape}; expected the interior {(ny, nx)} or the grid "
@@ -300,7 +300,7 @@ def seabed_height(name: str, scenario: Scenario, reference: float) -> np.ndarray
         [[0.0, 3900.0, 0.0]]
     """
     geometry = scenario.geometry
-    ny, nx = geometry.ny, geometry.nx
+    ny, nx = geometry.cells
 
     def inside(key: str) -> np.ndarray:
         field = np.asarray(getattr(geometry, key), dtype=float)

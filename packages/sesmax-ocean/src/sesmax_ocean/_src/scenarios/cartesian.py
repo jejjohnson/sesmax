@@ -12,6 +12,7 @@ from typing import Any
 import einx
 import equinox as eqx
 import jax.numpy as jnp
+import numpy as np
 from gridax import Mask2D
 from jaxtyping import Array, Float
 
@@ -22,8 +23,10 @@ from sesmax_ocean._src.initial_conditions import (
     random_vorticity,
     zonal_jet,
 )
+from sesmax_ocean._src.meshes import basin_mesh
 from sesmax_ocean._src.qg.baroclinic import BaroclinicQG, BaroclinicQGState
 from sesmax_ocean._src.qg.barotropic import BarotropicQG, BarotropicQGState
+from sesmax_ocean._src.qg.mesh import BarotropicMeshQG, BarotropicMeshQGState
 from sesmax_ocean._src.qg.reparameterized import ReparameterizedQG
 from sesmax_ocean._src.scenarios.blocks import (
     has_ghosts,
@@ -33,6 +36,7 @@ from sesmax_ocean._src.scenarios.blocks import (
     model_params,
     no_layers,
     over_the_seabed,
+    read,
     refuse_unread,
     scheme,
     seabed_height,
@@ -40,7 +44,12 @@ from sesmax_ocean._src.scenarios.blocks import (
     stress_column,
     wind_profile,
 )
-from sesmax_ocean._src.scenarios.types import WITH_SCHEME, ModelEntry, Scenario
+from sesmax_ocean._src.scenarios.types import (
+    WITH_MESH,
+    WITH_SCHEME,
+    ModelEntry,
+    Scenario,
+)
 from sesmax_ocean._src.swm.multilayer import (
     MultilayerShallowWater2D,
     MultilayerSW2DState,
@@ -103,6 +112,15 @@ def _box(
         raise GeometryError(
             f"{name} requires a Cartesian geometry, with Lx and Ly; got "
             f"kind={geometry.kind!r}"
+        )
+    if geometry.coastline is not None:
+        raise GeometryError(
+            f"{name}: a grid does not follow a coastline; use discretization.kind="
+            "'mesh', or leave out scenario.grid.coastline for the whole box"
+        )
+    if geometry.nx is None or geometry.ny is None:
+        raise ConfigurationError(
+            f"{name}: missing the cells ['nx', 'ny'], which discretization gives"
         )
     names = scenario.covariates().names
     refuse_unread(name, scenario, seabed=reference is not None)
@@ -402,6 +420,40 @@ def _barotropic_qg(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, 
     return model, _no_vorticity(model)
 
 
+def _barotropic_qg_on_mesh(
+    scenario: Scenario, spec: Mapping[str, Any], options: Mapping[str, Any]
+) -> tuple[Model, State]:
+    name = "barotropic_qg"
+    no_layers(name, spec)
+    starts_from(name, scenario, "at_rest")
+    refuse_unread(name, scenario, seabed=False)
+    geometry = scenario.geometry
+    if geometry.nx is not None or geometry.ny is not None:
+        raise ConfigurationError(
+            f"{name}: scenario.grid has cells, nx and ny, and the discretization is a "
+            "mesh; give its spacing in discretization.coast instead"
+        )
+    spacing = read("discretization", options, dict.fromkeys(WITH_MESH["mesh"], float))
+    if "coast" not in spacing:
+        raise ConfigurationError(
+            "discretization: a mesh needs coast, the length of an edge near the coast "
+            "in metres"
+        )
+    coastline = geometry.coastline
+    if coastline is None:
+        Lx, Ly = geometry.Lx, geometry.Ly
+        coastline = np.array([[0.0, 0.0], [Lx, 0.0], [Lx, Ly], [0.0, Ly]])
+    model = BarotropicMeshQG.create(
+        basin_mesh(coastline, **spacing),
+        coriolis_parameter=scenario.constants.coriolis_parameter,
+        coriolis_gradient=scenario.constants.coriolis_gradient,
+        **scenario.forcing_params,
+        **model_params(name, spec, _FRICTION),
+    )
+    q = jnp.zeros_like(model.y_offset)
+    return model, BarotropicMeshQGState(potential_vorticity=q)
+
+
 def _random_vorticity(
     name: str, scenario: Scenario, model: Any
 ) -> Float[Array, "Ny Nx"]:
@@ -485,6 +537,8 @@ CARTESIAN = (
         True,
         _barotropic_qg,
         _barotropic_qg_nondimensional,
+        discretizations=WITH_MESH,
+        build_on_mesh=_barotropic_qg_on_mesh,
     ),
     ModelEntry(
         "multilayer_nonlinear_swm",

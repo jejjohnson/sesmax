@@ -75,6 +75,11 @@ class TestCFL:
         with pytest.raises(AssertionFailedError, match="dx_min     = 1000"):
             check_cfl(shallow_water(), _box(1e4, 1e3), wave_speed_m_per_s=100.0)
 
+    def test_a_model_without_a_grid_gives_its_smallest_spacing(self) -> None:
+        mesh = SimpleNamespace(smallest_spacing=1000.0)
+        with pytest.raises(AssertionFailedError, match="dx_min     = 1000"):
+            check_cfl(shallow_water(), mesh, wave_speed_m_per_s=100.0)
+
     def test_a_line_has_one_axis(self) -> None:
         model = SimpleNamespace(grid=CartesianCGrid1D.from_interior(8, 8e3))
         with pytest.raises(AssertionFailedError, match="dx_min     = 1000"):

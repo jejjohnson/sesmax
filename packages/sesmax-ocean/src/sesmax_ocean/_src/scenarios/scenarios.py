@@ -5,11 +5,16 @@ Moved from somax 9cb19b3: ``somax/_src/cli/scenarios/``.
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Mapping
 from functools import partial
 from typing import Any, get_args
 
+import numpy as np
+from jaxtyping import Float
+
 from sesmax_ocean._src.errors import ConfigurationError, UnknownNameError
+from sesmax_ocean._src.meshes import ellipse
 from sesmax_ocean._src.scenarios.basins import real_basin
 from sesmax_ocean._src.scenarios.blocks import known, read
 from sesmax_ocean._src.scenarios.types import (
@@ -23,12 +28,68 @@ from sesmax_ocean._src.scenarios.types import (
 )
 
 
+def _box(where: str, block: Mapping[str, Any]) -> Geometry:
+    """A box, or a basin inside a coastline, from a ``scenario.grid`` block.
+
+    Raises:
+        ConfigurationError: If a key or the coastline is unknown, one of ``nx`` and
+            ``ny`` is given without the other, or a coastline of corners comes with
+            lengths.
+    """
+    grid = read(
+        f"{where}.grid",
+        block,
+        {"nx": int, "ny": int, "Lx": float, "Ly": float, "coastline": _coastline},
+    )
+    missing = sorted({"nx", "ny"} - set(grid))
+    if len(missing) == 1:
+        raise ConfigurationError(
+            f"{where}: missing the cells {missing}, which discretization gives"
+        )
+    line = grid.pop("coastline", "box")
+    if not isinstance(line, str):
+        if given := sorted({"Lx", "Ly"} & set(grid)):
+            raise ConfigurationError(
+                f"{where}.grid: the corners of the coastline give the size of the "
+                f"basin, so leave out {given}"
+            )
+        Lx, Ly = np.ptp(line[:, 0]).item(), np.ptp(line[:, 1]).item()
+        return Geometry("rectangular", **grid, Lx=Lx, Ly=Ly, coastline=line)
+    grid = {"Lx": 1.0e6, "Ly": 1.0e6} | grid
+    corners = ellipse(grid["Lx"], grid["Ly"]) if line == "ellipse" else None
+    return Geometry("rectangular", **grid, coastline=corners)
+
+
+def _coastline(value: Any) -> str | Float[np.ndarray, "corner 2"]:
+    """``"box"``, ``"ellipse"``, or corners as an array.
+
+    Raises:
+        ConfigurationError: If it is something else.
+    """
+    if isinstance(value, str) and value in ("box", "ellipse"):
+        return value
+    corners = np.empty((0, 2))
+    if not isinstance(value, str):
+        # corners of unequal length make no array
+        with contextlib.suppress(TypeError, ValueError):
+            corners = np.asarray(value, dtype=float)
+    if corners.ndim != 2 or corners.shape[0] < 3 or corners.shape[1] != 2:
+        raise ConfigurationError(
+            "scenario.grid.coastline is 'box', 'ellipse' or a list of three corners "
+            f"[x, y] or more, got {value!r}"
+        )
+    return corners
+
+
 def double_gyre(params: Mapping[str, Any]) -> Scenario:
     """A rectangular basin, driven by the curl of an idealised wind.
 
     Args:
-        params: The ``scenario`` block of a run spec: ``grid`` with ``nx`` and
-            ``ny``, and ``Lx`` and ``Ly`` (10⁶ m each unless given); ``consts``
+        params: The ``scenario`` block of a run spec: ``grid`` with ``Lx`` and
+            ``Ly`` (10⁶ m each unless given), and ``nx`` and ``ny`` for a run on a
+            grid or, for a run on a mesh, a ``coastline`` (``"box"`` unless given,
+            ``"ellipse"``, or a list of corners ``[x, y]`` in metres, which takes
+            the place of ``Lx`` and ``Ly``); ``consts``
             with any of ``coriolis_parameter``, ``coriolis_gradient``,
             ``reference_density`` and ``gravity``; ``forcing`` with any
             of ``wind_amplitude`` and ``wind_profile``; and ``initial_condition``
@@ -39,8 +100,8 @@ def double_gyre(params: Mapping[str, Any]) -> Scenario:
         The scenario.
 
     Raises:
-        ConfigurationError: If a key or the initial condition is unknown, or ``nx``
-            or ``ny`` is missing.
+        ConfigurationError: If a key, the coastline or the initial condition is
+            unknown, or one of ``nx`` and ``ny`` is missing.
 
     Examples:
         >>> from sesmax_ocean._src.scenarios.scenarios import double_gyre
@@ -57,15 +118,7 @@ def double_gyre(params: Mapping[str, Any]) -> Scenario:
         ConfigurationError: double_gyre: scenario: missing the cells ['ny']
     """
     where = "double_gyre: scenario"
-    grid = read(
-        f"{where}.grid",
-        params.get("grid", {}),
-        {"nx": int, "ny": int, "Lx": float, "Ly": float},
-    )
-    if missing := sorted({"nx", "ny"} - set(grid)):
-        raise ConfigurationError(
-            f"{where}: missing the cells {missing}, which discretization gives"
-        )
+    geometry = _box(where, params.get("grid", {}))
     consts = read(
         f"{where}.consts",
         params.get("consts", {}),
@@ -94,7 +147,7 @@ def double_gyre(params: Mapping[str, Any]) -> Scenario:
         )
     return Scenario(
         name="double_gyre",
-        geometry=Geometry(kind="rectangular", **{"Lx": 1.0e6, "Ly": 1.0e6} | grid),
+        geometry=geometry,
         constants=Constants(**consts),
         initial_condition=InitialCondition(kind, dict(initial.get("params", {}))),
         forcing_params=forcing,

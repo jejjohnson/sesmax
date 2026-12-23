@@ -1115,7 +1115,7 @@ These subjects touch simulation and are taught elsewhere, on purpose.
 - **Taught in the [data assimilation series](https://jejjohnson.github.io/vardax/notebooks/tutorials/):** fitting a model to observations, with a window or with an ensemble.
 - **Taught in the [optimisation series](https://jejjohnson.github.io/argminax/tutorials/):** the solvers behind every fit.
 - **Taught in the [Gaussian-process series](https://jejjohnson.github.io/pyrox/tutorials/):** priors on fields.
-- **Not planned:** a full three-dimensional ocean or atmosphere, clouds and radiation, and breaking waves. sesmax has no model on triangles, and none is planned; [meshax](https://jejjohnson.github.io/meshax/quasi-geostrophic/) has a small one of its own.
+- **Not planned:** a full three-dimensional ocean or atmosphere, clouds and radiation, and breaking waves. One sesmax model runs on triangles, one-layer QG (`BarotropicMeshQG`), and no notebook on it is planned; the [guide of meshax](https://jejjohnson.github.io/meshax/quasi-geostrophic/) builds a similar one step by step.
 
 (pib-build-list)=
 ## What has to be built first

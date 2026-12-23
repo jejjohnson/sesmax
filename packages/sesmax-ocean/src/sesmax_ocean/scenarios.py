@@ -2,7 +2,7 @@
 
 A scenario is a geometry, its constants, its forcing and the shape of its initial
 condition; a model is the equations on a state; the discretization is how the
-domain is cut up, today a grid. :func:`build_ocean_run` builds a run from the three
+domain is cut up, a grid or a mesh. :func:`build_ocean_run` builds a run from the three
 blocks of a run spec, and :func:`check_compatible` says whether they go
 together. ``SCENARIOS`` and ``MODELS`` hold the entries by name.
 """

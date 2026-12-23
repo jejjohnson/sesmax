@@ -174,7 +174,11 @@ def _gridded(model: str, **discretization: Any) -> dict[str, Any]:
 def test_every_model_runs_on_a_grid() -> None:
     for name, entry in MODELS.items():
         options = ("nx", "ny", "scheme") if name in SCHEMED else ("nx", "ny")
-        assert dict(entry.discretizations) == {"grid": options}
+        kinds = {"grid": options}
+        if name == "barotropic_qg":
+            kinds["mesh"] = ("coast", "offshore", "band")
+        assert dict(entry.discretizations) == kinds
+        assert (entry.build_on_mesh is not None) == ("mesh" in kinds)
         hash(entry)
 
 
@@ -192,8 +196,8 @@ def test_the_grid_in_its_old_places_makes_the_same_run() -> None:
 
 
 def test_an_unknown_discretization_is_an_error() -> None:
-    with pytest.raises(KeyError, match=r"unknown discretization 'mesh'.*grid"):
-        build_ocean_run(_gridded("barotropic_qg", kind="mesh", nx=16, ny=16))
+    with pytest.raises(KeyError, match=r"unknown discretization 'cubes'.*grid.*mesh"):
+        build_ocean_run(_gridded("barotropic_qg", kind="cubes", nx=16, ny=16))
 
 
 def test_a_model_is_refused_a_discretization_it_does_not_run_on() -> None:
@@ -208,6 +212,7 @@ def test_a_model_is_refused_a_discretization_it_does_not_run_on() -> None:
     [
         ({"nx": 16, "ny": 16, "scheme": "weno5"}, "'barotropic_qg' reads no.*scheme"),
         ({"nx": 16}, "missing the cells.*ny.*discretization"),
+        ({}, "missing the cells.*nx.*ny.*discretization"),
     ],
 )
 def test_a_wrong_grid_is_refused(discretization: dict[str, Any], message: str) -> None:

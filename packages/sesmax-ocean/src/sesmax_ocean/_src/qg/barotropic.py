@@ -55,6 +55,33 @@ def _is_none(x: object) -> bool:
     return x is None
 
 
+def wind_curl(
+    profile: str, northward: Float[Array, "*points"], length: float
+) -> Float[Array, "*points"]:
+    """F, the normalised curl of an idealised wind stress.
+
+    Args:
+        profile: ``"single"`` for sin(πy / L_y); any other name gives the double
+            gyre, −sin(2πy / L_y).
+        northward: y, the distance from the southern end of the basin (m).
+        length: L_y, the extent of the basin in y (m).
+
+    Returns:
+        F at the points of ``northward``.
+
+    Examples:
+        >>> import jax.numpy as jnp
+        >>> from sesmax_ocean._src.qg.barotropic import wind_curl
+        >>> wind_curl("doublegyre", jnp.array([0.25, 0.75]), 1.0).tolist()
+        [-1.0, 1.0]
+    """
+    if profile == "single":
+        # F = sin(πy / L_y)
+        return jnp.sin(jnp.pi * northward / length)
+    # F = −sin(2πy / L_y), the double gyre
+    return -jnp.sin(2.0 * jnp.pi * northward / length)
+
+
 class BarotropicQGState(State):
     """State for the barotropic quasi-geostrophic model.
 
@@ -602,13 +629,7 @@ class BarotropicQG(SumOfTerms):
         # y − y₀, which consts.coriolis_gradient multiplies
         y_offset = y_points - Ly / 2.0
 
-        # F, the normalised curl of the wind stress
-        if wind_profile == "single":
-            # F = sin(πy / L_y)
-            wind_forcing = jnp.sin(jnp.pi * y_points / Ly)
-        else:
-            # F = −sin(2πy / L_y), the double gyre
-            wind_forcing = -jnp.sin(2.0 * jnp.pi * y_points / Ly)
+        wind_forcing = wind_curl(wind_profile, y_points, Ly)
 
         return BarotropicQG(
             params=params,

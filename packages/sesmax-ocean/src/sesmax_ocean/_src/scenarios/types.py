@@ -3,7 +3,8 @@
 A *scenario* is what we simulate: the geometry, the constants, the forcing and the
 shape of the initial condition. A *model* is the equations, on its state. The
 *discretization* is how the domain is cut up. The builder of a model on a grid reads
-a scenario built on the cells of that grid and the ``model`` block of a run spec.
+a scenario built on the cells of that grid and the ``model`` block of a run spec;
+the builder of a model on a mesh reads a scenario with a coastline and no cells.
 
 Moved from somax 9cb19b3: ``somax/_src/cli/scenarios/_types.py`` and
 ``somax/_src/cli/models_registry/_types.py``.
@@ -16,16 +17,18 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, Literal
 
+import numpy as np
 from jaxtyping import Array, Float
 
 from sesmax_core import Covariates, Model, State
+from sesmax_ocean._src.errors import GeometryError
 
 
 _EMPTY: Mapping[str, Any] = MappingProxyType({})
 
 GeometryKind = Literal["rectangular", "spherical_cap", "real_basin"]
 Coordinates = Literal["cartesian", "spherical"]
-DiscretizationKind = Literal["grid"]
+DiscretizationKind = Literal["grid", "mesh"]
 InitialConditionKind = Literal["at_rest", "jet", "gaussian_eddy", "random_vorticity"]
 
 
@@ -36,8 +39,9 @@ class Geometry:
     Attributes:
         kind: ``"rectangular"`` for a box, ``"real_basin"`` for a Cartesian basin
             with coasts, ``"spherical_cap"`` for a band of the sphere.
-        nx: Interior cells in x.
-        ny: Interior cells in y.
+        nx: Interior cells in x, or ``None`` where the domain is not cut into the
+            cells of a grid.
+        ny: Interior cells in y, or ``None``.
         Lx: Length L_x in x (m), for a Cartesian geometry.
         Ly: Length L_y in y (m), for a Cartesian geometry.
         lon_bounds: Longitudes (degrees), for a spherical geometry.
@@ -46,6 +50,8 @@ class Geometry:
         bathymetry: The depth (m), positive down, on the interior T-points.
         mean_depth: The mean depth of the water (m), for a model of one layer: all
             of it over a flat bottom, and what a seabed is counted from.
+        coastline: The corners of the coast in order (m), for a domain that a mesh
+            cuts up; ``None`` for the whole box.
 
     Examples:
         >>> from sesmax_ocean.scenarios import Geometry
@@ -55,8 +61,8 @@ class Geometry:
     """
 
     kind: GeometryKind
-    nx: int
-    ny: int
+    nx: int | None = None
+    ny: int | None = None
     Lx: float | None = None
     Ly: float | None = None
     lon_bounds: tuple[float, float] | None = None
@@ -64,6 +70,20 @@ class Geometry:
     mask: Float[Array, "y x"] | None = None
     bathymetry: Float[Array, "y x"] | None = None
     mean_depth: float | None = None
+    coastline: Float[np.ndarray, "corner 2"] | None = None
+
+    @property
+    def cells(self) -> tuple[int, int]:
+        """The interior cells ``(ny, nx)`` of the grid.
+
+        Raises:
+            GeometryError: If the domain is not cut into cells.
+        """
+        if self.nx is None or self.ny is None:
+            raise GeometryError(
+                "the domain has no cells: give nx and ny in discretization"
+            )
+        return self.ny, self.nx
 
 
 @dataclass(frozen=True)
@@ -249,6 +269,11 @@ class ScenarioEntry:
     needs: str = ""
 
 
+#: The discretizations of a model that runs on a mesh as well.
+WITH_MESH: Mapping[DiscretizationKind, tuple[str, ...]] = MappingProxyType(
+    {"grid": ("nx", "ny"), "mesh": ("coast", "offshore", "band")}
+)
+
 #: The discretizations of a model whose face values take a scheme.
 WITH_SCHEME: Mapping[DiscretizationKind, tuple[str, ...]] = MappingProxyType(
     {"grid": ("nx", "ny", "scheme")}
@@ -269,12 +294,16 @@ class ModelEntry:
             ``None`` if the model is not built from dimensionless numbers.
         discretizations: ``kind -> options``, the kinds of discretization it runs on
             and what it reads of each.
+        build_on_mesh: The same as ``build`` on a mesh, from the options of the
+            discretization as well, or ``None`` if the model runs on a grid only.
 
     Examples:
         >>> from sesmax_ocean.scenarios import get_model
         >>> entry = get_model("barotropic_qg")
-        >>> entry.coordinates, entry.masks, dict(entry.discretizations)
-        ('cartesian', True, {'grid': ('nx', 'ny')})
+        >>> entry.coordinates, entry.masks
+        ('cartesian', True)
+        >>> dict(entry.discretizations)
+        {'grid': ('nx', 'ny'), 'mesh': ('coast', 'offshore', 'band')}
     """
 
     name: str
@@ -289,3 +318,7 @@ class ModelEntry:
     discretizations: Mapping[DiscretizationKind, tuple[str, ...]] = field(
         default_factory=lambda: MappingProxyType({"grid": ("nx", "ny")}), hash=False
     )
+    build_on_mesh: (
+        Callable[[Scenario, Mapping[str, Any], Mapping[str, Any]], tuple[Model, State]]
+        | None
+    ) = field(default=None, repr=False)
