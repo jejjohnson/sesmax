@@ -38,8 +38,10 @@ def _float64():
         yield
 
 
-def _budget(**params):
-    model = BaroclinicQG.create(nx=16, ny=16, Lx=1.0e6, Ly=1.0e6, **_LAYERS, **params)
+def _budget(scheme=None, **params):
+    model = BaroclinicQG.create(
+        nx=16, ny=16, Lx=1.0e6, Ly=1.0e6, **_LAYERS, scheme=scheme, **params
+    )
     q = 1.0e-5 * jax.random.normal(jax.random.key(0), (2, *model.grid.shape))
     state = model.apply_boundary_conditions(BaroclinicQGState(potential_vorticity=q))
     return model, state, spectral_energy_budget(model, state)

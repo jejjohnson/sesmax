@@ -72,21 +72,24 @@ def test_the_numerics_are_for_a_manifest(name: str) -> None:
     assert numerics["lateral_viscosity"] == pytest.approx(500.0)
     if "swm" in name or name.startswith("reparam"):
         assert numerics["scheme"].startswith("Upwind(order=1)")
-    if name in ("barotropic_qg", "multilayer_qg"):
+    if name == "barotropic_qg":
         assert numerics["jacobian"] == "arakawa_three_term"
+    elif name == "multilayer_qg":
+        assert numerics["jacobian"] == "flux_form"
+        assert numerics["scheme"].startswith("WENO(order=5, variant='z')")
     else:
         assert "jacobian" not in numerics
     json.dumps(numerics)
 
 
-def test_the_numerics_name_the_scheme_of_layered_qg() -> None:
+def test_layered_qg_takes_the_jacobian_by_name() -> None:
     spec = _spec("multilayer_qg")
-    spec["discretization"] = {**spec.get("discretization", {}), "scheme": "wenoz5"}
+    spec["discretization"] = {**spec.get("discretization", {}), "scheme": "arakawa"}
     describe = _component().describe_numerics
     assert describe is not None
     numerics = describe(build_ocean_run(spec).model)
-    assert numerics["jacobian"] == "flux_form"
-    assert numerics["scheme"].startswith("WENO(order=5, variant='z')")
+    assert numerics["jacobian"] == "arakawa_three_term"
+    assert "scheme" not in numerics
 
 
 def test_the_metrics_are_the_ocean_s() -> None:

@@ -277,7 +277,7 @@ A field is a plain array or a `gridax.CField`, which knows its point, so that ad
 
 **Advection of vorticity.**
 The QG models use the Jacobian of [Arakawa (1966)](https://hdl.handle.net/10.1016/0021-9991(66)90015-5), which conserves energy and enstrophy in the discrete sum. That is what keeps a long inviscid run from piling energy at the grid scale.
-It also keeps the enstrophy that the eddies of a forced run bring there, which only the viscosity then removes. `BaroclinicQG` takes a WENO `scheme` instead, whose upwinding damps the potential vorticity at the grid scale.
+It also keeps the enstrophy that the eddies of a forced run bring there, which only the viscosity then removes. So `BaroclinicQG` advects with a WENO `scheme` by default, whose upwinding damps the potential vorticity at the grid scale; the Jacobian is `scheme: arakawa`.
 `SphericalQG` advects in flux form with an upwind scheme instead, because the metric breaks the symmetry the Jacobian relies on.
 
 **The Coriolis term of shallow water.**
@@ -286,6 +286,19 @@ The momentum equations take the potential vorticity averaged to the velocity poi
 **The mass equation.**
 The thickness is advected in flux form, so the sum of the tendencies telescopes and mass is conserved to round-off. The face values come from a gridax scheme, first-order upwind by default, with WENO as an option ([Jiang and Shu, 1996](https://doi.org/10.1006/jcph.1996.0130)).
 Over a seabed of height $b$ the scheme acts on $h + b$, and the flux of $b$ is taken off again with the mean of the two cells. On $h$ alone an upwind scheme smears the seabed too, so the flux of mass is not the $\bar{h} u$ that the pressure works on, and a run over the real Mediterranean grew without end from the wind of its first days (sesmax#465).
+
+**Thin layers.**
+Over a shelf 20 m deep an interface that lies at 400 m has nowhere to go, so the layers under it have to vanish. With `thin_layers=ThinLayers()` they keep a metre or two instead (sesmax#448). Five things make that work:
+
+- Each layer has the extra energy $a_k h_0^4 / (6 h_k^2)$ per area of [Salmon (2002)](https://elischolar.library.yale.edu/journal_of_marine_research/2446), with $h_0$ = 10 m and $a_k = g^\prime_ k$ ($g^\prime_ 2$ for the top layer). Its slope, a pressure $-a_k h_0^4 / (3 h_k^3)$, balances what pushes the layer off the shelf. The model has an exact state of rest, `at_rest()`, which a Newton iteration finds in each column. A layer pushed up by a depth $D$ is about $h_0 (h_0 / 3 D)^{1/3}$ thick at rest.
+- The mass flux has its scheme on the thickness less the one at rest, cut by the seabed, as over any seabed. A layer thinner than at rest has the mean of the two cells instead, because an upwind face would carry water against the flow there and empty the layer. So the upwind scheme damps a wave of an interface less than it does without thin layers.
+- A face is held to 10 times its thinner cell, in the mass flux and in the rotation alike. The mean of 1 m and 1000 m would drain the 1 m at once. The kinetic term of the Bernoulli potential is the slope of the energy of the water that goes through those faces, $\partial E / \partial h_k$, so pressure and rotation still do no net work.
+- A stress of the wind goes to the layers in proportion to what they fill of the upper 20 m, by their thickness now.
+- A layer thinner than 20 m rubs on those it touches and on the seabed, with a coefficient of $10^{-3}$ m/s. It is also what slows the flow on a shelf, since the bottom drag acts on the lowest layer alone.
+
+Without `thin_layers` nothing changes. A run spec gets it by itself where the seabed rises above the lowest layer.
+
+**Switches in the flux.**
 An upwind or WENO flux switches on the sign of the velocity, so its gradient is one-sided at a switch (the slope of the Taylor test falls to 1.84 there, as [sesmax-testing](sesmax_testing.md) measures).
 
 **The inversions.**
@@ -603,6 +616,7 @@ Counted at sesmax `a34e46c`: 6,992 lines of source, 497 test functions in 37 fil
 | the scenario `double_gyre`, the model registry, `build_ocean_run` | merged | `sesmax_ocean.scenarios` |
 | eight run configs, each with a `debug` block | merged | `packages/sesmax-ocean/configs/` |
 | a seabed under the shallow-water models | built | `seabed=` (sesmax#465) |
+| layers that thin out over a shelf | built | `thin_layers=` (sesmax#448) |
 | four scenarios on real basins | built | sesmax#115; the run configs are sesmax#226 |
 | four basin bundles, with `sesmax-ocean data` and DVC | the North Atlantic is real, made by geotoolz; the DVC stages of the others write placeholders (sesmax#225) | `sesmax_ocean.basins` |
 | the resolution checks, `check_pv_inversion`, `check_static_stability` | merged | `sesmax_ocean.resolution`, `sesmax_ocean.checks` |

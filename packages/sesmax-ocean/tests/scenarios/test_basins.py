@@ -7,6 +7,7 @@ import warnings
 from pathlib import Path
 from typing import Any
 
+import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -21,11 +22,14 @@ from sesmax_ocean.scenarios import (
     compatible_models,
     get_model,
 )
+from sesmax_ocean.swm import ThinLayers
 
 
 NX, NY = 24, 16
 RHO = 1025.0
 LAYERS = {"H": [500.0, 3500.0], "g_prime": [9.81, 0.025]}
+#: The shelf of the placeholder is shallower than this upper layer.
+THICK = {"H": [1000.0, 3000.0], "g_prime": [9.81, 0.025]}
 LAYERED = {"multilayer_nonlinear_swm", "multilayer_qg", "reparam_multilayer_qg"}
 PERIODIC = {"multilayer_nonlinear_swm", "nonlinear_swm"}
 #: These say that they get the coast wrong, which one test looks for.
@@ -308,17 +312,47 @@ def test_a_stress_on_a_single_layer_of_the_layered_model_is_the_same(
     np.testing.assert_allclose(pushed[1], pushed[0], rtol=1e-5)
 
 
-def test_the_seabed_has_to_stay_in_the_lowest_layer(stores: Path) -> None:
-    """A layer of no thickness has no potential vorticity."""
+def test_layers_thin_out_over_a_shelf_shallower_than_the_upper_ones(
+    stores: Path,
+) -> None:
+    """The shelf of the placeholder is 517.5 m deep, and the upper layer 1000 m."""
+    name = "multilayer_nonlinear_swm"
+    with jax.enable_x64(True):
+        scenario = build_scenario(
+            _block(stores, "gulf_stream", grid={"bottom": "real"})
+        )
+        calm = dataclasses.replace(scenario, forcing=ForcingFields())
+        thick = _model(name) | {"stratification": THICK}
+        model, state = get_model(name).build(calm, thick)
+        assert eqx.tree_equal(model.thin_layers, ThinLayers())
+        vector_field = eqx.filter_jit(model.vector_field)
+        tendency = vector_field(0.0, model.apply_boundary_conditions(state))
+        for leaf in jax.tree.leaves(tendency):
+            assert float(jnp.abs(leaf).max()) < 1e-12
+    depth = np.asarray(scenario.geometry.bathymetry)
+    wet = np.asarray(scenario.geometry.mask) > 0.5
+    thickness = np.asarray(state.thickness)[:, 1:-1, 1:-1]
+    assert thickness[:, wet].min() > 0.0
+    assert thickness[1][wet].min() < 5.0
+    # the surface is flat to 1 mm
+    np.testing.assert_allclose(thickness.sum(axis=0)[wet], depth[wet], atol=1e-3)
+
+
+def test_a_run_spec_sets_the_thin_layers(stores: Path) -> None:
     name = "multilayer_nonlinear_swm"
     scenario = build_scenario(_block(stores, "gulf_stream", grid={"bottom": "real"}))
-    thick = _model(name) | {
-        "stratification": {"H": [1000.0, 3000.0], "g_prime": [9.81, 0.025]}
-    }
-    with pytest.raises(ValueError, match="above the lowest layer"):
-        get_model(name).build(scenario, thick)
-    # the shelf of the placeholder is 517.5 m deep, and these upper layers 500 m
+    asked = _model(name, thin_layers={"thickness": 5, "contact_depth": 30})
+    model, _ = get_model(name).build(scenario, asked | {"stratification": THICK})
+    expected = ThinLayers(thickness=5.0, contact_depth=30.0)
+    assert eqx.tree_equal(model.thin_layers, expected)
+
+
+def test_layers_that_all_have_room_do_not_thin_out(stores: Path) -> None:
+    name = "multilayer_nonlinear_swm"
+    scenario = build_scenario(_block(stores, "gulf_stream", grid={"bottom": "real"}))
+    # these upper layers are 500 m
     model, state = get_model(name).build(scenario, _model(name))
+    assert model.thin_layers is None
     depth = np.asarray(scenario.geometry.bathymetry)
     wet = np.asarray(scenario.geometry.mask) > 0.5
     total = np.asarray(state.thickness).sum(axis=0)[1:-1, 1:-1]

@@ -22,7 +22,7 @@ debug:
   discretization: {nx: 32, ny: 32}
 ```
 
-`grid` is the default kind, and every model runs on one. `barotropic_qg` and `multilayer_qg` advect with Arakawa's Jacobian, so they take no `scheme`. `ModelEntry.discretizations` says what each model takes, and `check_compatible` refuses a kind that a model does not run on.
+`grid` is the default kind, and every model runs on one. `barotropic_qg` advects with Arakawa's Jacobian, so it takes no `scheme`; `multilayer_qg` advects with `wenoz5` unless given another, or `arakawa` for the Jacobian. `ModelEntry.discretizations` says what each model takes, and `check_compatible` refuses a kind that a model does not run on.
 
 A spec without the block still runs, with `nx` and `ny` in `scenario.grid` and the scheme in `model.params.method`. It builds the same run and keeps its configuration hash; the same spec written with the block has another hash. A setting given in both places is an error.
 
@@ -58,7 +58,7 @@ A run on a mesh starts at rest, has no dimensionless form and no islands. The re
 | the grid and the coast | they are the model's, so the run gives no `nx` or `ny` |
 | `tau_x`, `tau_y` (Pa) | divided by ρ₀ and the depth of the layer they drive, which over a seabed is the local depth for a model of one layer; a quasi-geostrophic model takes their curl, which is zero next to land |
 | `f0`, `beta` | the bundle has f₀ at its reference latitude and the models in the middle of the domain, so it is moved there: f₀ + β (L_y / 2 − y_ref) |
-| `bathymetry` | the `seabed` of the shallow-water models, b = H − depth. A layered one refuses a basin with water no deeper than its upper layers together, because a layer cannot run dry. The quasi-geostrophic models have a flat bottom and refuse it. `scenario.grid.bottom: flat` runs any model without it, with its mean depth for the models of one layer |
+| `bathymetry` | the `seabed` of the shallow-water models, b = H − depth. In a layered one the layers that have no room over a shelf thin out to a metre or two (`ThinLayers`), and the wind pushes the upper 20 m, whichever layers fill them. The quasi-geostrophic models have a flat bottom and refuse it. `scenario.grid.bottom: flat` runs any model without it, with its mean depth for the models of one layer |
 | `heat` | left out, because no model has a temperature |
 
 `scenario.grid.coast_depth` (m) moves the coast out to an isobath, for a model with no shelves: shallower water becomes land, only the largest body of water stays, and banks of fewer than four cells are left out.

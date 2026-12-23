@@ -70,8 +70,11 @@ def test_the_inversion_is_that_of_the_matrix_of_the_water() -> None:
 
 
 def test_a_box_behind_a_wall_of_land_is_a_smaller_box() -> None:
-    """The coast is the same wall as the edge of the grid, term by term."""
-    physics = {"lateral_viscosity": 100.0, "bottom_drag": 1e-7}
+    """The coast is the same wall as the edge of the grid, term by term.
+
+    With the Jacobian: `test_weno_beside_a_coast` has how close a scheme comes.
+    """
+    physics = {"lateral_viscosity": 100.0, "bottom_drag": 1e-7, "scheme": None}
     small = BaroclinicQG.create(
         **SIZE | {"nx": 9, "Lx": 9 * SIDE}, **physics, wind_amplitude=1e-9
     )
@@ -121,8 +124,10 @@ def test_weno_beside_a_coast() -> None:
 
 
 def test_the_dynamics_do_no_work_beside_a_coast() -> None:
-    """d/dt of −½ Σ H ψ q is zero without β, wind and friction."""
-    model = BaroclinicQG.create(**SIZE, mask=_island(), coriolis_gradient=0.0)
+    """d/dt of −½ Σ H ψ q is zero under the Jacobian without β, wind and friction."""
+    model = BaroclinicQG.create(
+        **SIZE, mask=_island(), coriolis_gradient=0.0, scheme=None
+    )
     state = _random(model)
     rate = model.dynamics(0.0, state).potential_vorticity
     psi = model._invert_pv(state.potential_vorticity)

@@ -745,6 +745,12 @@ Every public name in `sesmax_core`, `sesmax_experiment`, `sesmax_ocean`, `sesmax
 | `NonlinearSW2DState` | class | State for the 2D nonlinear shallow water model. |
 | `NonlinearShallowWater2D` | class | 2D nonlinear shallow water model in vector-invariant form, on a C-grid. |
 
+### Layers of a shallow-water model that thin to almost nothing over a shelf. (`sesmax_ocean._src.swm.thin_layers`)
+
+| Name | Kind | What it does |
+|---|---|---|
+| `ThinLayers` | class | What a layered model does with a layer that has no room. |
+
 ## `sesmax_ocean.terms`
 
 | Name | Kind | What it does |

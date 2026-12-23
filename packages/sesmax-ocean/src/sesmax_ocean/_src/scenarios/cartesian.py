@@ -14,6 +14,7 @@ import equinox as eqx
 import jax.numpy as jnp
 import numpy as np
 from gridax import Mask2D
+from gridax.schemes import Scheme
 from jaxtyping import Array, Float
 
 from sesmax_core import Model, State
@@ -58,6 +59,7 @@ from sesmax_ocean._src.swm.nonlinear_2d import (
     NonlinearShallowWater2D,
     NonlinearSW2DState,
 )
+from sesmax_ocean._src.swm.thin_layers import ThinLayers
 from sesmax_param.forcing import WindCurl2D
 
 
@@ -66,6 +68,11 @@ _FRICTION: dict[str, Callable[[Any], Any]] = {
     "bottom_drag": float,
 }
 _SHALLOW_WATER = {**_FRICTION, "bc": str, "method": scheme}
+
+
+def _vorticity_scheme(name: str) -> Scheme | None:
+    """The scheme of a name, or ``None`` for ``"arakawa"``, Arakawa's Jacobian."""
+    return None if name == "arakawa" else scheme(name)
 
 
 def _with_ghosts(
@@ -311,17 +318,18 @@ def _nonlinear_swm(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, 
     )
 
 
-def _resting_layers(model: Any) -> MultilayerSW2DState:
-    grid = model.grid
-    h = einx.id("layer -> layer y x", model.strat.H, y=grid.Ny, x=grid.Nx)
-    if model.seabed is not None:
-        # h_K = H_K − b, in the lowest layer
-        h = h.at[-1].add(-model.seabed)
-    return MultilayerSW2DState(
-        thickness=h,
-        zonal_velocity=jnp.zeros_like(h),
-        meridional_velocity=jnp.zeros_like(h),
-    )
+def _thin_layers(name: str) -> Callable[[Mapping[str, Any]], ThinLayers]:
+    """The reader of ``model.params.thin_layers``, a block of its numbers."""
+
+    def reader(block: Mapping[str, Any]) -> ThinLayers:
+        numbers = read(
+            f"{name}: model.params.thin_layers",
+            block,
+            {"thickness": float, "contact_depth": float, "friction": float},
+        )
+        return ThinLayers(**numbers)
+
+    return reader
 
 
 def _multilayer_nonlinear_swm(
@@ -330,27 +338,26 @@ def _multilayer_nonlinear_swm(
     name = "multilayer_nonlinear_swm"
     H, g_prime = layers(name, spec.get("stratification", {}))
     box = _box(name, scenario, reference=sum(H))
-    if "seabed" in box and (thin := int((box["seabed"] >= H[-1]).sum())):
-        raise ConfigurationError(
-            f"{name}: the seabed rises above the lowest layer in {thin} cell(s), where "
-            f"the water is no deeper than the layers over it, {sum(H[:-1]):g} m; a "
-            "layer cannot run dry, so use thinner upper layers, nonlinear_swm, or "
-            "scenario.grid.bottom='flat'"
-        )
+    params = model_params(
+        name, spec, {**_SHALLOW_WATER, "thin_layers": _thin_layers(name)}
+    )
+    if "seabed" in box and bool((box["seabed"] >= H[-1]).any()):
+        # water no deeper than the upper layers, where the lower ones have to vanish
+        params.setdefault("thin_layers", ThinLayers())
     model = MultilayerShallowWater2D.create(
         **box,
         g=scenario.constants.gravity,
         num_layers=len(H),
         H=H,
         g_prime=g_prime,
-        **model_params(name, spec, _SHALLOW_WATER),
+        **params,
     )
     model = _closed(name, model)
     model = _with_wind(name, model, scenario, _FACE_WIND)
-    if len(H) == 1:
+    if len(H) == 1 and model.thin_layers is None:
         # the layer the wind drives is the one on the seabed
         model = over_the_seabed(model, scenario, H[0])
-    state = _resting_layers(model)
+    state = model.at_rest()
     if starts_from(name, scenario, "at_rest", "jet") == "jet":
         # The jets of two layers are opposite, which makes a vertical shear.
         jet, wave = _jet(name, scenario, model, box, speed=0.5)
@@ -372,7 +379,9 @@ def _multilayer_qg(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, 
         num_layers=len(H),
         H=H,
         g_prime=g_prime,
-        **model_params(name, spec, {**_FRICTION, "poisson_bc": str, "method": scheme}),
+        **model_params(
+            name, spec, {**_FRICTION, "poisson_bc": str, "method": _vorticity_scheme}
+        ),
     )
     model = _with_wind(name, model, scenario, _CURL_WIND)
     q = jnp.zeros((len(H), model.grid.Ny, model.grid.Nx))
@@ -398,7 +407,7 @@ def _reparam_multilayer_qg(
     swm = _with_wind(name, model.swm, scenario, _FACE_WIND)
     if swm is not model.swm:
         model = eqx.tree_at(lambda m: m.swm, model, swm)
-    return model, _resting_layers(model.swm)
+    return model, model.swm.at_rest()
 
 
 def _barotropic_qg(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, State]:
