@@ -79,6 +79,7 @@ _MORE_PRIMITIVES = {
     "cumsum": lambda x, axis, reverse: _cumsum(x, axis, reverse),
     "reduce_and": unroll._reduce(operator.and_),
     "reduce_or": unroll._reduce(operator.or_),
+    "tile": lambda x, reps, **_: np.tile(x, reps),
 }
 
 

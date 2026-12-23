@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import diffrax as dfx
 import equinox as eqx
+import jax
 import jax.numpy as jnp
 import pytest
 
@@ -52,6 +53,17 @@ class TestLinearConvection2D:
         state0 = LinearConvection2DState(u=u0)
         sol = model.integrate(state0, t0=0.0, t1=0.01, dt=0.001)
         assert jnp.all(jnp.isfinite(sol.ys.u))
+
+    def test_carries_across_the_periodic_edges(self):
+        """Every cell, the first ones too, reads its neighbours on the torus."""
+        model = LinearConvection2D.create(nx=6, ny=5, Lx=6.0, Ly=5.0, cx=2.0, cy=-3.0)
+        u = jax.random.normal(jax.random.key(0), (5, 6))
+        state = LinearConvection2DState(u=jnp.pad(u, 1))
+        state = model.apply_boundary_conditions(state)
+        tendency = model.vector_field(0.0, state).u[1:-1, 1:-1]
+        slope_x = (jnp.roll(u, -1, axis=1) - jnp.roll(u, 1, axis=1)) / 2.0
+        slope_y = (jnp.roll(u, -1, axis=0) - jnp.roll(u, 1, axis=0)) / 2.0
+        assert jnp.allclose(tendency, -2.0 * slope_x + 3.0 * slope_y, atol=1e-5)
 
     def test_grad_through_params(self):
         model = LinearConvection2D.create(nx=16, ny=16)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import diffrax as dfx
 import equinox as eqx
+import jax
 import jax.numpy as jnp
 
 from sesmax_core import Diagnostics, Model, Params, State
@@ -92,6 +93,16 @@ class TestLinearConvection1D:
             jnp.sqrt(jnp.sum(u_final[1:-1] ** 2) * jnp.sum(u_exact[1:-1] ** 2))
         )
         assert float(corr) > 0.90
+
+    def test_carries_across_the_periodic_edge(self):
+        """Every cell, the first one too, reads both its neighbours on the ring."""
+        model = LinearConvection1D.create(nx=8, Lx=8.0, c=2.0)
+        u = jax.random.normal(jax.random.key(0), (8,))
+        state = LinearConvection1DState(u=jnp.pad(u, 1))
+        state = model.apply_boundary_conditions(state)
+        tendency = model.vector_field(0.0, state).u[1:-1]
+        expected = -2.0 * (jnp.roll(u, -1) - jnp.roll(u, 1)) / 2.0
+        assert jnp.allclose(tendency, expected, atol=1e-5)
 
     def test_grad_through_params(self):
         model = LinearConvection1D.create(nx=50)

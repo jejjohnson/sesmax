@@ -87,6 +87,10 @@ class LinearConvection1D(Model):
         flux = each(
             lambda u: self.params.c * u, self.ops.interpolate(state.u, src="T", dst="U")
         )
+        # The interpolation leaves the ghost faces at zero, and the first cell
+        # reads the one before it. A masked domain is not periodic here.
+        if self.periodic and self.mask is None:
+            flux = fill_ends(flux, self.grid, periodic=True, at="U")
         # 2. Backward difference of flux: U -> T
         du_dt = each(
             operator.neg, self.ops.difference(flux, axis="x", src="U", dst="T")
