@@ -28,6 +28,7 @@ SUBMODULES: list[str] = [
     "observables",
     "priors",
     "qg",
+    "regrid",
     "resolution",
     "scenarios",
     "spherical",
