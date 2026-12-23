@@ -40,7 +40,7 @@ from sesmax_ocean._src.scenarios.blocks import (
     stress_column,
     wind_profile,
 )
-from sesmax_ocean._src.scenarios.types import ModelEntry, Scenario
+from sesmax_ocean._src.scenarios.types import WITH_SCHEME, ModelEntry, Scenario
 from sesmax_ocean._src.swm.multilayer import (
     MultilayerShallowWater2D,
     MultilayerSW2DState,
@@ -487,9 +487,25 @@ CARTESIAN = (
         _barotropic_qg_nondimensional,
     ),
     ModelEntry(
-        "multilayer_nonlinear_swm", "cartesian", True, _multilayer_nonlinear_swm
+        "multilayer_nonlinear_swm",
+        "cartesian",
+        True,
+        _multilayer_nonlinear_swm,
+        discretizations=WITH_SCHEME,
     ),
     ModelEntry("multilayer_qg", "cartesian", True, _multilayer_qg),
-    ModelEntry("nonlinear_swm", "cartesian", True, _nonlinear_swm),
-    ModelEntry("reparam_multilayer_qg", "cartesian", True, _reparam_multilayer_qg),
+    ModelEntry(
+        "nonlinear_swm",
+        "cartesian",
+        True,
+        _nonlinear_swm,
+        discretizations=WITH_SCHEME,
+    ),
+    ModelEntry(
+        "reparam_multilayer_qg",
+        "cartesian",
+        True,
+        _reparam_multilayer_qg,
+        discretizations=WITH_SCHEME,
+    ),
 )

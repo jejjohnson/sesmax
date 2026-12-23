@@ -8,8 +8,6 @@
 scenario:
   name: double_gyre
   grid:
-    nx: 64
-    ny: 64
     Lx: 1.0
     Ly: 1.0
   nondim:
@@ -23,6 +21,10 @@ scenario:
     type: at_rest
 model:
   name: barotropic_qg
+discretization:
+  kind: grid
+  nx: 64
+  ny: 64
 timestepping:
   t0: 0.0
   t1: 20.0
@@ -32,10 +34,9 @@ output:
   write_snapshots: true
   write_metrics: true
 debug:
-  scenario:
-    grid:
-      nx: 64
-      ny: 64
+  discretization:
+    nx: 64
+    ny: 64
   timestepping:
     t1: 2.0
     save_interval: 0.5

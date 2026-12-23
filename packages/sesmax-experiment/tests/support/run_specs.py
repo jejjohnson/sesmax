@@ -36,10 +36,10 @@ def lorenz96(*, nondim: bool = False, **spec: Any) -> RunSpec:
     return RunSpec(
         scenario=ScenarioSpec(
             name="ring",
-            grid={"nx": 12},
             nondim={"rossby": 0.1} if nondim else {},
         ),
         model=ModelSpec(name="lorenz96", params={"F": 8.0}),
         timestepping=TimesteppingSpec(t0=0.0, t1=0.4, dt=0.01, save_interval=0.2),
+        discretization={"kind": "grid", "nx": 12},
         **spec,
     )

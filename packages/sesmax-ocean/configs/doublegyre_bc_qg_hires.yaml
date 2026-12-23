@@ -7,8 +7,6 @@
 scenario:
   name: double_gyre
   grid:
-    nx: 256
-    ny: 256
     Lx: 4000000.0
     Ly: 4000000.0
   consts:
@@ -27,6 +25,10 @@ model:
   params:
     lateral_viscosity: 15.0
     bottom_drag: 1.0e-07
+discretization:
+  kind: grid
+  nx: 256
+  ny: 256
 timestepping:
   t0: 0.0
   t1: 157788000.0
@@ -36,10 +38,9 @@ output:
   write_snapshots: true
   write_metrics: true
 debug:
-  scenario:
-    grid:
-      nx: 32
-      ny: 32
+  discretization:
+    nx: 32
+    ny: 32
   timestepping:
     t1: 86400.0
     save_interval: 600.0

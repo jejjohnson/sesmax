@@ -125,7 +125,8 @@ def build_run(
     """
     component, build = find_model(spec.model.name, among)
     data = spec.to_dict()
-    return component, build({key: data[key] for key in ("scenario", "model")})
+    blocks = ("scenario", "model", "discretization")
+    return component, build({key: data[key] for key in blocks if key in data})
 
 
 def model_op(

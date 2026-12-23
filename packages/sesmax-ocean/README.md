@@ -60,7 +60,7 @@ Most of the numerics belongs to other libraries, and this package composes them.
 
 - 🪜 **A ladder of seven models**: `BarotropicQG`, `BaroclinicQG` and `ReparameterizedQG` (quasi-geostrophy), `NonlinearShallowWater2D` and `MultilayerShallowWater2D` (shallow water), `SphericalQG` and `SphericalSWM` (a latitude band of the sphere), so we can take the lowest one that still has the motion a question is about.
 - ➕ **Models as sums of terms**: each model's right-hand side is `model.terms`, with the wind, `LateralViscosity`, `BottomDrag` and `VorticityDrag` as separate terms, so a drag law is a term to swap and not a new model.
-- 🧭 **Scenarios apart from models**: a scenario is a geometry, constants, forcing and a starting state, `check_compatible` says which models go with it, and `build_ocean_run` builds both from the blocks of a run spec.
+- 🧭 **Scenarios apart from models**: a scenario is a geometry, constants, forcing and a starting state, `check_compatible` says which models go with it, and `build_ocean_run` builds both from the blocks of a run spec, on the grid its `discretization` block gives.
 - 📏 **Does the grid resolve it?**: `check_munk_width`, `check_stommel_width`, `check_deformation_radius` and `check_equatorial_deformation_radius` compare the grid with the boundary layers and the deformation radius, and `check_pv_inversion` and `check_static_stability` test the inversion and the layers.
 - 📈 **Metrics with no truth needed**: `compute_eval_metrics` returns the energy, enstrophy, divergence and balance residuals of one state, and the three balance scores are `diagnostix`'s, called on the model's own grid.
 - 🌊 **Forcing presets**: `ssh_geostrophic`, `sss_coastal`, `sst_frontal` and `geostrophic_currents` build a `sesmax-param` basis forcing for one ocean field each.
@@ -142,10 +142,11 @@ jax.config.update("jax_enable_x64", True)
 spec = {
     "scenario": {
         "name": "double_gyre",
-        "grid": {"nx": 32, "ny": 32, "Lx": 1e6, "Ly": 1e6},
+        "grid": {"Lx": 1e6, "Ly": 1e6},
         "forcing": {"wind_amplitude": 1e-11},
     },
     "model": {"name": "barotropic_qg", "params": {"lateral_viscosity": 500.0}},
+    "discretization": {"kind": "grid", "nx": 32, "ny": 32},
 }
 # today (sesmax-ocean)
 # the model and q_0 = 0, a basin at rest

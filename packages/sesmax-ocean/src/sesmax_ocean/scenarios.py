@@ -1,8 +1,9 @@
 """Public surface for what the ocean simulates, how, and which go together.
 
 A scenario is a geometry, its constants, its forcing and the shape of its initial
-condition; a model is the equations on a state. :func:`build_ocean_run` builds the
-two from the blocks of a run spec, and :func:`check_compatible` says whether they go
+condition; a model is the equations on a state; the discretization is how the
+domain is cut up, today a grid. :func:`build_ocean_run` builds a run from the three
+blocks of a run spec, and :func:`check_compatible` says whether they go
 together. ``SCENARIOS`` and ``MODELS`` hold the entries by name.
 """
 

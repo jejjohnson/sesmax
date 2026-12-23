@@ -1,8 +1,9 @@
 """What a scenario hands to a model, and the two registry entries.
 
 A *scenario* is what we simulate: the geometry, the constants, the forcing and the
-shape of the initial condition. A *model* is how: the equations, on its state. The
-builder of a model reads a built scenario and the ``model`` block of a run spec.
+shape of the initial condition. A *model* is the equations, on its state. The
+*discretization* is how the domain is cut up. The builder of a model on a grid reads
+a scenario built on the cells of that grid and the ``model`` block of a run spec.
 
 Moved from somax 9cb19b3: ``somax/_src/cli/scenarios/_types.py`` and
 ``somax/_src/cli/models_registry/_types.py``.
@@ -24,6 +25,7 @@ _EMPTY: Mapping[str, Any] = MappingProxyType({})
 
 GeometryKind = Literal["rectangular", "spherical_cap", "real_basin"]
 Coordinates = Literal["cartesian", "spherical"]
+DiscretizationKind = Literal["grid"]
 InitialConditionKind = Literal["at_rest", "jet", "gaussian_eddy", "random_vorticity"]
 
 
@@ -247,6 +249,12 @@ class ScenarioEntry:
     needs: str = ""
 
 
+#: The discretizations of a model whose face values take a scheme.
+WITH_SCHEME: Mapping[DiscretizationKind, tuple[str, ...]] = MappingProxyType(
+    {"grid": ("nx", "ny", "scheme")}
+)
+
+
 @dataclass(frozen=True)
 class ModelEntry:
     """A model that can be asked for.
@@ -259,12 +267,14 @@ class ModelEntry:
             ``model`` block of a run spec.
         from_nondimensional: The same from a scenario and its ``nondim`` block, or
             ``None`` if the model is not built from dimensionless numbers.
+        discretizations: ``kind -> options``, the kinds of discretization it runs on
+            and what it reads of each.
 
     Examples:
         >>> from sesmax_ocean.scenarios import get_model
         >>> entry = get_model("barotropic_qg")
-        >>> entry.coordinates, entry.masks
-        ('cartesian', True)
+        >>> entry.coordinates, entry.masks, dict(entry.discretizations)
+        ('cartesian', True, {'grid': ('nx', 'ny')})
     """
 
     name: str
@@ -276,3 +286,6 @@ class ModelEntry:
     from_nondimensional: (
         Callable[[Scenario, Mapping[str, Any]], tuple[Model, State]] | None
     ) = field(default=None, repr=False)
+    discretizations: Mapping[DiscretizationKind, tuple[str, ...]] = field(
+        default_factory=lambda: MappingProxyType({"grid": ("nx", "ny")}), hash=False
+    )

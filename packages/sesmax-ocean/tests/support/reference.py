@@ -173,7 +173,7 @@ CHUNK = 20
 def config_spec(name: str) -> dict[str, Any]:
     """A run config, on the grid of the reference."""
     spec = yaml.safe_load((CONFIG_DIRECTORY / f"{name}.yaml").read_text("utf-8"))
-    spec["scenario"]["grid"] |= {"nx": CONFIGS[name], "ny": CONFIGS[name]}
+    spec["discretization"] |= {"nx": CONFIGS[name], "ny": CONFIGS[name]}
     return spec
 
 

@@ -92,7 +92,7 @@ Everything composes because it keeps these contracts; the tests in "What enforce
 
 ### Components and runs
 
-- A package of models holds one `sesmax_core.component.Component` and names it under the entry-point group `sesmax.components`. A builder gets the `scenario` and `model` mappings of a run spec and returns a `BuiltRun`; the run loop reads nothing else of them.
+- A package of models holds one `sesmax_core.component.Component` and names it under the entry-point group `sesmax.components`. A builder gets the `scenario` and `model` mappings of a run spec, and its `discretization` if it has one, and returns a `BuiltRun`; a builder on a grid reads them through `on_grid`, which refuses a kind or a key the model does not take; the run loop reads nothing else of them.
 - A model's name belongs to one component. Two components with one name, or one model name in two, raise.
 - `sesmax_experiment.sim` needs `[sim]`, stays out of the top-level `__init__` and raises an `ImportError` naming the extra. A run that fails leaves no `snapshots.zarr`, `final_state.zarr`, `metrics.json` or `manifest.json`.
 - A checkpoint is written under a partial name and renamed to a new one; nothing is renamed onto a store, because the data mount refuses it. A chunk starts its stepper afresh from the state, so a checkpoint is the state and its time.

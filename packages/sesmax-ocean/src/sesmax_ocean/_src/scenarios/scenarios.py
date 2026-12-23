@@ -54,7 +54,7 @@ def double_gyre(params: Mapping[str, Any]) -> Scenario:
         >>> double_gyre({"grid": {"nx": 32}})  # doctest: +IGNORE_EXCEPTION_DETAIL
         Traceback (most recent call last):
         ...
-        ConfigurationError: double_gyre: scenario.grid missing required key(s) ['ny']
+        ConfigurationError: double_gyre: scenario: missing the cells ['ny']
     """
     where = "double_gyre: scenario"
     grid = read(
@@ -63,7 +63,9 @@ def double_gyre(params: Mapping[str, Any]) -> Scenario:
         {"nx": int, "ny": int, "Lx": float, "Ly": float},
     )
     if missing := sorted({"nx", "ny"} - set(grid)):
-        raise ConfigurationError(f"{where}.grid missing required key(s) {missing}")
+        raise ConfigurationError(
+            f"{where}: missing the cells {missing}, which discretization gives"
+        )
     consts = read(
         f"{where}.consts",
         params.get("consts", {}),
@@ -148,7 +150,9 @@ def decaying_turbulence(params: Mapping[str, Any]) -> Scenario:
         {"nx": int, "ny": int, "Lx": float, "Ly": float},
     )
     if missing := sorted({"nx", "ny"} - set(grid)):
-        raise ConfigurationError(f"{where}.grid missing required key(s) {missing}")
+        raise ConfigurationError(
+            f"{where}: missing the cells {missing}, which discretization gives"
+        )
     consts = read(
         f"{where}.consts",
         params.get("consts", {}),
