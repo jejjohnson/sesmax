@@ -10,13 +10,14 @@ from __future__ import annotations
 
 from dataclasses import fields
 
+import einx
 import equinox as eqx
 import jax.numpy as jnp
-from gridax import interior
+import paramax
+from gridax import interior, make_sponge
 from jaxtyping import Array, ArrayLike, Float, PyTree
 
 from sesmax_core import Term
-from sesmax_core.fields import each
 from sesmax_core.forcing import ConstantForcing, ForcingTerm, add_to
 from sesmax_ocean._src.errors import ConfigurationError
 from sesmax_ocean._src.qg.baroclinic import BaroclinicQG, BaroclinicQGState
@@ -43,8 +44,9 @@ class OpenBaroclinicQG(BaroclinicQG):
 
     Attributes:
         reference_streamfunction: ψᵣ of each layer (m²/s), at the nodes of ψ.
-        reference_vorticity: qᵣ = (∇² − f₀² A) ψᵣ (1/s).
-        steady_forcing: Sₖ (1/s²), a tendency that does not change in time.
+        steady_forcing: Sₖ (1/s²), a tendency that does not change in time. It is a
+            leaf of its own: a gradient in f₀, β or κ does not reach through the flow
+            that `around` balanced it for.
         edge_damping: r (1/s), which is zero away from the edges.
 
     Examples:
@@ -69,7 +71,6 @@ class OpenBaroclinicQG(BaroclinicQG):
     """
 
     reference_streamfunction: Float[Array, "layer y x"] = eqx.field(kw_only=True)
-    reference_vorticity: Float[Array, "layer y x"] = eqx.field(kw_only=True)
     steady_forcing: Float[Array, "layer y x"] = eqx.field(kw_only=True)
     edge_damping: Float[Array, "y x"] = eqx.field(kw_only=True)
 
@@ -109,11 +110,9 @@ class OpenBaroclinicQG(BaroclinicQG):
         psi = _layered("streamfunction", streamfunction, shape)
         zeros = jnp.zeros(shape)
 
-        # the distance to the nearest edge, in cells; the edges are the nodes 0 and N
-        rows, columns = jnp.arange(shape[1]), jnp.arange(shape[2])
-        north = jnp.minimum(rows, shape[1] - 2 - rows)[:, None]
-        east = jnp.minimum(columns, shape[2] - 2 - columns)[None, :]
-        inside = jnp.clip(jnp.minimum(north, east) / edge_cells, 0.0, 1.0)
+        # the nodes 0 … N, from 0 on the edges to 1 inside, and the ghost node
+        ramp = make_sponge((shape[1] - 1, shape[2] - 1), edge_cells).astype(float)
+        inside = jnp.pad(ramp, (0, 1), mode="edge")
         # r = r₀ (1 − d / D)²
         damping = edge_rate * (1.0 - inside) ** 2
 
@@ -121,20 +120,39 @@ class OpenBaroclinicQG(BaroclinicQG):
             return cls(
                 **{item.name: getattr(model, item.name) for item in fields(model)},
                 reference_streamfunction=psi,
-                reference_vorticity=_vorticity(model, psi),
                 steady_forcing=forcing,
                 edge_damping=damping,
             )
 
         if balanced is None:
             return build(psi, zeros)
-        mean = build(_layered("balanced", balanced, shape), zeros)
+        # the leaves of a constrained parameter are read unwrapped
+        mean = paramax.unwrap(build(_layered("balanced", balanced, shape), zeros))
         # S = J(ψ̄, q̄ + βy) + κ ∇²ψ̄_K, and no wind, which goes on driving the flow
         at_rest = BaroclinicQGState(potential_vorticity=zeros)
         tendency = (mean.dynamics(0.0, at_rest).potential_vorticity) + (
             mean.drag(0.0, at_rest).potential_vorticity
         )
         return build(psi, -tendency)
+
+    @property
+    def reference_vorticity(self) -> Float[Array, "layer y x"]:
+        """qᵣ = (∇² − f₀² A) ψᵣ (1/s), that of the nearest node inside on the edges.
+
+        The inverse of the inversion of `BaroclinicQG`, with its modes and its
+        Laplacian. The Laplacian needs a node on each side, which an edge does not have.
+        """
+        psi = self.reference_streamfunction
+        # f₀² A ψ = f₀² C_ml Λ C_lm ψ
+        amplitudes = einx.multiply(
+            "mode, mode y x -> mode y x",
+            self.helmholtz_lambdas,
+            self.modal.to_modal(psi),
+        )
+        q = self.ops.laplacian(psi, at="T") - self.modal.to_layer(amplitudes)
+        # the nodes 1 … N − 1
+        nodes = interior(q, self.grid)[..., :-1, :-1]
+        return jnp.pad(nodes, [(0, 0), (1, 2), (1, 2)], mode="edge")
 
     def _invert_pv(self, q: Float[Array, "layer y x"]) -> Float[Array, "layer y x"]:
         """ψ = ψᵣ + ψ′, with ψ′ from q′."""
@@ -160,16 +178,7 @@ class OpenBaroclinicQG(BaroclinicQG):
     ) -> BaroclinicQGState:
         """The tendency of q′, zero on the edges and the coasts."""
         tendency = super().vector_field(t, state, args)
-        ny, nx = self.grid.shape
-        open_water = jnp.zeros((ny, nx)).at[1:-2, 1:-2].set(1.0)
-        if self.coast is not None:
-            open_water = open_water * self.coast.wet
-        return BaroclinicQGState(
-            potential_vorticity=each(
-                lambda array: array * open_water.astype(array.dtype),
-                tendency.potential_vorticity,
-            )
-        )
+        return self.apply_boundary_conditions(tendency)
 
 
 def _layered(
@@ -179,20 +188,3 @@ def _layered(
     if array.shape != shape:
         raise ConfigurationError(f"{name} has the shape {array.shape}, not {shape}")
     return array
-
-
-def _vorticity(
-    model: BaroclinicQG, psi: Float[Array, "layer y x"]
-) -> Float[Array, "layer y x"]:
-    """q = (∇² − f₀² A) ψ, that of the nearest node inside on the edges.
-
-    The Laplacian needs a node on each side, which an edge does not have.
-    """
-    modal = model.modal
-    # f₀² A ψ = f₀² C_ml Λ C_lm ψ
-    amplitudes = model.helmholtz_lambdas[:, None, None] * modal.to_modal(psi)
-    stretching = modal.to_layer(amplitudes)
-    q = model.ops.laplacian(psi, at="T") - stretching
-    # the nodes 1 … N − 1
-    nodes = interior(q, model.grid)[..., :-1, :-1]
-    return jnp.pad(nodes, [(0, 0), (1, 2), (1, 2)], mode="edge")

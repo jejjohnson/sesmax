@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
+import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+from gauss_flows_maps.reparam import Reparametrised
 from gridax import Mask2D
 from gridax.schemes import WENO
 
@@ -151,6 +153,40 @@ def test_a_gradient_reaches_the_start() -> None:
     step = 1e-4
     expected = (loss(1.0 + step) - loss(1.0 - step)) / (2 * step)
     np.testing.assert_allclose(slope, expected, rtol=1e-5)
+
+
+def test_the_gradient_in_f0_is_that_of_a_model_built_anew() -> None:
+    """qᵣ follows f₀ and ψᵣ, so a leaf of the built model has its whole derivative."""
+    closed = BaroclinicQG.create(**SIZE)
+    psi = _flow(closed)
+
+    def loss(model: OpenBaroclinicQG) -> Any:
+        return 1e24 * jnp.sum(
+            model.vector_field(0.0, _zeros(closed)).potential_vorticity ** 2
+        )
+
+    model = OpenBaroclinicQG.around(closed, psi)
+    slope = eqx.filter_grad(loss)(model).consts.coriolis_parameter
+
+    def anew(f0: float) -> Any:
+        other = BaroclinicQG.create(**SIZE, coriolis_parameter=f0)
+        return loss(OpenBaroclinicQG.around(other, psi))
+
+    f0 = 9.375e-5
+    expected = (anew(f0 * (1 + 1e-5)) - anew(f0 * (1 - 1e-5))) / (2e-5 * f0)
+    np.testing.assert_allclose(slope, expected, rtol=1e-4)
+
+
+def test_a_constrained_drag_builds_and_balances() -> None:
+    closed = BaroclinicQG.create(**SIZE, bottom_drag=1e-7)
+    psi = _flow(closed)
+    drag = Reparametrised("softplus").parameter(jnp.asarray(1e-7))
+    constrained = eqx.tree_at(lambda m: m.params.bottom_drag, closed, drag)
+    model = OpenBaroclinicQG.around(constrained, psi, balanced=psi)
+    expected = OpenBaroclinicQG.around(closed, psi, balanced=psi)
+    np.testing.assert_allclose(
+        model.steady_forcing, expected.steady_forcing, rtol=1e-6, atol=1e-22
+    )
 
 
 def test_refuses_a_flow_of_another_shape() -> None:

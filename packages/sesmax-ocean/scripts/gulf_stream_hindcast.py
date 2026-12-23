@@ -10,7 +10,10 @@ persistence (the first map, unchanged) and of a fade (the first map, relaxing to
 long-term mean), and of the forecast with the same fade.
 
 The start is smoothed: the maps of DUACS resolve about 150 km, so the model cannot be
-right about finer eddies, and their motion only adds error.
+right about finer eddies, and their motion only adds error. The width of the smoothing
+and the time of the fade were chosen on the starts of January and July 2019, so score
+other years. The day of the start is an analysis made after the fact, not what a
+forecaster had on the day.
 """
 
 from __future__ import annotations
@@ -43,7 +46,7 @@ def main() -> None:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--days", type=int, help="all the days of the data")
     parser.add_argument("--smooth", type=float, default=120.0, help="FWHM, km")
-    parser.add_argument("--fade", type=float, default=45.0, help="days")
+    parser.add_argument("--fade", type=float, default=30.0, help="days")
     parser.add_argument("--step", type=float, default=7200.0, help="s")
     parser.add_argument("--threads", type=int, default=2, help="starts run at once")
     args = parser.parse_args()
@@ -66,6 +69,8 @@ def main() -> None:
     out["observed"] = centred(data["ssh"], scored)
     out["mean"] = centred(data["mean_ssh"], scored)
     out["scored"] = scored
+    if not np.isfinite(out["forecast"].where(scored, 0.0)).all():
+        raise FloatingPointError("a forecast is not finite; take a shorter --step")
     out = xr.merge([out, errors(out, args.fade)])
     out.attrs = {**data.attrs, "smooth_km": args.smooth, "fade_days": args.fade}
     out.astype("float32").to_zarr(args.out, mode="w", zarr_format=3, consolidated=False)
@@ -137,7 +142,9 @@ def forecast(
         save_every=steps,
         include_initial=True,
     )
-    psi = np.asarray(jax.lax.map(model._invert_pv, states.potential_vorticity))
+    psi = np.asarray(
+        jax.lax.map(lambda state: model.diagnose(state).streamfunction, states)
+    )
 
     # The top layer is 400 m deep, so its flow is weaker than that of the surface.
     top = centred(data["psi"].isel(layer=0), scored).where(scored)

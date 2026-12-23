@@ -10,6 +10,22 @@ They differ from somax's beside land: no operation of gridax reads a dry cell, s
 
 `BaroclinicQG` also takes a `scheme`, such as `gridax.schemes.WENO(5, variant="z")` (`scheme: wenoz5` in the `discretization` of a run spec). It then advects q + βy in flux form with the face values of that scheme, and the manifest records `"jacobian": "flux_form"` and the scheme. Behind a wall the scheme reads the odd reflection of ψ and q, so it keeps its order up to the walls. A flux with an upwinded scheme conserves neither energy nor enstrophy: it damps the PV at the grid scale, which Arakawa's Jacobian leaves to the viscosity.
 
+## Open edges
+
+`OpenBaroclinicQG.around(model, streamfunction)` opens the box of a `BaroclinicQG` to a flow that crosses its edges, such as the ocean of one real day. It writes $\psi = \psi_r + \psi'$ and $q = q_r + q'$ around that reference flow and steps $q'$ with the full advection. $\psi'$ is zero on the edges and the coasts, so the inversion of the closed box serves unchanged, and the current enters and leaves where it did in the reference for the whole run. `balanced` adds a steady tendency that holds a mean flow in place, and `edge_rate` damps $q'$ in a rim along the edges.
+
+Two scripts of `packages/sesmax-ocean/scripts/` use it for a hindcast of the Gulf Stream, from 80° to 45°W and 30° to 47°N. `gulf_stream_data.py` gathers the DUACS maps of sea level and the GLORYS12 reanalysis from the Copernicus Marine Service, which needs a free account. `gulf_stream_hindcast.py` starts the three layers from one day and scores the sea level of the days that follow. The width of the smoothing of the start (120 km) and the time of the fade (30 days) were chosen on two starts of 2019. The table is the RMS error of the sea level (cm) over the first days of the twelve months of 2018, on 20 km cells:
+
+| day | persistence | model | fade to the mean | model and fade |
+|---|---|---|---|---|
+| 5 | 10.1 | 9.7 | 9.8 | 9.6 |
+| 10 | 16.4 | 15.8 | 15.0 | 14.9 |
+| 20 | 23.0 | 21.6 | 19.2 | 18.7 |
+| 30 | 25.9 | 24.9 | 20.3 | 20.1 |
+| 60 | 28.3 | 28.7 | 20.5 | 20.4 |
+
+Persistence is the first map unchanged, and the fade relaxes it to the mean of many years. The model beats persistence by 3 to 6 % until day 45, and adds 1 to 3 % to the fade until day 30: a start from one day is worth little as a forecast. Cells of 10 km gave the same ratios on eight starts of 2019. The start day is an analysis that has seen the satellite passes of the days after it, so a real forecast would do worse at first.
+
 ## The spectral energy budget
 
 `spectral_energy_budget(model, state)` splits the energy of a layered QG state, `E = -(1/2) Σₖ (Hₖ/H) ∫ ψₖ qₖ dA`, over rings of wavenumber, and says how fast each term of the tendency changes each ring: the kinetic and potential energy carried across scales by the Jacobian, the Rossby waves, the wind, the bottom drag and the lateral viscosity. With a `scheme` there is one more term, what that scheme does beyond Arakawa's Jacobian. The basin has walls, so the transform is the sine transform on which the PV inversion works (DST-I, `gridax.solvers.dstn`), not the periodic Fourier transform of pyqg or of diagnostix's spectra.

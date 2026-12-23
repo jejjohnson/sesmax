@@ -19,6 +19,10 @@ temperature, salinity and sea level of the GLORYS12 reanalysis (0.083°) on that
 With them, the streamfunction of the 1993-2016 mean of the reanalysis and the mean sea
 level of DUACS. All are on the nodes of a Mercator box, 80° to 45°W and 30° to 47°N.
 
+Both are analyses made after the fact: the maps of a day use the satellite passes of the
+days around it, those that follow included, and the reanalysis was fitted to them. A
+forecast made on the day would start from less.
+
 Both products are those of the Copernicus Marine Service, which needs a free account:
 set COPERNICUSMARINE_SERVICE_USERNAME and COPERNICUSMARINE_SERVICE_PASSWORD.
 """
@@ -157,7 +161,7 @@ def layer_pressure(ocean: xr.Dataset, box: xr.Dataset) -> np.ndarray:
     over the reference density. The anomaly is the departure from the mean of the
     region at that depth; below the sea floor it is that of the nearest water.
     """
-    ocean = ocean.sel(depth=slice(0, sum(LAYERS) + 200.0))
+    ocean = ocean.sel(depth=slice(0, sum(LAYERS) + 500.0))
     depth = ocean["depth"].values
     pressure = gsw.p_from_z(-depth, MIDDLE)[:, None, None]
     salinity = gsw.SA_from_SP(ocean["so"].values, pressure, -60.0, MIDDLE)
@@ -181,7 +185,12 @@ def layer_pressure(ocean: xr.Dataset, box: xr.Dataset) -> np.ndarray:
     tops = np.cumsum((0.0, *LAYERS))
     return np.stack(
         [
-            on_nodes(column.interp(depth=np.linspace(top, base, 60)).mean("depth"), box)
+            on_nodes(
+                column.interp(depth=np.linspace(top, base, 60)).mean(
+                    "depth", skipna=False
+                ),
+                box,
+            )
             for top, base in pairwise(tops)
         ]
     )
