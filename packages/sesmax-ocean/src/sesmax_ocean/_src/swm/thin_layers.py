@@ -14,11 +14,45 @@ import jax.numpy as jnp
 import optimistix as optx
 from jaxtyping import Array, Float
 
-from sesmax_ocean._src.errors import ConfigurationError
+from sesmax_core import as_parameter
+from sesmax_core.validation import require_positive
+from sesmax_ocean._src.swm._shared import interface_heights
 
 
 #: How much thicker than the thinner of its two cells a face may be.
 FACE_RATIO = 10.0
+
+
+class Face(eqx.Module):
+    """The faces of a layer at the points of one velocity component.
+
+    Attributes:
+        moving: φ h̄ (m), the height of the water that goes through.
+        opening: φ, the part of the face that is open, one where it is even.
+        before: ∂(φ h̄)/∂h for the cell before the face, along the axis.
+        after: The same for the cell after it.
+
+    Examples:
+        Made by :meth:`ThinLayers.face`:
+
+        >>> import jax.numpy as jnp
+        >>> from sesmax_ocean.swm import ThinLayers
+        >>> ThinLayers().face(jnp.array([9.0]), jnp.array([2.0])).moving.tolist()
+        [9.0]
+    """
+
+    moving: Float[Array, "layer ..."]
+    opening: Float[Array, "layer ..."]
+    before: Float[Array, "layer ..."]
+    after: Float[Array, "layer ..."]
+
+
+def _after_the_one_above(
+    field: Float[Array, "layer ..."],
+) -> Float[Array, "layer ..."]:
+    """xₖ − xₖ₋₁, with x₀ = 0 over the top layer."""
+    above = jnp.concatenate([jnp.zeros_like(field[:1]), field[:-1]])
+    return field - above
 
 
 class ThinLayers(eqx.Module):
@@ -39,11 +73,11 @@ class ThinLayers(eqx.Module):
             layer by the part of it that it fills, so that the wind reaches the
             second layer where the first is thinner. A layer thinner than it rubs
             on its neighbours and on the seabed.
-        friction: The coefficient r (m/s) of that friction. A film without it is
-            driven down a slope with nothing to hold it, and tears.
+        friction: The coefficient r (m/s) of that friction, a leaf. Without it a
+            film runs down a slope with nothing to hold it.
 
     Raises:
-        ConfigurationError: If a length is not positive, or the friction negative.
+        ValueError: If a length is not positive.
 
     Examples:
         The pressure of a thin layer, and of a thick one:
@@ -61,7 +95,7 @@ class ThinLayers(eqx.Module):
         >>> ThinLayers(thickness=0.0)  # doctest: +IGNORE_EXCEPTION_DETAIL
         Traceback (most recent call last):
         ...
-        ConfigurationError: ThinLayers: thickness must be positive, got 0.0
+        ValueError: ThinLayers: thickness must be positive
 
     References:
         Salmon (2002), Numerical solution of the two-layer shallow water equations
@@ -70,28 +104,29 @@ class ThinLayers(eqx.Module):
 
     thickness: float = eqx.field(static=True, default=10.0)
     contact_depth: float = eqx.field(static=True, default=20.0)
-    friction: float = eqx.field(static=True, default=1e-3)
+    friction: Float[Array, ""] = eqx.field(converter=as_parameter, default=1e-3)
 
     def __check_init__(self) -> None:
-        for name in ("thickness", "contact_depth"):
-            if not (value := getattr(self, name)) > 0.0:
-                raise ConfigurationError(
-                    f"ThinLayers: {name} must be positive, got {value}"
-                )
-        if self.friction < 0.0:
-            raise ConfigurationError(
-                f"ThinLayers: friction must not be negative, got {self.friction}"
-            )
+        require_positive(
+            "ThinLayers", thickness=self.thickness, contact_depth=self.contact_depth
+        )
+
+    def stiffness(self, g_prime: Float[Array, " layer"]) -> Float[Array, " layer"]:
+        """aₖ = g′ₖ (m/s²), but g′₂ for the top layer.
+
+        The gravity of the surface would hold a top layer 7 times thicker.
+        """
+        return g_prime.at[0].set(g_prime[min(1, g_prime.size - 1)])
 
     def _strength(
         self, thickness: Float[Array, "layer ..."], g_prime: Float[Array, " layer"]
     ) -> Float[Array, "layer ..."]:
         """aₖ (h₀ / hₖ)², the part that the energy and the pressure share."""
-        # a₁ = g′₂: the gravity of the surface would hold a top layer 7 times thicker
-        stiffness = g_prime.at[0].set(g_prime[min(1, g_prime.size - 1)])
         # (h₀ / hₖ)²
         ratio = (self.thickness / thickness) ** 2
-        return einx.multiply("layer, layer ... -> layer ...", stiffness, ratio)
+        return einx.multiply(
+            "layer, layer ... -> layer ...", self.stiffness(g_prime), ratio
+        )
 
     def pressure(
         self, thickness: Float[Array, "layer ..."], g_prime: Float[Array, " layer"]
@@ -106,29 +141,41 @@ class ThinLayers(eqx.Module):
         """Vₖ = aₖ h₀⁴ / (6 hₖ²) (m³/s²), whose slope in hₖ is the pressure."""
         return self._strength(thickness, g_prime) * self.thickness**2 / 6.0
 
-    def face_opening(
+    def face(
         self, beside: Float[Array, "layer ..."], jump: Float[Array, "layer ..."]
-    ) -> Float[Array, "layer ..."]:
-        """φ, the part of a face that is open to a layer, one where it is even.
+    ) -> Face:
+        """The faces between cells of a layer, held to 10 times the thinner one.
 
         A face between 1 m and 1000 m of a layer is 501 m high by the mean, and
-        would drain the 1 m in no time. It is held to 10 times the thinner side,
-        φ h̄ = min(h̄, 10 min(h₋, h₊)), where min(h₋, h₊) = h̄ − ½ |δh|.
+        would drain the 1 m in no time. So φ h̄ = min(h̄, 10 min(h₋, h₊)), where
+        min(h₋, h₊) = h̄ − ½ |δh|.
 
         Args:
-            beside: h̄, the mean of the two cells at a face, positive.
-            jump: δh, their difference.
+            beside: h̄ = ½ (h₋ + h₊), the mean of the two cells at a face; zero
+                where no water is.
+            jump: δh = h₊ − h₋, the cell after the face less the one before it.
 
         Examples:
             >>> import jax.numpy as jnp
             >>> from sesmax_ocean.swm import ThinLayers
-            >>> ThinLayers().face_opening(
-            ...     jnp.array([500.0, 50.0]), jnp.array([999.0, 10.0])
-            ... ).round(4).tolist()
-            [0.01, 1.0]
+            >>> face = ThinLayers().face(
+            ...     jnp.array([500.0, 50.0]), jnp.array([998.0, 10.0])
+            ... )
+            >>> face.moving.tolist(), face.before.tolist(), face.after.tolist()
+            ([10.0, 50.0], [10.0, 0.5], [0.0, 0.5])
         """
-        thinner = 1.0 - 0.5 * jnp.abs(jump) / beside
-        return jnp.clip(FACE_RATIO * thinner, 0.0, 1.0)
+        most = FACE_RATIO * (beside - 0.5 * jnp.abs(jump))
+        held = most < beside
+        moving = jnp.where(held, most, beside)
+        opening = moving / jnp.where(beside > 0.0, beside, 1.0)
+        # the height of a held face follows its thinner cell alone
+        rising = jnp.where(jump > 0.0, FACE_RATIO, 0.0)
+        return Face(
+            moving=moving,
+            opening=opening,
+            before=jnp.where(held, rising, 0.5),
+            after=jnp.where(held, FACE_RATIO - rising, 0.5),
+        )
 
     def wind_share(
         self, thickness: Float[Array, "layer ..."]
@@ -150,7 +197,7 @@ class ThinLayers(eqx.Module):
         # the depth of the bottom of each layer, no deeper than h_w
         reached = jnp.minimum(jnp.cumsum(thickness, axis=0), self.contact_depth)
         # what each layer fills
-        filled = jnp.diff(reached, axis=0, prepend=0.0)
+        filled = _after_the_one_above(reached)
         return filled / reached[-1]
 
     def friction_force(
@@ -172,9 +219,10 @@ class ThinLayers(eqx.Module):
 
             >>> import jax.numpy as jnp
             >>> from sesmax_ocean.swm import ThinLayers
-            >>> ThinLayers(friction=1e-3).friction_force(
+            >>> force = ThinLayers(friction=1e-3).friction_force(
             ...     jnp.array([1.0, 0.0]), jnp.array([18.0, 2.0])
-            ... ).round(6).tolist()
+            ... )
+            >>> [round(float(value), 6) for value in force]
             [-0.0009, 0.0009]
         """
         # min(hₖ, hₖ₊₁), and h_K over the seabed
@@ -185,7 +233,15 @@ class ThinLayers(eqx.Module):
         under = jnp.concatenate([velocity[1:], jnp.zeros_like(velocity[:1])])
         stress = self.friction * contact * (velocity - under)
         # τₖ₋₁ − τₖ, with no friction on the surface
-        return -jnp.diff(stress, axis=0, prepend=0.0)
+        return -_after_the_one_above(stress)
+
+
+def _room(
+    seabed: Float[Array, "y x"], depths: Float[Array, " layer"]
+) -> Float[Array, "layer y x"]:
+    """The height of the top of each layer at rest over the seabed, or under it."""
+    tops = interface_heights(depths)
+    return einx.subtract("layer, y x -> layer y x", tops, seabed)
 
 
 def cut_layers(
@@ -209,13 +265,12 @@ def cut_layers(
         ... ).ravel().tolist()
         [400.0, 100.0, 0.0]
     """
-    # the height of the top of each layer over the depth Σₖ Hₖ
-    tops = jnp.cumsum(depths[::-1])[::-1]
-    # what is left of the layer over the seabed, no more than Hₖ but in the lowest,
-    # which is thicker in a trench
-    room = einx.subtract("layer, y x -> layer y x", tops, seabed)
+    # What is left over the seabed is no more than Hₖ, but in the lowest layer, which
+    # is thicker in a trench
     most = depths.at[-1].set(jnp.inf)
-    return jnp.clip(room, 0.0, einx.id("layer -> layer y x", most, y=1, x=1))
+    return jnp.clip(
+        _room(seabed, depths), 0.0, einx.id("layer -> layer y x", most, y=1, x=1)
+    )
 
 
 def resting_thickness(
@@ -236,8 +291,8 @@ def resting_thickness(
     energy is convex in them, so there is one solution.
 
     Algorithm:
-        1. Start from the layers cut by the seabed, plus the thickness that a
-           squeezed layer has.
+        1. Start from the layers cut by the seabed, plus a film no thicker than
+           the one at rest, from which Newton's method does not overshoot.
         2. Solve for log hₖ, which keeps hₖ > 0, in each column.
 
     Args:
@@ -248,7 +303,7 @@ def resting_thickness(
 
     Examples:
         A shelf 20 m deep under layers of 400 m and 3600 m. The lower one keeps
-        2 m, and the surface stays where it was to a millimetre:
+        2.1 m, and the surface stays where it was to a millimetre:
 
         >>> import jax.numpy as jnp
         >>> from sesmax_ocean.swm import ThinLayers
@@ -260,17 +315,17 @@ def resting_thickness(
         ...     jnp.array([9.81, 0.02]),
         ... )
         >>> [round(float(value), 1) for value in h.ravel()]
-        [18.0, 2.0]
+        [17.9, 2.1]
     """
 
     def heights(
         thickness: Float[Array, " layer"], b: Float[Array, ""]
     ) -> Float[Array, " layer"]:
         # ηₖ = b + Σⱼ≥ₖ (hⱼ − Hⱼ)
-        interfaces = b + jnp.cumsum((thickness - depths)[::-1])[::-1]
+        interfaces = b + interface_heights(thickness - depths)
         # ψₖ − ψₖ₋₁
         pressure = thin.pressure(thickness, g_prime)
-        step = jnp.diff(pressure, prepend=0.0)
+        step = _after_the_one_above(pressure)
         # as a share of the depth, so that one tolerance serves every precision
         return (interfaces + step / g_prime) / depths.sum()
 
@@ -286,10 +341,26 @@ def resting_thickness(
             optx.Newton(rtol=tolerance, atol=tolerance),
             jnp.log(start),
             max_steps=64,
+            throw=False,
         )
-        return jnp.exp(solution.value)
+        return eqx.error_if(
+            jnp.exp(solution.value),
+            solution.result != optx.RESULTS.successful,
+            f"no layers at rest found with ThinLayers(thickness={thin.thickness}); "
+            "a larger thickness is easier to solve for",
+        )
 
-    cut = cut_layers(seabed, depths)
-    start = cut + 0.2 * thin.thickness
+    # Σᵢ≤ₖ g′ᵢ Dᵢ, with Dᵢ how far interface i would lie under the seabed: what ψₖ
+    # has to hold up, or more
+    buried = jnp.clip(-_room(seabed, depths), 0.0)
+    pushed = einx.multiply("layer, layer y x -> layer y x", g_prime, buried)
+    held_up = einx.divide(
+        "layer y x, layer -> layer y x",
+        jnp.cumsum(pushed, axis=0),
+        thin.stiffness(g_prime),
+    )
+    # h₀ (h₀ / 3 D)^⅓, and ½ h₀ where D = 0
+    film = thin.thickness * (3.0 * held_up / thin.thickness + 8.0) ** (-1.0 / 3.0)
+    start = cut_layers(seabed, depths) + film
     by_column = jax.vmap(jax.vmap(column, in_axes=(1, 0), out_axes=1), (1, 0), 1)
     return by_column(start, seabed)

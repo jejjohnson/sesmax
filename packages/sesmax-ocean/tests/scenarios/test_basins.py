@@ -7,6 +7,7 @@ import warnings
 from pathlib import Path
 from typing import Any
 
+import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -321,7 +322,7 @@ def test_layers_thin_out_over_a_shelf_shallower_than_the_upper_ones(
             "stratification": {"H": [1000.0, 3000.0], "g_prime": [9.81, 0.025]}
         }
         model, state = get_model(name).build(calm, thick)
-        assert model.thin_layers == ThinLayers()
+        assert eqx.tree_equal(model.thin_layers, ThinLayers())
         tendency = model.vector_field(0.0, model.apply_boundary_conditions(state))
         for leaf in jax.tree.leaves(tendency):
             assert float(jnp.abs(leaf).max()) < 1e-12
@@ -330,7 +331,8 @@ def test_layers_thin_out_over_a_shelf_shallower_than_the_upper_ones(
             "thin_layers": {"thickness": 5, "contact_depth": 30}
         }
         thinner, _ = get_model(name).build(calm, thick)
-        assert thinner.thin_layers == ThinLayers(thickness=5.0, contact_depth=30.0)
+        asked = ThinLayers(thickness=5.0, contact_depth=30.0)
+        assert eqx.tree_equal(thinner.thin_layers, asked)
     depth = np.asarray(scenario.geometry.bathymetry)
     wet = np.asarray(scenario.geometry.mask) > 0.5
     thickness = np.asarray(state.thickness)[:, 1:-1, 1:-1]

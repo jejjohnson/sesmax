@@ -10,9 +10,11 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 from gridax import Mask2D
+from gridax.schemes import Centred
 from reference import float64
 
 from sesmax_core.train import rollout
+from sesmax_ocean._src.swm.thin_layers import resting_thickness
 from sesmax_ocean.priors import ocean_priors
 from sesmax_ocean.swm import (
     MultilayerShallowWater2D,
@@ -134,6 +136,32 @@ def test_the_pressure_is_the_slope_of_the_energy() -> None:
         np.testing.assert_allclose(pushed[away], -slope[away], rtol=1e-9, atol=1e-12)
 
 
+def test_the_dynamics_do_no_work_on_a_flow_over_a_shelf() -> None:
+    """dE/dt = Σ ∂E/∂x ∂ₜx = 0 without friction, at the held faces too."""
+    with float64():
+        thin = ThinLayers(friction=0.0)
+        model = _build(_shelf(), bc="periodic", scheme=Centred(2), thin_layers=thin)
+        state = _stirred(model, speed=1.0)
+        faces = model._faces(state.thickness)
+        assert float(faces["zonal_velocity"].opening[INSIDE].min()) < 0.1
+
+        def energy(state: Any) -> jax.Array:
+            filled = model.apply_boundary_conditions(state)
+            return model.diagnose(filled).total_energy
+
+        slopes = jax.grad(energy)(state)
+        tendency = model.vector_field(0.0, state)
+        work = jnp.stack(
+            [
+                (a * b)[INSIDE].sum(axis=0).ravel()
+                for a, b in zip(
+                    jax.tree.leaves(slopes), jax.tree.leaves(tendency), strict=True
+                )
+            ]
+        )
+        assert abs(float(work.sum())) < 1e-10 * float(jnp.abs(work).sum())
+
+
 def test_a_flow_over_a_shelf_keeps_its_water_and_feeds_nothing() -> None:
     """A day without a wind: the energy falls, and no layer runs dry."""
     with float64():
@@ -149,10 +177,11 @@ def test_a_flow_over_a_shelf_keeps_its_water_and_feeds_nothing() -> None:
     assert (np.diff(moving) < 1e-3 * moving[0]).all(), moving
 
 
-def test_a_lens_spreads_over_a_flat_bottom() -> None:
+@pytest.mark.parametrize("seabed", [None, jnp.zeros((NY + 2, NX + 2))])
+def test_a_lens_spreads_over_a_flat_bottom(seabed: Any) -> None:
     """The top layer starts as a lens 300 m thick with next to nothing around it."""
     with float64():
-        model = _build(H=(400.0, 1100.0), g_prime=(9.81, 0.025), num_layers=2)
+        model = _build(seabed, H=(400.0, 1100.0), g_prime=(9.81, 0.025), num_layers=2)
         x, y = jnp.meshgrid(jnp.arange(NX + 2), jnp.arange(NY + 2))
         lens = 300.0 * jnp.exp(-((x - 8.5) ** 2 + (y - 6.5) ** 2) / 4.0) + 3.0
         still = jnp.zeros((2, NY + 2, NX + 2))
@@ -172,13 +201,13 @@ def test_a_lens_spreads_over_a_flat_bottom() -> None:
 
 
 def test_the_wind_gives_the_water_its_stress() -> None:
-    """Σₖ h̄ₖ ∂ₜuₖ = τ₀ τ, whatever the layers do."""
+    """Σₖ φₖ h̄ₖ ∂ₜuₖ = τ₀ τ, on the water that goes through, whatever the layers do."""
     with float64():
         model = _build(_shelf(), wind_amplitude=1e-4)
         state = _stirred(model)
         push = model.wind(0.0, state).zonal_velocity
-        beside = model.ops.interpolate(state.thickness, src="T", dst="U")
-        given = (beside * push).sum(axis=0)[1:-1, 1:-2]
+        moving = model._faces(state.thickness)["zonal_velocity"].moving
+        given = (moving * push).sum(axis=0)[1:-1, 1:-2]
         np.testing.assert_allclose(
             given, 1e-4 * model.wind_stress_x[1:-1, 1:-2], rtol=1e-12
         )
@@ -193,6 +222,23 @@ def test_the_wind_gives_the_water_its_stress() -> None:
             plain.wind(0.0, rest).zonal_velocity[INSIDE],
             rtol=1e-12,
         )
+
+
+@pytest.mark.parametrize("x64", [True, False])
+@pytest.mark.parametrize("thickness", [2.0, 10.0])
+def test_the_layers_at_rest_are_found_at_any_depth(x64: bool, thickness: float) -> None:
+    """From a pond to a trench, and under land above the sea."""
+    with jax.enable_x64(x64):
+        depths, g_prime = jnp.array(LAYERS), jnp.array(G_PRIME)
+        water = jnp.concatenate([jnp.geomspace(5.0, 6000.0, 500), jnp.array([-500.0])])
+        seabed = jnp.broadcast_to(sum(LAYERS) - water, (1, water.size))
+        rest = resting_thickness(
+            ThinLayers(thickness=thickness), seabed, depths, g_prime
+        )
+        assert float(rest.min()) > 0.0
+        deep = np.asarray(rest)[:, 0, np.asarray(water) > 1600.0]
+        np.testing.assert_allclose(deep[0], LAYERS[0], atol=0.1)
+        np.testing.assert_allclose(deep[1], LAYERS[1], atol=0.1)
 
 
 def test_a_film_rubs_and_thick_layers_do_not() -> None:
@@ -233,7 +279,7 @@ def test_no_face_carries_water_against_the_flow() -> None:
         h = state.thickness[INSIDE]
         thinner = jnp.minimum(h[..., :-1], h[..., 1:])
         assert float(flux.min()) > -1e-9
-        # twice what a held face lets through, 10 times its thinner cell
+        # no more than twice what a held face lets through, 10 times its thinner cell
         assert (flux <= 20.0 * thinner + 1e-9).all()
 
 
