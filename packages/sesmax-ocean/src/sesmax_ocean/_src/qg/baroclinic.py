@@ -55,6 +55,7 @@ from sesmax_core.validation import (
 )
 from sesmax_ocean._src.errors import ConfigurationError
 from sesmax_ocean._src.eval import kinetic_energy as sum_kinetic_energy
+from sesmax_ocean._src.qg.coast import CoastInversion
 from sesmax_ocean._src.qg.geostrophic import geostrophic_velocity
 from sesmax_ocean._src.resolution import (
     check_deformation_radius,
@@ -216,15 +217,18 @@ class BaroclinicQG(SumOfTerms):
         1. Project the PV on the vertical modes: q̃ = C_lm q.
         2. Solve one Helmholtz problem per mode m: (∇² − f₀² λₘ) ψ̃ₘ = q̃ₘ.
         3. Project back on the layers, ψ = C_ml ψ̃, with ψ = 0 on the walls, as
-           MQGeometry does (louity/MQGeometry).
+           MQGeometry does (louity/MQGeometry), and on the coasts of a mask.
         4. Sum the terms, the drag reading the same ψ.
 
     Attributes:
         params: Differentiable parameters.
         consts: Physical constants, array leaves that ``jax.grad`` reaches.
         grid: 2D Arakawa C-grid.
-        ops: gridax's operations on the grid and the mask.
+        ops: gridax's operations on the grid. They need no mask: ψ and q are zero on
+            the nodes of a coast, as they are on the walls.
         mask: Optional Arakawa C-grid mask (``None`` = all-ocean).
+        coast: The inversion with ψ = 0 on the coasts of the mask, or ``None`` if it
+            has no land inside the walls.
         modal: Precomputed modal transform.
         strat: Stratification profile.
         y_offset: ``y - y0`` at the T-points, from the middle of the domain.
@@ -265,6 +269,7 @@ class BaroclinicQG(SumOfTerms):
     y_offset: Float[Array, "y x"]
     wind_forcing: Float[Array, "y x"]
     poisson_bc: str = eqx.field(static=True, default="dst")
+    coast: CoastInversion | None = None
     #: The streamfunction of the state that :meth:`vector_field` is summing
     #: the terms of, so that the dynamics and the drag share one inversion
     #: (``jax.grad`` does not merge two). ``None`` everywhere else.
@@ -313,13 +318,16 @@ class BaroclinicQG(SumOfTerms):
         # q̃ = C_lm q
         modal_vorticity = self.modal.to_modal(q)
         # (∇² − f₀² λₘ) ψ̃ₘ = q̃ₘ
-        modal_streamfunction = pv_inversion(
-            modal_vorticity,
-            self.grid.spacing("x"),
-            self.grid.spacing("y"),
-            lambda_=self.helmholtz_lambdas,
-            bc=self.poisson_bc,
-        )
+        if self.coast is not None:
+            modal_streamfunction = self.coast(modal_vorticity, self.helmholtz_lambdas)
+        else:
+            modal_streamfunction = pv_inversion(
+                modal_vorticity,
+                self.grid.spacing("x"),
+                self.grid.spacing("y"),
+                lambda_=self.helmholtz_lambdas,
+                bc=self.poisson_bc,
+            )
         # ψ = C_ml ψ̃
         streamfunction = self.modal.to_layer(modal_streamfunction)
         # ψ = 0 on the ghost ring
@@ -377,7 +385,9 @@ class BaroclinicQG(SumOfTerms):
         wall. ψ and q are odd about a free-slip wall and βy is linear, so a reflection
         of each through its value on the wall gives the others, and every face takes
         the widest stencil. ``advect(bc=)`` has the walls on the faces of the cells;
-        here they are the nodes 0 and N.
+        here they are the nodes 0 and N. The nodes of a coast are read as they are: ψ
+        and q are zero there, so nothing flows across it, and zero further inland, so
+        a stencil that reaches over the coast is less accurate than at a wall.
         """
         # what the scheme reads, and the outermost faces, which carry no flux
         width = scheme.halo(staggered=True) + 1
@@ -453,7 +463,10 @@ class BaroclinicQG(SumOfTerms):
         return shared.terms(t, state, args)
 
     def apply_boundary_conditions(self, state: PyTree) -> BaroclinicQGState:
-        """q = 0 on the four walls (free slip), which lie on the corners 0 and N."""
+        """q = 0 on the four walls, on the corners 0 and N, and on the coasts.
+
+        Both are free slip.
+        """
         return BaroclinicQGState(
             potential_vorticity=self._hold_walls(state.potential_vorticity)
         )
@@ -465,6 +478,9 @@ class BaroclinicQG(SumOfTerms):
         of zeros, as for a field of cells, would leave the northern and eastern walls
         free.
         """
+        if self.coast is not None:
+            wet = self.coast.wet
+            q = each(lambda array: array * wet.astype(array.dtype), q)
         return each(lambda array: fill_ghosts(array, self.grid, _WALLS, stagger="X"), q)
 
     def diagnose(self, state: PyTree) -> BaroclinicQGDiagnostics:
@@ -709,14 +725,20 @@ class BaroclinicQG(SumOfTerms):
                 ``gridax.schemes.WENO(5, variant="z")``, damps noise at the grid
                 scale. ``None`` is Arakawa's Jacobian, which conserves energy and
                 enstrophy.
-            mask: Optional Arakawa C-grid mask (``None`` = all-ocean).
+            mask: Optional Arakawa C-grid mask (``None`` = all-ocean). Its coasts are
+                walls: ψ and q are zero on every corner that touches a dry cell. The
+                inversion is factorised for them here, for this ``f₀`` and
+                stratification, so call ``create`` outside a transformation and
+                differentiate the leaves of the model.
 
         Returns:
             A ``BaroclinicQG`` model instance.
 
         Raises:
             ConfigurationError: If ``num_layers``, ``H``, and ``g_prime`` have
-                inconsistent lengths (when ``stratification`` is None).
+                inconsistent lengths (when ``stratification`` is None), or a mask
+                with land inside the walls comes with another ``poisson_bc`` than
+                ``"dst"``.
 
         Examples:
             >>> from sesmax_ocean.qg import BaroclinicQG
@@ -750,6 +772,16 @@ class BaroclinicQG(SumOfTerms):
         # The modal transform (f₀² scales its eigenvalues)
         modal = ModalTransform.from_stratification(strat, coriolis_parameter)
 
+        coast = None
+        if mask is not None:
+            # f₀² λₘ
+            lambdas = jnp.asarray(coriolis_parameter) ** 2 * modal.eigenvalues
+            coast = CoastInversion.build(mask, grid, lambdas)
+        if coast is not None and poisson_bc != "dst":
+            raise ConfigurationError(
+                f"a mask with land needs poisson_bc='dst', not {poisson_bc!r}"
+            )
+
         params = BaroclinicQGParams(
             lateral_viscosity=as_parameter(lateral_viscosity),
             bottom_drag=as_parameter(bottom_drag),
@@ -779,12 +811,13 @@ class BaroclinicQG(SumOfTerms):
             params=params,
             consts=consts,
             grid=grid,
-            ops=GridOps(grid, mask),
+            ops=GridOps(grid, None),
             mask=mask,
             modal=modal,
             strat=strat,
             y_offset=y_offset,
             wind_forcing=wind_forcing,
             poisson_bc=poisson_bc,
+            coast=coast,
             scheme=scheme,
         )

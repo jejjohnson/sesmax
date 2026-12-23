@@ -27,18 +27,18 @@ stages:
       size: 11687
       nfiles: 19
   build-basin@north_atlantic:
-    cmd: sesmax-ocean data write north_atlantic --out 
-      data/basin/north_atlantic.zarr
+    cmd: uv run --script scripts/real_basin.py north_atlantic --lon -80 0 --lat 
+      10 70 --ref-lat 40 --cells 256 256 --out data/basin/north_atlantic.zarr
     deps:
-    - path: src/sesmax_ocean/_src/basins/bundle.py
+    - path: scripts/real_basin.py
       hash: md5
-      md5: 650b90119758ae260908085d86e6ea0e
-      size: 16086
+      md5: 029dc0582dcaed717062319ce60ec4f1
+      size: 4782
     outs:
     - path: data/basin/north_atlantic.zarr
       hash: md5
-      md5: 7a0a96ec1e1c230af002df7d76a6b3ed.dir
-      size: 17662
+      md5: 2f347d8b768ce5be1817bacfddd97c9f.dir
+      size: 527891
       nfiles: 25
   build-basin@southern_ocean:
     cmd: sesmax-ocean data write southern_ocean --out 

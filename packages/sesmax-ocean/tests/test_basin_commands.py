@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import get_args
 
@@ -13,6 +14,8 @@ from sesmax_ocean.basins import BASINS
 
 
 PACKAGE = Path(__file__).resolve().parents[1]
+#: The basins whose stage downloads real data.
+REAL = ["north_atlantic"]
 #: Writes its arguments down, and knows a remote once one is added.
 DVC = """#!/bin/sh
 echo "$@" >> calls.txt
@@ -57,11 +60,31 @@ def test_the_stages_are_the_commands() -> None:
         "build-basin"
     ]
     assert set(stage["foreach"]) == set(BASINS)
-    written = str(bundle_path("${item}"))
+    written = str(bundle_path("${key}"))
     assert stage["do"]["outs"] == [written]
-    assert stage["do"]["cmd"] == f"sesmax-ocean data write ${{item}} --out {written}"
-    for source in stage["do"]["deps"]:
-        assert (PACKAGE / source).exists()
+    assert stage["do"]["cmd"] == f"${{item.cmd}} {written}"
+    for name, item in stage["foreach"].items():
+        assert (PACKAGE / item["source"]).exists()
+        if name not in REAL:
+            assert item["cmd"] == f"sesmax-ocean data write {name} --out"
+
+
+@pytest.mark.parametrize("name", REAL)
+def test_a_real_basin_is_built_on_its_own_grid(name: str) -> None:
+    """The script cannot import `BASINS`, so the stage repeats them."""
+    stages = yaml.safe_load((PACKAGE / "dvc.yaml").read_text("utf-8"))["stages"]
+    command = stages["build-basin"]["foreach"][name]["cmd"]
+    basin = BASINS[name]
+    numbers = {
+        flag: [float(word) for word in values.split()]
+        for flag, values in re.findall(r"--([a-z-]+)((?: -?[\d.]+)+)", command)
+    }
+    assert numbers == {
+        "lon": list(basin.lon_bounds),
+        "lat": list(basin.lat_bounds),
+        "ref-lat": [basin.ref_lat],
+        "cells": [basin.nx, basin.ny],
+    }
 
 
 @pytest.mark.parametrize(

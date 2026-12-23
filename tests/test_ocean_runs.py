@@ -12,6 +12,7 @@ import pytest
 
 from sesmax_experiment.components import components, find_model
 from sesmax_experiment.sim import app, build_run, load_yaml, simulate
+from sesmax_ocean.basins import BASINS, placeholder_bundle, write_bundle
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,8 +23,16 @@ if not CONFIGS:
 
 
 @pytest.mark.parametrize("path", CONFIGS, ids=lambda path: path.stem)
-def test_a_config_builds(path: Path) -> None:
+@pytest.mark.filterwarnings("ignore:.*is a placeholder:UserWarning")
+def test_a_config_builds(
+    path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     spec = load_yaml(str(path))
+    if (name := spec.scenario.name) in BASINS:
+        # a small stand-in for the bundle, which git does not hold
+        monkeypatch.chdir(tmp_path)
+        bundle = placeholder_bundle(name, nx=16, ny=16)
+        write_bundle(bundle, Path("data") / "basin" / f"{name}.zarr")
     spec.validate()
     short = spec.with_debug_applied()
     short.validate()
