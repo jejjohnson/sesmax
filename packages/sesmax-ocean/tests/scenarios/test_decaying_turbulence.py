@@ -90,7 +90,7 @@ def test_the_seed_sets_the_start() -> None:
 
 def test_the_config_builds_a_moving_start() -> None:
     spec = yaml.safe_load(CONFIG.read_text("utf-8"))
-    spec["scenario"]["grid"] |= spec["debug"]["scenario"]["grid"]
+    spec["discretization"] |= spec["debug"]["discretization"]
     run = build_ocean_run(spec)
     assert isinstance(run.model, BarotropicQG)
     assert run.model.consts.coriolis_gradient == 0.0

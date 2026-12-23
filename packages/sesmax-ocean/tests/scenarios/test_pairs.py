@@ -175,6 +175,7 @@ def test_every_model_runs_on_a_grid() -> None:
     for name, entry in MODELS.items():
         options = ("nx", "ny", "scheme") if name in SCHEMED else ("nx", "ny")
         assert dict(entry.discretizations) == {"grid": options}
+        hash(entry)
 
 
 def test_the_grid_in_its_old_places_makes_the_same_run() -> None:

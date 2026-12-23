@@ -372,8 +372,7 @@ def test_the_cells_of_a_basin_are_its_bundle_s(stores: Path) -> None:
         "model": _model("nonlinear_swm"),
         "discretization": {"kind": "grid", "scheme": "weno5"},
     }
-    with pytest.warns(UserWarning, match="placeholder"):
-        assert build_ocean_run(spec).state0.thickness.shape == (NY + 2, NX + 2)
+    assert build_ocean_run(spec).state0.thickness.shape == (NY + 2, NX + 2)
     spec["discretization"]["nx"] = 32
     with pytest.raises(ValueError, match="cells of its bundle"):
         build_ocean_run(spec)

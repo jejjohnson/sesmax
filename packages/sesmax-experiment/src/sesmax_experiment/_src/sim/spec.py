@@ -443,8 +443,12 @@ class RunSpec:
 
         Missing optional blocks (``output``, ``debug``) get defaults.
         Extra unknown keys are silently ignored at this layer; the
-        validator catches problems with required fields.
+        validator catches problems with required fields. The spelling
+        ``discretisation`` is refused, because ignoring it runs another grid.
         """
+        for where in (data, data.get("debug") or {}):
+            if "discretisation" in where:
+                raise ValueError("the block is spelt 'discretization', with a z")
         try:
             scenario_data = data["scenario"]
             model_data = data["model"]

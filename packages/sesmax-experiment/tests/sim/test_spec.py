@@ -283,6 +283,15 @@ class TestSerialization:
         with pytest.raises(ValueError, match=r"discretization\.kind"):
             _make_spec(discretization={"kind": kind}).validate()
 
+    def test_the_other_spelling_is_refused(self) -> None:
+        """Ignored, it would run on another grid."""
+        data = _make_spec().to_dict()
+        with pytest.raises(ValueError, match="spelt"):
+            RunSpec.from_dict(data | {"discretisation": {"nx": 32}})
+        data["debug"]["discretisation"] = {"nx": 32}
+        with pytest.raises(ValueError, match="spelt"):
+            RunSpec.from_dict(data)
+
     def test_load_yaml_rejects_non_mapping_root(self, tmp_path: Path) -> None:
         path = tmp_path / "bad.yaml"
         path.write_text("- just a list\n")

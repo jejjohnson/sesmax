@@ -249,6 +249,12 @@ class ScenarioEntry:
     needs: str = ""
 
 
+#: The discretizations of a model whose face values take a scheme.
+WITH_SCHEME: Mapping[DiscretizationKind, tuple[str, ...]] = MappingProxyType(
+    {"grid": ("nx", "ny", "scheme")}
+)
+
+
 @dataclass(frozen=True)
 class ModelEntry:
     """A model that can be asked for.
@@ -281,5 +287,5 @@ class ModelEntry:
         Callable[[Scenario, Mapping[str, Any]], tuple[Model, State]] | None
     ) = field(default=None, repr=False)
     discretizations: Mapping[DiscretizationKind, tuple[str, ...]] = field(
-        default_factory=lambda: MappingProxyType({"grid": ("nx", "ny")})
+        default_factory=lambda: MappingProxyType({"grid": ("nx", "ny")}), hash=False
     )
