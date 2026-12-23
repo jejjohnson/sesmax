@@ -94,7 +94,8 @@ def test_the_flow_starts_as_the_reference_and_keeps_it_on_the_edges() -> None:
 
 def test_a_closed_flow_evolves_as_in_the_closed_box() -> None:
     """With ψᵣ = 0 on the walls, q′ + qᵣ is the PV of `BaroclinicQG`."""
-    closed = BaroclinicQG.create(**SIZE, bottom_drag=1e-7)
+    # Arakawa's stencil reads one node to each side, so few nodes see the wall
+    closed = BaroclinicQG.create(**SIZE, bottom_drag=1e-7, scheme=None)
     x, y = _nodes(closed)
     wall = np.sin(np.pi * x / SIZE["Lx"]) * np.sin(np.pi * y / SIZE["Ly"])
     psi = np.stack([3e4 * wall, 1e4 * wall**2, 5e3 * wall])

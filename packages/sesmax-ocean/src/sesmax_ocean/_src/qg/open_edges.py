@@ -116,7 +116,9 @@ class OpenBaroclinicQG(BaroclinicQG):
         # r = r₀ (1 − d / D)²
         damping = edge_rate * (1.0 - inside) ** 2
 
-        def build(psi: Array, forcing: Array) -> OpenBaroclinicQG:
+        def build(
+            psi: Float[Array, "layer y x"], forcing: Float[Array, "layer y x"]
+        ) -> OpenBaroclinicQG:
             return cls(
                 **{item.name: getattr(model, item.name) for item in fields(model)},
                 reference_streamfunction=psi,
