@@ -1,0 +1,168 @@
+"""The layered QG model around a flow that crosses the edges of its box."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+import pytest
+from gridax import Mask2D
+from gridax.schemes import WENO
+
+from sesmax_ocean.errors import ConfigurationError
+from sesmax_ocean.qg import (
+    BaroclinicQG,
+    BaroclinicQGState,
+    OpenBaroclinicQG,
+    spectral_energy_budget,
+)
+
+
+NX, NY = 24, 20
+SIDE = 2.0e4  # the side of a cell (m)
+SIZE = {"nx": NX, "ny": NY, "Lx": NX * SIDE, "Ly": NY * SIDE}
+
+
+@pytest.fixture(autouse=True)
+def _float64() -> Any:
+    with jax.enable_x64(True):
+        yield
+
+
+def _coast() -> Mask2D:
+    wet = np.ones((NY, NX), dtype=bool)
+    wet[14:, :6] = False
+    return Mask2D.from_mask(np.pad(wet, 1))
+
+
+def _nodes(model: BaroclinicQG) -> tuple[np.ndarray, np.ndarray]:
+    ny, nx = model.grid.shape
+    y, x = np.mgrid[:ny, :nx] * SIDE
+    return x, y
+
+
+def _flow(model: BaroclinicQG) -> np.ndarray:
+    """A current that crosses the box, weaker with depth, and an eddy."""
+    x, y = _nodes(model)
+    jet = -4e4 * np.tanh((y - 2e5) / 6e4)
+    eddy = 1e4 * np.exp(-((x - 2.4e5) ** 2 + (y - 1.5e5) ** 2) / 5e4**2)
+    return np.stack([jet + eddy, 0.4 * jet, 0.2 * jet])
+
+
+def _zeros(model: BaroclinicQG) -> BaroclinicQGState:
+    return BaroclinicQGState(potential_vorticity=jnp.zeros((3, *model.grid.shape)))
+
+
+@pytest.mark.parametrize("scheme", [None, WENO(5, variant="z")])
+def test_a_wave_leaves_through_the_edges(scheme: Any) -> None:
+    """−U ∂ₓq of a wave on a uniform current, up to the edges, from the calculus."""
+    speed, wave = 0.2, 2 * np.pi / (12 * SIDE)
+    closed = BaroclinicQG.create(**SIZE, coriolis_gradient=0.0, scheme=scheme)
+    x, y = _nodes(closed)
+    amplitude = 1.0
+    psi = np.stack([-speed * y + amplitude * np.sin(wave * x)] * 3)
+    model = OpenBaroclinicQG.around(closed, psi)
+    # the layers move together but for the free surface, whose stretching is small
+    symbol = (2 * np.cos(wave * SIDE) - 2) / SIDE**2
+    tendency = model.vector_field(0.0, _zeros(model)).potential_vorticity
+    expected = -speed * symbol * amplitude * wave * np.cos(wave * x)
+    # two cells from the edges, whose q is that of the nearest node inside
+    window = (slice(None), slice(4, -5), slice(4, -5))
+    error = np.abs(np.asarray(tendency)[window] - expected[window[1:]]).max()
+    assert error < 0.06 * np.abs(expected).max()
+
+
+def test_the_flow_starts_as_the_reference_and_keeps_it_on_the_edges() -> None:
+    closed = BaroclinicQG.create(**SIZE, mask=_coast(), scheme=WENO(5, variant="z"))
+    psi = _flow(closed)
+    model = OpenBaroclinicQG.around(closed, psi)
+    start = _zeros(model)
+    np.testing.assert_allclose(model.diagnose(start).streamfunction, psi, rtol=1e-12)
+
+    end = model.integrate(start, 0.0, 86400.0, 1800.0).ys
+    after = np.asarray(
+        model.diagnose(jax.tree.map(lambda a: a[-1], end)).streamfunction
+    )
+    held = np.asarray(model.coast.wet) < 0.5
+    np.testing.assert_allclose(after[:, held], psi[:, held], rtol=1e-12)
+    assert np.abs(after - psi).max() > 1e2
+
+
+def test_a_closed_flow_evolves_as_in_the_closed_box() -> None:
+    """With ψᵣ = 0 on the walls, q′ + qᵣ is the PV of `BaroclinicQG`."""
+    closed = BaroclinicQG.create(**SIZE, bottom_drag=1e-7)
+    x, y = _nodes(closed)
+    wall = np.sin(np.pi * x / SIZE["Lx"]) * np.sin(np.pi * y / SIZE["Ly"])
+    psi = np.stack([3e4 * wall, 1e4 * wall**2, 5e3 * wall])
+    model = OpenBaroclinicQG.around(closed, psi)
+    q = closed.apply_boundary_conditions(
+        BaroclinicQGState(potential_vorticity=model.reference_vorticity)
+    )
+    np.testing.assert_allclose(
+        closed._invert_pv(q.potential_vorticity)[:, 1:-1, 1:-1],
+        psi[:, 1:-1, 1:-1],
+        atol=1e-6,
+    )
+    ours = model.vector_field(0.0, _zeros(model)).potential_vorticity
+    theirs = closed.vector_field(0.0, q).potential_vorticity
+    # the nodes beside a wall read the q on it, which the two set differently
+    window = (slice(None), slice(2, -3), slice(2, -3))
+    np.testing.assert_allclose(ours[window], theirs[window], rtol=1e-9, atol=1e-22)
+
+
+def test_the_balanced_flow_is_steady() -> None:
+    closed = BaroclinicQG.create(**SIZE, mask=_coast(), bottom_drag=1e-7)
+    psi = _flow(closed)
+    free = OpenBaroclinicQG.around(closed, psi)
+    held = OpenBaroclinicQG.around(closed, psi, balanced=psi)
+    moving = np.abs(free.vector_field(0.0, _zeros(free)).potential_vorticity).max()
+    still = np.abs(held.vector_field(0.0, _zeros(held)).potential_vorticity).max()
+    assert moving > 1e-13
+    assert still < 1e-12 * moving
+
+
+def test_the_rim_damps_the_departure() -> None:
+    closed = BaroclinicQG.create(**SIZE)
+    model = OpenBaroclinicQG.around(
+        closed, np.zeros((3, *closed.grid.shape)), edge_rate=2e-5, edge_cells=4
+    )
+    rate = np.asarray(model.edge_damping)
+    # (1 − d/4)² at d = 0, 1, … cells from the western and the northern edge
+    np.testing.assert_allclose(
+        rate[10, :6], 2e-5 * np.array([16, 9, 4, 1, 0, 0]) / 16, rtol=1e-12
+    )
+    np.testing.assert_allclose(rate[-6:-1, 10], rate[10, 4::-1], rtol=1e-12)
+
+
+def test_a_gradient_reaches_the_start() -> None:
+    closed = BaroclinicQG.create(**SIZE, mask=_coast(), scheme=WENO(5, variant="z"))
+    model = OpenBaroclinicQG.around(closed, _flow(closed))
+
+    def loss(amplitude: Any) -> Any:
+        x, y = _nodes(model)
+        q = 1e-6 * jnp.exp(-((x - 2.4e5) ** 2 + (y - 1.5e5) ** 2) / 5e4**2)
+        state = BaroclinicQGState(potential_vorticity=jnp.stack([amplitude * q] * 3))
+        after = model.step(state, 1800.0)
+        return 1e10 * jnp.sum(after.potential_vorticity**2)
+
+    slope = jax.grad(loss)(1.0)
+    step = 1e-4
+    expected = (loss(1.0 + step) - loss(1.0 - step)) / (2 * step)
+    np.testing.assert_allclose(slope, expected, rtol=1e-5)
+
+
+def test_refuses_a_flow_of_another_shape() -> None:
+    closed = BaroclinicQG.create(**SIZE)
+    with pytest.raises(ConfigurationError, match="streamfunction has the shape"):
+        OpenBaroclinicQG.around(closed, np.zeros((2, *closed.grid.shape)))
+    with pytest.raises(ConfigurationError, match="edge_cells"):
+        OpenBaroclinicQG.around(closed, _flow(closed), edge_cells=0)
+
+
+def test_the_energy_budget_of_a_closed_basin_refuses_it() -> None:
+    closed = BaroclinicQG.create(**SIZE)
+    model = OpenBaroclinicQG.around(closed, _flow(closed))
+    with pytest.raises(ConfigurationError, match="closed basin"):
+        spectral_energy_budget(model, _zeros(model))
