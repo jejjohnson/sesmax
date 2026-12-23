@@ -13,9 +13,7 @@ The run has beta = 0. With beta and free-slip walls the enstrophy of the
 relative PV is not an invariant (the beta term exchanges it with the planetary
 part; it moved by 36 % over this run with the default beta), and the walls
 make the total PV's enstrophy non-conservative too. ``E`` is conserved either
-way. ``diagnose().kinetic_energy`` is not ``E``: it interpolates the velocities
-to T, which damps the grid-scale energy, so it fell by 26 % over the run with
-the default beta and by 8 % with beta = 0 while ``E`` held to 1e-13.
+way.
 
 The run: a 16 by 16 basin of 1000 km, f0 at its default and beta = 0, a white
 PV of 1e-5 1/s from seed 0, 20 000 steps of an hour (Tsit5), the PV at the

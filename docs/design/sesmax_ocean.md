@@ -508,7 +508,7 @@ state = BarotropicQGState(q=solution.ys.q[-1])
 
 # today (sesmax-ocean)
 metrics = compute_eval_metrics(model, state)
-# {'invariant_kinetic_energy': 2.97e+09, 'invariant_enstrophy': 0.181, 'qg_balance_residual': 5.5e-14}
+# {'invariant_kinetic_energy': 3.19e+09, 'invariant_enstrophy': 0.181, 'qg_balance_residual': 5.5e-14}
 ```
 
 ### The same regime, by its numbers

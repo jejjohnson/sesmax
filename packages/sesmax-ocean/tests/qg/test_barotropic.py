@@ -111,6 +111,38 @@ class TestBarotropicQGInvariants:
         assert set(inv) == {"kinetic_energy", "enstrophy"}
 
 
+def _random_flow():
+    """A small basin and a random PV in it."""
+    model = BarotropicQG.create(nx=16, ny=12)
+    q = 1e-5 * jax.random.normal(jax.random.key(0), model.grid.shape)
+    return model, model.apply_boundary_conditions(
+        BarotropicQGState(potential_vorticity=q)
+    )
+
+
+def test_kinetic_energy_is_the_conserved_one():
+    """∫ ½ |u|² dA = −½ ∫ ψ q dA, up to rounding, with the flow along every wall."""
+    model, state = _random_flow()
+    diagnostics = model.diagnose(state)
+    cell = model.grid.spacing("x") * model.grid.spacing("y")
+    product = diagnostics.streamfunction * state.potential_vorticity
+    expected = -0.5 * jnp.sum(product[1:-2, 1:-2]) * cell
+    assert jnp.allclose(diagnostics.kinetic_energy, expected, rtol=1e-4)
+
+
+def test_kinetic_energy_of_the_mirrored_basin():
+    """A current along the western wall counts as much as one along the eastern."""
+    model, state = _random_flow()
+    # the walls are the nodes 0 and N, and -1 is a ghost
+    mirrored = state.potential_vorticity[:-1, :-1][::-1, ::-1]
+    other = BarotropicQGState(potential_vorticity=jnp.pad(mirrored, ((0, 1), (0, 1))))
+    assert jnp.allclose(
+        model.diagnose(other).kinetic_energy,
+        model.diagnose(state).kinetic_energy,
+        rtol=1e-4,
+    )
+
+
 def test_accepts_an_all_ocean_mask():
     mask = Mask2D.from_dimensions(ny=16, nx=16)
     model = BarotropicQG.create(nx=14, ny=14, mask=mask)

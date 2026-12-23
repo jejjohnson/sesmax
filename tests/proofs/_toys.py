@@ -118,6 +118,8 @@ def rate_of(model: Any, state: Any, name: str) -> Any:
 def squared_slopes(field: Any, dx: Any, dy: Any = None) -> Any:
     """∑ |∇q|² of a field with its ghosts, over the faces of a periodic box.
 
+    Or of a basin, for a field that is 0 on its walls.
+
     Written out, to be independent of the operators that the models use.
     """
     if field.ndim == 1:
