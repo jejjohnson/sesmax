@@ -21,7 +21,11 @@ def test_every_config_is_compared() -> None:
     # a mesh depends on Qhull's triangles: tests/qg/test_mesh.py holds that model to
     # the one on a grid instead; and the North Atlantic needs its bundle, which git
     # does not hold: tests/qg/test_coast.py has the model with a coast
-    assert stems == set(CONFIGS) | {"doublegyre_bt_qg_mesh", "north_atlantic_bc_qg"}
+    assert stems == set(CONFIGS) | {
+        "doublegyre_bt_qg_mesh",
+        "north_atlantic_bc_qg",
+        "north_atlantic_bc_qg_mesh",
+    }
 
 
 @pytest.mark.parametrize("name", list(CONFIGS))

@@ -28,7 +28,7 @@ A spec without the block still runs, with `nx` and `ny` in `scenario.grid` and t
 
 ## A mesh of triangles
 
-`barotropic_qg` also runs on a mesh, where it is [`BarotropicMeshQG`](ocean_qg.md#on-a-mesh). The other models refuse one. It needs the `mesh` extra.
+`barotropic_qg` and `multilayer_qg` also run on a mesh, where they are [`BarotropicMeshQG` and `BaroclinicMeshQG`](ocean_qg.md#on-a-mesh). The other models refuse one. It needs the `mesh` extra.
 
 ```yaml
 scenario:
@@ -47,7 +47,7 @@ discretization: {kind: mesh, coast: 2.0e4, offshore: 4.0e4, band: 2.0e5}
 | `discretization.offshore` | the length away from it, `coast` times 2, 4, …; the same as `coast` unless given |
 | `discretization.band` | how far from the coast the finer edges reach (m), needed with `offshore` |
 
-A run on a mesh starts at rest, has no dimensionless form and no islands. The real basins are refused, because a bundle holds its coast as wet cells and not yet as a line. A snapshot has one value per vertex, along `x`; the positions and the triangles are those of `build_ocean_run(spec).model.mesh`, which the spec alone decides.
+A run on a mesh starts at rest and has no dimensionless form or `scheme`. The coast of a real basin is the line where the depth of its bundle crosses `scenario.grid.coast_depth`, islands included. Straits and headlands narrower than one and a half edges are left out, and so are the smallest islands. The curl of the wind is read at the vertices. A snapshot has one value per vertex, along `x`; the positions and the triangles are those of `build_ocean_run(spec).model.mesh`, which the spec alone decides.
 
 ## Real basins
 
@@ -63,7 +63,7 @@ A run on a mesh starts at rest, has no dimensionless form and no islands. The re
 
 `scenario.grid.coast_depth` (m) moves the coast out to an isobath, for a model with no shelves: shallower water becomes land, only the largest body of water stays, and banks of fewer than four cells are left out.
 
-The shallow-water models (`nonlinear_swm`, `multilayer_nonlinear_swm`, `spherical_swm`) and `multilayer_qg` stop at the coast. The other quasi-geostrophic ones do not hold the streamfunction constant along it, and warn of that on a real basin. On a plane `barotropic_qg` and `reparam_multilayer_qg` invert the vorticity on the whole rectangle, so their flow crosses land. On the sphere `spherical_qg` makes vorticity beside the coast.
+The shallow-water models (`nonlinear_swm`, `multilayer_nonlinear_swm`, `spherical_swm`) and `multilayer_qg` stop at the coast, and so does any model on a mesh. The other quasi-geostrophic ones do not hold the streamfunction constant along it, and warn of that on a real basin. On a grid of a plane `barotropic_qg` and `reparam_multilayer_qg` invert the vorticity on the whole rectangle, so their flow crosses land. On the sphere `spherical_qg` makes vorticity beside the coast.
 
 ## Run configs
 

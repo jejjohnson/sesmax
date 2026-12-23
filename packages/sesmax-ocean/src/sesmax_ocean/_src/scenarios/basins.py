@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -128,11 +129,17 @@ def real_basin(name: str, params: Mapping[str, Any]) -> Scenario:
             f"{path} is a placeholder: its coast, depth and wind are made up",
             stacklevel=2,
         )
+    depth = bundle["bathymetry"].values.astype(float)
     if "coast_depth" in grid:
         bundle = _coast_at(f"{where}.grid", bundle, grid["coast_depth"])
+        depth -= grid["coast_depth"]
+    # the mask decides which side a cell is on, by a metre at least
+    height = np.where(
+        bundle["mask"].values == 1, np.maximum(depth, 1.0), np.minimum(depth, -1.0)
+    )
     return Scenario(
         name=name,
-        geometry=_geometry(bundle, flat=bottom == "flat"),
+        geometry=replace(_geometry(bundle, flat=bottom == "flat"), height=height),
         constants=Constants(**_beta_plane(bundle), **consts),
         forcing=ForcingFields(
             tau_x=jnp.asarray(bundle["tau_x"].values),

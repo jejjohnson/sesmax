@@ -42,8 +42,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# The triangle meshes and their finite volumes; SciPy triangulates and factorises.
+# The triangle meshes and their finite volumes; SciPy triangulates and factorises, and
+# contourpy draws a coast from a depth.
 mesh = [
+    "contourpy>=1.3",
     "meshax[jax,scipy] @ git+https://github.com/jejjohnson/meshax@v0.1.0",
 ]
 # The bundles of real basins and the command that fetches and builds them.

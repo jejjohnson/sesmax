@@ -440,8 +440,8 @@ def compatible_models(scenario: str) -> tuple[str, ...]: ...
 ```
 
 A scenario says what is simulated, a model gives the equations, and a discretization says how the domain is cut up.
-A grid (`nx`, `ny`, and a `scheme` for the models that take one) is the default kind, and every model runs on one. A triangle mesh (`coast`, `offshore`, `band`, the lengths of its edges) is the second. A model on a mesh is a class of its own, because its state has another shape; `BarotropicMeshQG` is the first.
-For a mesh the double gyre gives its basin as a coastline, with no cells, and its wind as a formula of y. A real basin still holds its mask, depth and wind on the cells of its bundle, so it runs on a grid only until its coast is a line and its fields can be read anywhere.
+A grid (`nx`, `ny`, and a `scheme` for the models that take one) is the default kind, and every model runs on one. A triangle mesh (`coast`, `offshore`, `band`, the lengths of its edges) is the second. A model on a mesh is a class of its own, because its state has another shape; `BarotropicMeshQG` and `BaroclinicMeshQG` are the two, on one private base.
+For a mesh the double gyre gives its basin as a coastline, with no cells, and its wind as a formula of y. A real basin holds its depth and wind on the cells of its bundle. A mesh draws the coast and the islands where that depth crosses the coast's, and reads the curl of the wind at its vertices.
 The package registers `build_ocean_run` as a `Component` of the core, so `sesmax-experiment` runs a config without naming an ocean model in its own code.
 
 ### Checks and metrics

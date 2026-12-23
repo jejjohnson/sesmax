@@ -426,3 +426,44 @@ def test_a_real_bundle_warns_of_nothing(stores: Path) -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         build_scenario(_block(stores, "med_sea"))
+
+
+@pytest.mark.parametrize("model", ["barotropic_qg", "multilayer_qg"])
+def test_a_basin_on_a_mesh(model: str, tmp_path: Path) -> None:
+    """Its coast is where the depth crosses that of the coast, its wind the bundle's."""
+    bundle = placeholder_bundle("north_atlantic", nx=NX, ny=NY)
+    bundle.attrs["source"] = "a test"
+    Lx, Ly = bundle.attrs["Lx_m"], bundle.attrs["Ly_m"]
+    # a plain with a round island, 1000 m deep, and land in the west
+    x, y = np.meshgrid((np.arange(NX) + 0.5) / NX, (np.arange(NY) + 0.5) / NY)
+    depth = 5000.0 * np.minimum(x - 0.2, 4.0 * (np.hypot(x - 0.6, y - 0.5) - 0.1))
+    wet = depth > 0.0
+    bundle["mask"].values[:] = wet
+    bundle["bathymetry"].values[:] = np.where(wet, depth, 0.0)
+    # curl(τ) = −0.2 Pa / L_y, and no wind on land
+    bundle["tau_x"].values[:] = np.where(wet, 0.2 * y, 0.0)
+    bundle["tau_y"].values[:] = 0.0
+    path = write_bundle(bundle, tmp_path / "north_atlantic.zarr")
+    run = build_ocean_run(
+        {
+            "scenario": {
+                "name": "north_atlantic",
+                "grid": {"bundle": path, "bottom": "flat", "coast_depth": 250.0},
+            },
+            "model": _model(model),
+            "discretization": {"kind": "mesh", "coast": 3.0e5},
+        }
+    )
+    mesh = run.model.mesh
+    assert mesh.euler_characteristic == 0
+    assert run.state0.potential_vorticity.shape[-1] == mesh.n_vertices
+    # the coast in the west, off the corners, at a depth of 250 m
+    x, y = mesh.vertices[~mesh.interior].T
+    west = (x < 0.35 * Lx) & (np.abs(y - 0.5 * Ly) < 0.25 * Ly)
+    np.testing.assert_allclose(x[west] / Lx, 0.25, atol=0.02)
+    # far from the coasts, where the nearest sea is the point itself
+    x, y = mesh.vertices.T
+    inside = (x > 0.8 * Lx) & (x < 0.95 * Lx) & (np.abs(y - 0.5 * Ly) < 0.3 * Ly)
+    column = 1.0 if model == "multilayer_qg" else float(depth[depth >= 250.0].mean())
+    curl = np.asarray(run.model.wind_forcing)[inside]
+    np.testing.assert_allclose(curl, -0.2 / Ly / (RHO * column), rtol=0.05)

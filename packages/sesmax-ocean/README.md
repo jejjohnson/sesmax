@@ -61,7 +61,7 @@ Most of the numerics belongs to other libraries, and this package composes them.
 - 🪜 **A ladder of seven models**: `BarotropicQG`, `BaroclinicQG` and `ReparameterizedQG` (quasi-geostrophy), `NonlinearShallowWater2D` and `MultilayerShallowWater2D` (shallow water), `SphericalQG` and `SphericalSWM` (a latitude band of the sphere), so we can take the lowest one that still has the motion a question is about.
 - ➕ **Models as sums of terms**: each model's right-hand side is `model.terms`, with the wind, `LateralViscosity`, `BottomDrag` and `VorticityDrag` as separate terms, so a drag law is a term to swap and not a new model.
 - 🧭 **Scenarios apart from models**: a scenario is a geometry, constants, forcing and a starting state, `check_compatible` says which models go with it, and `build_ocean_run` builds both from the blocks of a run spec, on the grid or the mesh its `discretization` block gives.
-- 🔺 **A coast without steps**: `BarotropicMeshQG` runs one-layer quasi-geostrophy on triangles that follow a coastline, with [meshax](https://github.com/jejjohnson/meshax), and `basin_mesh` makes them.
+- 🔺 **A coast without steps**: `BarotropicMeshQG` and `BaroclinicMeshQG` run quasi-geostrophy, in one layer or several, on triangles that follow a coastline and its islands, with [meshax](https://github.com/jejjohnson/meshax). `coastlines` draws the lines from a depth and `basin_mesh` makes the triangles.
 - 📏 **Does the grid resolve it?**: `check_munk_width`, `check_stommel_width`, `check_deformation_radius` and `check_equatorial_deformation_radius` compare the grid with the boundary layers and the deformation radius, and `check_pv_inversion` and `check_static_stability` test the inversion and the layers.
 - 📈 **Metrics with no truth needed**: `compute_eval_metrics` returns the energy, enstrophy, divergence and balance residuals of one state, and the three balance scores are `diagnostix`'s, called on the model's own grid.
 - 🌊 **Forcing presets**: `ssh_geostrophic`, `sss_coastal`, `sst_frontal` and `geostrophic_currents` build a `sesmax-param` basis forcing for one ocean field each.
@@ -116,7 +116,7 @@ sesmax-core = { git = "https://github.com/jejjohnson/sesmax.git", subdirectory =
 sesmax-param = { git = "https://github.com/jejjohnson/sesmax.git", subdirectory = "packages/sesmax-param" }
 ```
 
-The extra `mesh` adds meshax and SciPy, for `BarotropicMeshQG` and `sesmax_ocean.meshes`. The extra `data` adds cyclopts, loguru, xarray and zarr for `sesmax_ocean.basins` and the `sesmax-ocean data` command; write `sesmax-ocean[data,mesh]` in the dependencies above to use both. To work on the package itself, a clone needs no overrides:
+The extra `mesh` adds meshax, SciPy and contourpy, for `BarotropicMeshQG`, `BaroclinicMeshQG` and `sesmax_ocean.meshes`. The extra `data` adds cyclopts, loguru, xarray and zarr for `sesmax_ocean.basins` and the `sesmax-ocean data` command; write `sesmax-ocean[data,mesh]` in the dependencies above to use both. To work on the package itself, a clone needs no overrides:
 
 ```bash
 git clone https://github.com/jejjohnson/sesmax.git
@@ -177,12 +177,12 @@ Every name below is public in the module named beside it. The [capability index]
 
 | Module | Symbols | Notes |
 |---|---|---|
-| `sesmax_ocean.qg` | `BarotropicQG`, `BarotropicMeshQG` (`[mesh]`), `BaroclinicQG`, `ReparameterizedQG`, `EnergyBudget`, `spectral_energy_budget` | Quasi-geostrophic models, one layer or several; the third is shallow water projected onto geostrophic balance; each has `…State`, `…Params`, `…PhysConsts` and `…Diagnostics` classes |
+| `sesmax_ocean.qg` | `BarotropicQG`, `BaroclinicQG`, `ReparameterizedQG`, `BarotropicMeshQG` and `BaroclinicMeshQG` (`[mesh]`), `EnergyBudget`, `spectral_energy_budget` | Quasi-geostrophic models, one layer or several; the third is shallow water projected onto geostrophic balance; each has `…State`, `…Params`, `…PhysConsts` and `…Diagnostics` classes |
 | `sesmax_ocean.swm` | `NonlinearShallowWater2D`, `MultilayerShallowWater2D` | Shallow-water models, one layer or several |
 | `sesmax_ocean.spherical` | `SphericalSWM`, `SphericalQG` | Shallow water and QG on a latitude band of the sphere |
 | `sesmax_ocean.terms` | `LateralViscosity`, `BottomDrag`, `VorticityDrag` | The viscosity and the drag of the models, as terms |
 | `sesmax_ocean.scenarios` | `Scenario`, `Geometry`, `Constants`, `ForcingFields`, `InitialCondition`, `build_scenario`, `get_scenario`, `build_ocean_run`, `check_compatible`, `compatible_models`, `get_model`, `IncompatiblePairError` | What to simulate, and which models go with it; the dicts `SCENARIOS` and `MODELS` hold the entries by name |
-| `sesmax_ocean.meshes` (`[mesh]`) | `basin_mesh` | The sea inside a coastline as triangles, finer near the coast if asked |
+| `sesmax_ocean.meshes` (`[mesh]`) | `basin_mesh`, `coastlines` | The sea inside a coastline as triangles, finer near the coast if asked; the coastline and islands of a depth |
 | `sesmax_ocean.initial_conditions` | `at_rest`, `zonal_jet`, `gaussian_blob`, `random_vorticity`, `geostrophic_balance`, `add_random_noise` | Starting states and test cases (the module also has `flat`, `gaussian_mountain`, `step_function` and `uniform_westerly`) |
 | `sesmax_ocean.resolution` | `check_munk_width`, `check_stommel_width`, `check_deformation_radius`, `check_equatorial_deformation_radius`, `AssertionFailedError` | Does the grid span the boundary layers and the deformation radius? |
 | `sesmax_ocean.checks` | `check_pv_inversion`, `check_static_stability` | Is the inversion sound, and are the layers stable? |
@@ -194,7 +194,7 @@ Every name below is public in the module named beside it. The [capability index]
 
 ### 🏃 Run a config
 
-The package registers its models as a component, so [`sesmax-experiment`](../sesmax-experiment/README.md) runs them from a file. Eleven configs are in [`configs/`](configs), each with a `debug` block that makes it small and short:
+The package registers its models as a component, so [`sesmax-experiment`](../sesmax-experiment/README.md) runs them from a file. Twelve configs are in [`configs/`](configs), each with a `debug` block that makes it small and short:
 
 | Config | Model | Cells | Time |
 |---|---|---|---|
@@ -210,6 +210,7 @@ The package registers its models as a component, so [`sesmax-experiment`](../ses
 | `doublegyre_swm_hires` | `multilayer_nonlinear_swm`, 3 layers | 256² | 5 years |
 | `swm_jet` | `multilayer_nonlinear_swm`, 2 layers | 64² | 30 days |
 | `north_atlantic_bc_qg` | `multilayer_qg`, 3 layers, inside the real coast and under the real mean wind | 256² | 1 year |
+| `north_atlantic_bc_qg_mesh` | the same on a mesh, whose coast is the 250 m isobath as a line | edges of 15 and 30 km | 1 year |
 
 ```bash
 uv sync
