@@ -194,7 +194,7 @@ Every name below is public in the module named beside it. The [capability index]
 
 ### 🏃 Run a config
 
-The package registers its models as a component, so [`sesmax-experiment`](../sesmax-experiment/README.md) runs them from a file. Ten configs are in [`configs/`](configs), each with a `debug` block that makes it small and short:
+The package registers its models as a component, so [`sesmax-experiment`](../sesmax-experiment/README.md) runs them from a file. Eleven configs are in [`configs/`](configs), each with a `debug` block that makes it small and short:
 
 | Config | Model | Cells | Time |
 |---|---|---|---|
@@ -205,6 +205,7 @@ The package registers its models as a component, so [`sesmax-experiment`](../ses
 | `decaying_turbulence_bt_qg` | `barotropic_qg` with $`\beta = 0`$, from a random vorticity | 64² | 100 days |
 | `spinup_bc_qg` | `multilayer_qg`, 3 layers | 128² | 3 years |
 | `doublegyre_bc_qg` | `multilayer_qg`, 3 layers, from the spinup | 128² | 1 year |
+| `doublegyre_bc_qg_weno` | the same with WENO advection of the potential vorticity | 128² | 1 year |
 | `doublegyre_bc_qg_hires` | `multilayer_qg`, 3 layers | 256² | 5 years |
 | `doublegyre_swm_hires` | `multilayer_nonlinear_swm`, 3 layers | 256² | 5 years |
 | `swm_jet` | `multilayer_nonlinear_swm`, 2 layers | 64² | 30 days |

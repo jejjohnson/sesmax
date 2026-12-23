@@ -9,6 +9,8 @@ import diffrax as dfx
 import equinox as eqx
 import jax
 import jax.numpy as jnp
+import pytest
+from gridax.schemes import WENO, Upwind
 
 from sesmax_core import (
     Diagnostics,
@@ -405,3 +407,70 @@ class TestDoublegyreBaroclinicQG:
         model, state0 = _doublegyre_baroclinic_qg(nx=16, ny=16)
         sol = model.integrate(state0, t0=0.0, t1=3600.0, dt=100.0)
         assert jnp.all(jnp.isfinite(sol.ys.potential_vorticity))
+
+
+class TestAdvectionScheme:
+    """The total PV advected in flux form, with the face values of a scheme."""
+
+    @staticmethod
+    def _tendency(n, scheme):
+        """−J(ψ, q + βy) of smooth fields that are odd about the walls."""
+        model = BaroclinicQG.create(nx=n, ny=n, scheme=scheme)
+        angle = jnp.arange(n + 2) * jnp.pi / n
+        x, y = jnp.meshgrid(angle, angle)
+        q = 1e-5 * (jnp.sin(x) * jnp.sin(2 * y) + 0.3 * jnp.sin(3 * x) * jnp.sin(y))
+        layers = jnp.stack([q, 0.5 * q, 3e-6 * jnp.sin(2 * x) * jnp.sin(3 * y)])
+        state = BaroclinicQGState(potential_vorticity=layers)
+        return model.dynamics(0.0, state).potential_vorticity[:, 1:n, 1:n]
+
+    @pytest.mark.parametrize("scheme", [WENO(5, variant="z"), WENO(9)])
+    def test_converges_to_the_jacobian_up_to_the_walls(self, scheme):
+        """Both are second order in ψ, so their largest gap falls by four."""
+        gaps = []
+        with jax.enable_x64(True):
+            for n in (32, 64):
+                arakawa = self._tendency(n, None)
+                gap = jnp.abs(self._tendency(n, scheme) - arakawa).max()
+                gaps.append(float(gap / jnp.abs(arakawa).max()))
+        assert gaps[0] < 0.03
+        assert gaps[0] / gaps[1] == pytest.approx(4.0, rel=0.1)
+
+    def test_only_an_upwinded_scheme_damps_the_grid_scale(self):
+        """With β = 0 Arakawa's Jacobian keeps the enstrophy of noise; WENO does not."""
+
+        def rate(scheme):
+            model = BaroclinicQG.create(
+                nx=32, ny=32, coriolis_gradient=0.0, scheme=scheme
+            )
+            noise = 1e-5 * jax.random.normal(jax.random.key(0), (3, *model.grid.shape))
+            state = model.apply_boundary_conditions(
+                BaroclinicQGState(potential_vorticity=noise)
+            )
+            q = state.potential_vorticity
+            change = q * model.dynamics(0.0, state).potential_vorticity
+            # ∂ₜ ½ Σ q², over the size of its summands
+            inside = change[:, 1:-2, 1:-2]
+            return float(inside.sum() / jnp.abs(inside).sum())
+
+        with jax.enable_x64(True):
+            assert abs(rate(None)) < 1e-12
+            assert rate(WENO(5, variant="z")) < -0.05
+
+    def test_the_default_is_the_jacobian(self):
+        assert BaroclinicQG.create(nx=8, ny=8).jacobian == "arakawa_three_term"
+        model = BaroclinicQG.create(nx=8, ny=8, scheme=Upwind(1))
+        assert model.jacobian == "flux_form"
+
+    def test_grad_is_finite_at_rest(self):
+        """At rest every velocity sits on the upwind switch."""
+        model = BaroclinicQG.create(nx=8, ny=8, scheme=WENO(5, variant="z"))
+
+        def loss(q):
+            state = model.apply_boundary_conditions(
+                BaroclinicQGState(potential_vorticity=q)
+            )
+            tendency = model.vector_field(0.0, state).potential_vorticity
+            return jnp.sum(tendency[:, 1:-2, 1:-2] * 1e10)
+
+        gradient = jax.grad(loss)(jnp.zeros((3, *model.grid.shape)))
+        assert bool(jnp.isfinite(gradient).all())
