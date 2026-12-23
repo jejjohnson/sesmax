@@ -9,6 +9,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import re
+import shutil
 from pathlib import Path
 
 import equinox as eqx
@@ -35,7 +36,9 @@ from sesmax_experiment.sim import (
     RunSpec,
     ScenarioSpec,
     TimesteppingSpec,
+    build_run,
     load_yaml,
+    open_run,
     restart,
     simulate,
     spinup,
@@ -287,9 +290,23 @@ class TestChecks:
             simulate(shallow_water(assertions={"no_such_check": {}}), tmp_path)
 
 
-def _checkpoint(directory: Path, attrs: dict, t: float = 200.0) -> Path:
+def _with_regrid(regrid) -> dict[str, Component]:
+    """The testing component, with a way to regrid or none."""
+    component, _ = build_run(shallow_water())
+    return {component.name: dataclasses.replace(component, regrid=regrid)}
+
+
+def _repeated(source: Model, state: PyTree, target: Model) -> PyTree:
+    """Each cell of a coarse grid, twice each way."""
+    twice = jax.tree.map(
+        lambda x: jnp.pad(x[1:-1, 1:-1].repeat(2, 0).repeat(2, 1), 1), state
+    )
+    return target.apply_boundary_conditions(twice)
+
+
+def _checkpoint(directory: Path, attrs: dict, t: float = 200.0, nx: int = 16) -> Path:
     """A state with the attributes a checkpoint carries."""
-    result = simulate(shallow_water(t1=t), directory / "stage1")
+    result = simulate(shallow_water(t1=t, nx=nx), directory / "stage1")
     path = directory / "checkpoint.zarr"
     io.save_dataset(io.state_to_dataset(result.state, time=t, attrs=attrs), path)
     return path
@@ -383,6 +400,48 @@ class TestRestart:
         with pytest.raises(ValueError, match="shape"):
             restart(
                 shallow_water(), tmp_path / "next", restart_from=spun.final_state_path
+            )
+
+    def test_a_state_of_another_grid_is_regridded(self, tmp_path: Path) -> None:
+        ours = _with_regrid(_repeated)
+        path = _checkpoint(tmp_path, {"sesmax_sim_t": 200.0}, nx=8)
+        # The checkpoint is outside its run, so its resolved.yaml is not found.
+        with pytest.raises(FileNotFoundError, match=r"resolved\.yaml"):
+            restart(
+                shallow_water(),
+                tmp_path / "lost",
+                restart_from=path,
+                regrid=True,
+                among=ours,
+            )
+        shutil.copytree(path, tmp_path / "stage1" / "checkpoint.zarr")
+        result = restart(
+            shallow_water(),
+            tmp_path / "next",
+            restart_from=tmp_path / "stage1" / "checkpoint.zarr",
+            regrid=True,
+            among=ours,
+        )
+        start = io.load_dataset(result.snapshots_path)
+        # The whole window is run, although the state records a time.
+        np.testing.assert_array_equal(start["time"], [0.0, 600.0])
+        coarse = io.load_dataset(path)["h"][0, 1:-1, 1:-1]
+        np.testing.assert_array_equal(start["h"][0, 1:-1:2, 1:-1:2], coarse)
+        parent = _json(tmp_path / "next" / "manifest.json")["parent"]
+        assert parent["regridded"] is True and parent["t"] is None
+        assert parent["path"] == "../stage1"
+        # The two are not one run in time.
+        assert open_run(tmp_path / "next").sizes["time"] == 2
+
+    def test_a_component_that_cannot_regrid_says_so(self, tmp_path: Path) -> None:
+        spun = spinup(shallow_water(nx=8), tmp_path / "spinup")
+        with pytest.raises(ValueError, match="cannot regrid"):
+            restart(
+                shallow_water(),
+                tmp_path / "next",
+                restart_from=spun.final_state_path,
+                regrid=True,
+                among=_with_regrid(None),
             )
 
     @pytest.mark.parametrize("nondim", [False, True])

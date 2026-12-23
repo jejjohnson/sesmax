@@ -188,6 +188,7 @@ Every name below is public in the module named beside it. The [capability index]
 | `sesmax_ocean.checks` | `check_pv_inversion`, `check_static_stability` | Is the inversion sound, and are the layers stable? |
 | `sesmax_ocean.eval` | `compute_eval_metrics`, `kinetic_energy`, `total_enstrophy`, `rms_divergence`, `geostrophic_imbalance`, `qg_balance_residual` | Numbers about one state, with no truth to compare with |
 | `sesmax_ocean.observables`, `sesmax_ocean.priors` | `ocean_observables`; `ocean_priors` | What the component registers for an experiment: sea-surface height and surface velocity as located fields, and a Gaussian prior of the initial state |
+| `sesmax_ocean.regrid` | `regrid_state` | A state on a finer grid, so a coarse spin-up starts a fine run (`restart --regrid`) |
 | `sesmax_ocean.basins` (`[data]`) | `Basin`, `placeholder_bundle`, `read_bundle`, `write_bundle`, `bundle_covariates` | The mask, depth and wind of a real basin, as a Zarr store |
 | `sesmax_ocean.forcing` | `ssh_geostrophic`, `sss_coastal`, `sst_frontal`, `geostrophic_currents` | Reduced-order forcings for one ocean field each |
 

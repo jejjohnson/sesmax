@@ -69,6 +69,10 @@ class Component:
             each an :class:`Observable`, or ``None``. It returns an empty
             mapping for a model that is not the component's. Observations
             name an observable to be compared with the model.
+        regrid: A state of a first model on the grid of a second, for
+            ``(source, state, target)``, or ``None``. A run started from the state
+            of a run on another grid calls it. It raises ``ValueError`` for two
+            models between which it cannot move a state.
     """
 
     name: str
@@ -80,6 +84,7 @@ class Component:
     describe_numerics: Callable[[Model], dict[str, Any]] | None = None
     priors: Callable[[Model, State], Mapping[str, Any]] | None = None
     observables: Callable[[Model], Mapping[str, Observable]] | None = None
+    regrid: Callable[[Model, State, Model], State] | None = None
 
 
 #: ``option of a grid -> (block, key of the block, key)``, where a spec without a

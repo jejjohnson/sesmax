@@ -188,6 +188,13 @@ def restart(
         ),
     ],
     output_dir: Output,
+    regrid: Annotated[
+        bool,
+        Parameter(
+            help="Start from a state on another grid, such as a coarse spin-up, "
+            "moved to this one."
+        ),
+    ] = False,
     debug: Debug = False,
     diagnostics_per_save: PerSave = 1,
     checkpoint_every_n_chunks: EveryChunks = 0,
@@ -203,6 +210,7 @@ def restart(
         _load(config, debug=debug),
         output_dir,
         restart_from=from_,
+        regrid=regrid,
         diagnostics_per_save=diagnostics_per_save,
         monitors=_monitors(max_wall_seconds),
         checkpointing=_checkpointing(

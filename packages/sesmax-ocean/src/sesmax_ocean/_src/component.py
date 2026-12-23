@@ -13,6 +13,7 @@ from sesmax_ocean._src.checks import check_pv_inversion, check_static_stability
 from sesmax_ocean._src.eval import compute_eval_metrics
 from sesmax_ocean._src.observables import ocean_observables
 from sesmax_ocean._src.priors import ocean_priors
+from sesmax_ocean._src.regrid import regrid_state
 from sesmax_ocean._src.resolution import (
     check_deformation_radius,
     check_equatorial_deformation_radius,
@@ -73,4 +74,5 @@ COMPONENT = Component(
     describe_numerics=_describe_numerics,
     priors=ocean_priors,
     observables=ocean_observables,
+    regrid=regrid_state,
 )
