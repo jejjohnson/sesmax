@@ -40,7 +40,8 @@ def built(factory: Any, **kwargs: Any) -> Any:
 TWO_LAYERS = {"num_layers": 2, "H": (1.0, 1.0), "g_prime": (1.0, 1.0)}
 
 ONE = built(BarotropicQG)
-TWO = built(BaroclinicQG, **TWO_LAYERS)
+# with the Jacobian, which keeps the energy; the default WENO does not
+TWO = built(BaroclinicQG, scheme=None, **TWO_LAYERS)
 PROJECTED = built(ReparameterizedQG, scheme=Centred(2), **TWO_LAYERS)
 
 

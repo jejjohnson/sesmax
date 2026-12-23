@@ -277,7 +277,7 @@ A field is a plain array or a `gridax.CField`, which knows its point, so that ad
 
 **Advection of vorticity.**
 The QG models use the Jacobian of [Arakawa (1966)](https://hdl.handle.net/10.1016/0021-9991(66)90015-5), which conserves energy and enstrophy in the discrete sum. That is what keeps a long inviscid run from piling energy at the grid scale.
-It also keeps the enstrophy that the eddies of a forced run bring there, which only the viscosity then removes. `BaroclinicQG` takes a WENO `scheme` instead, whose upwinding damps the potential vorticity at the grid scale.
+It also keeps the enstrophy that the eddies of a forced run bring there, which only the viscosity then removes. So `BaroclinicQG` advects with a WENO `scheme` by default, whose upwinding damps the potential vorticity at the grid scale; the Jacobian is `scheme: arakawa`.
 `SphericalQG` advects in flux form with an upwind scheme instead, because the metric breaks the symmetry the Jacobian relies on.
 
 **The Coriolis term of shallow water.**

@@ -30,7 +30,7 @@ from gridax import (
     grad_perp,
     interior,
 )
-from gridax.schemes import Scheme
+from gridax.schemes import WENO, Scheme
 from jaxtyping import Array, Float, PyTree
 
 from sesmax_core import (
@@ -67,6 +67,9 @@ from sesmax_ocean._src.terms import LateralViscosity, SumOfTerms, VorticityDrag
 
 # q is zero on the walls, which lie on the corners (free slip).
 _WALLS = BC(x=Dirichlet(0.0), y=Dirichlet(0.0))
+
+#: The default scheme of the total PV.
+WENOZ5 = WENO(5, variant="z")
 
 
 def _is_none(x: object) -> bool:
@@ -231,8 +234,8 @@ class BaroclinicQG(SumOfTerms):
         y_offset: ``y - y0`` at the T-points, from the middle of the domain.
         wind_forcing: Normalised wind stress curl pattern.
         poisson_bc: Spectral solver BC type for PV inversion.
-        scheme: Scheme of the face values of the total PV, or ``None`` for
-            Arakawa's Jacobian.
+        scheme: Scheme of the face values of the total PV, WENO-Z of order 5 unless
+            given, or ``None`` for Arakawa's Jacobian.
 
     Examples:
         A three-layer double gyre, spun by the wind from rest:
@@ -271,10 +274,10 @@ class BaroclinicQG(SumOfTerms):
     #: the terms of, so that the dynamics and the drag share one inversion
     #: (``jax.grad`` does not merge two). ``None`` everywhere else.
     _psi: Float[Array, "layer y x"] | None = eqx.field(default=None, repr=False)
-    #: ``None`` is Arakawa's Jacobian, which conserves enstrophy, so only the
-    #: viscosity removes the PV variance that the eddies bring to the grid scale.
-    #: An upwinded scheme (``gridax.schemes.WENO``) damps it there.
-    scheme: Scheme | None = eqx.field(static=True, default=None)
+    #: An upwinded scheme damps the PV variance that the eddies bring to the grid
+    #: scale. ``None`` is Arakawa's Jacobian, which conserves enstrophy and leaves
+    #: that to the viscosity.
+    scheme: Scheme | None = eqx.field(static=True, default=WENOZ5)
 
     @property
     def jacobian(self) -> str:
@@ -692,7 +695,7 @@ class BaroclinicQG(SumOfTerms):
         wind_amplitude: float = 0.0,
         wind_profile: str = "doublegyre",
         poisson_bc: str = "dst",
-        scheme: Scheme | None = None,
+        scheme: Scheme | None = WENOZ5,
         mask: Mask2D | None = None,
     ) -> BaroclinicQG:
         """Convenience factory for the multilayer QG model.
@@ -718,9 +721,10 @@ class BaroclinicQG(SumOfTerms):
             wind_profile: The profile F of the curl of the wind stress.
                 ``"doublegyre"`` gives −sin(2πy/L_y), ``"single"`` sin(πy/L_y).
             poisson_bc: Spectral solver BC type for PV inversion.
-            scheme: Scheme of the face values of the total PV, such as
-                ``gridax.schemes.WENO(5, variant="z")``, which damps noise at the grid
-                scale. ``None`` is Arakawa's Jacobian.
+            scheme: Scheme of the face values of the total PV. The default,
+                ``gridax.schemes.WENO(5, variant="z")``, damps noise at the grid
+                scale. ``None`` is Arakawa's Jacobian, which conserves energy and
+                enstrophy.
             mask: Optional Arakawa C-grid mask (``None`` = all-ocean). Its coasts are
                 walls: ψ and q are zero on every corner that touches a dry cell. The
                 inversion is factorised for them here, for this ``f₀`` and

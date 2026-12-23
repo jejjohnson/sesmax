@@ -62,6 +62,7 @@ CASES: dict[str, tuple[dict[str, Any], float]] = {
             "lateral_viscosity": 500.0,
             "bottom_drag": 1e-7,
             "wind_amplitude": 1e-9,
+            "scheme": None,  # Arakawa's Jacobian, which the arrays were made with
         },
         600.0,
     ),
