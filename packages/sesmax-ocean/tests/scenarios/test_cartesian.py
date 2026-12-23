@@ -156,13 +156,14 @@ def test_a_field_no_builder_reads_is_refused(name: str) -> None:
     """Rather than a run without the depth or the heat it was given."""
     scenario = build_scenario(_scenario())
     ones = jnp.ones((16, 16))
-    geometry = dataclasses.replace(scenario.geometry, bathymetry=ones)
-    for changed in (
-        dataclasses.replace(scenario, geometry=geometry),
-        dataclasses.replace(scenario, forcing=ForcingFields(heat=ones)),
-    ):
-        with pytest.raises(NotImplementedError, match=r"bathymetry|heat"):
-            MODELS[name].build(changed, _model(name))
+    hot = dataclasses.replace(scenario, forcing=ForcingFields(heat=ones))
+    with pytest.raises(NotImplementedError, match="heat"):
+        MODELS[name].build(hot, _model(name))
+    if not name.endswith("nonlinear_swm"):
+        geometry = dataclasses.replace(scenario.geometry, bathymetry=ones)
+        deep = dataclasses.replace(scenario, geometry=geometry)
+        with pytest.raises(NotImplementedError, match="bathymetry"):
+            MODELS[name].build(deep, _model(name))
 
 
 @pytest.mark.parametrize("name", ["spherical_qg", "spherical_swm"])

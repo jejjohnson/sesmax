@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import operator
 from typing import Any
 
 import equinox as eqx
+import gridax
 import jax.numpy as jnp
 from gridax import (
     BC,
     CartesianCGrid2D,
     Dirichlet,
+    GridOps,
     Mask2D,
     Neumann,
     Periodic,
@@ -19,10 +22,11 @@ from gridax import (
     fill_ghosts,
     laplacian,
 )
-from gridax.schemes import Upwind
+from gridax.schemes import Centred, Scheme, Upwind
 from jaxtyping import Array, Bool, Float
 
 from sesmax_core.fields import each, placed, values
+from sesmax_ocean._src.errors import GeometryError
 
 
 #: The default scheme of the face values in the mass equation.
@@ -237,6 +241,226 @@ def fill_box(state: Any, grid: CartesianCGrid2D, bc_type: str) -> Any:
         stagger=POINTS,
     )
     return type(state)(**filled)
+
+
+def filled_seabed(
+    context: str,
+    seabed: Float[Array, "y x"] | None,
+    grid: CartesianCGrid2D | SphericalCGrid2D,
+    bc: BC,
+) -> Float[Array, "y x"] | None:
+    """The seabed with its ghost ring filled as the thickness's is.
+
+    An unfilled ring would push the water along the edge of the domain.
+
+    Args:
+        context: The factory, for the message.
+        seabed: The height b of the seabed (m) on every point of the grid, or
+            ``None`` for a flat one.
+        grid: The grid.
+        bc: The boundary condition of the thickness.
+
+    Returns:
+        The seabed, or ``None``.
+
+    Raises:
+        GeometryError: If the seabed has another shape than the grid.
+
+    Examples:
+        >>> import jax.numpy as jnp
+        >>> from gridax import CartesianCGrid2D
+        >>> from sesmax_ocean._src.swm._shared import BCS, filled_seabed
+        >>> grid = CartesianCGrid2D.from_interior(4, 4, 4.0, 4.0)
+        >>> inside = jnp.zeros(grid.shape).at[1:-1, 1:-1].set(2.0)
+        >>> filled_seabed("demo", inside, grid, BCS["wall"]["thickness"])[0]
+        Array([2., 2., 2., 2., 2., 2.], dtype=float32)
+    """
+    if seabed is None:
+        return None
+    seabed = jnp.asarray(seabed)
+    if seabed.shape != grid.shape:
+        raise GeometryError(
+            f"{context}: seabed has shape {seabed.shape}; expected the grid with its "
+            f"ghost ring, {grid.shape}"
+        )
+    return fill_ghosts(seabed, grid, bc, stagger="T")
+
+
+def above_seabed(
+    thickness: Float[Array, "*batch y x"], seabed: Float[Array, "y x"] | None
+) -> Float[Array, "*batch y x"]:
+    """h + b, the height of the surface over water of thickness h (m).
+
+    The sum comes before any difference of it, so that a flat surface over a
+    seamount has no slope but that of rounding.
+
+    Examples:
+        >>> import jax.numpy as jnp
+        >>> from sesmax_ocean._src.swm._shared import above_seabed
+        >>> above_seabed(jnp.array([[3.0, 1.0]]), jnp.array([[0.0, 2.0]])).tolist()
+        [[3.0, 3.0]]
+    """
+    return thickness if seabed is None else thickness + seabed
+
+
+def thickness_tendency(
+    ops: GridOps,
+    thickness: Any,
+    zonal: Any,
+    meridional: Any,
+    seabed: Float[Array, "*layer y x"] | None,
+    *,
+    scheme: Scheme,
+    bc: BC,
+) -> Any:
+    """−∇·(h u), with the scheme on the height h + b of the surface.
+
+    An upwind scheme smears what it carries. On h itself over a slope that is the
+    slope of the seabed, which is no signal: the flux of mass is then off by a part
+    of order one from the h̄ u that turns the flow and the pressure works on, and
+    the difference feeds the flow. Over the real Mediterranean a run at rest blew
+    up in 60 hours, at any step. So the scheme gets h + b, and the seabed is taken
+    off again with the mean of the two cells:
+
+    −∇·(h u) = −∇·((h + b) u) + ∇·(b̄ u).
+
+    Args:
+        ops: gridax's operations on the grid and the mask.
+        thickness: h at T, with its ghosts filled.
+        zonal: u at U.
+        meridional: v at V.
+        seabed: b at T, with its ghosts filled, or ``None`` for a flat one.
+        scheme: The scheme of the face values.
+        bc: The boundary condition of the thickness at the edge faces.
+
+    Returns:
+        The tendency at T.
+
+    Examples:
+        A steady flow under a flat surface piles up what the depth takes away:
+
+        >>> import jax.numpy as jnp
+        >>> from gridax import CartesianCGrid2D, GridOps
+        >>> from sesmax_ocean._src.swm._shared import (
+        ...     BCS,
+        ...     UPWIND,
+        ...     thickness_tendency,
+        ... )
+        >>> grid = CartesianCGrid2D.from_interior(4, 4, 4.0, 4.0)
+        >>> b = jnp.broadcast_to(jnp.array([0.0, 0.0, 0.0, 2.0, 2.0, 2.0]), (6, 6))
+        >>> east = jnp.ones(grid.shape)
+        >>> thickness_tendency(
+        ...     GridOps(grid, None),
+        ...     10.0 - b,
+        ...     east,
+        ...     0.0 * east,
+        ...     b,
+        ...     scheme=UPWIND,
+        ...     bc=BCS["wall"]["thickness"],
+        ... )[2, 1:-1].tolist()
+        [0.0, 1.0, 1.0, 0.0]
+    """
+    if seabed is None:
+        return ops.advect(thickness, zonal, meridional, scheme=scheme, bc=bc)
+    surface = each(lambda h: h + seabed, thickness)
+    # −∇·((h + b) u)
+    carried = ops.advect(surface, zonal, meridional, scheme=scheme, bc=bc)
+    # −∇·(b̄ u)
+    under = ops.advect(
+        placed(seabed, thickness, "T"), zonal, meridional, scheme=Centred(2), bc=bc
+    )
+    return each(operator.sub, carried, under)
+
+
+def vortex_force(
+    ops: GridOps,
+    vorticity: Any,
+    zonal_flux: Any,
+    meridional_flux: Any,
+    seabed: Float[Array, "y x"] | None,
+) -> tuple[Any, Any]:
+    """q (h v)‾ at U and −q (h u)‾ at V, which turn the flow.
+
+    Over a flat bottom the averages are taken before the product (Sadourny 1975).
+    That conserves no energy, which goes unseen while q = (ζ + f)/h is smooth. Over
+    a seabed q jumps between two cells as h does, and a wave over the slopes of a
+    real basin grew fourteen times in 60 days without a wind. There the scheme is
+    that of Arakawa and Lamb (1981), whose turning does no work.
+
+    Args:
+        ops: gridax's operations on the grid and the mask.
+        vorticity: q at X, with its ghosts filled.
+        zonal_flux: h u at U, with its ghosts filled.
+        meridional_flux: h v at V, with its ghosts filled.
+        seabed: The seabed, or ``None`` for a flat bottom.
+
+    Returns:
+        The two accelerations.
+
+    Examples:
+        A uniform northward flux turns to the east by q h v in both:
+
+        >>> import jax.numpy as jnp
+        >>> from gridax import CartesianCGrid2D, GridOps
+        >>> from sesmax_ocean._src.swm._shared import vortex_force
+        >>> grid = CartesianCGrid2D.from_interior(4, 4, 4.0, 4.0)
+        >>> ones = jnp.ones(grid.shape)
+        >>> [
+        ...     round(
+        ...         float(
+        ...             vortex_force(
+        ...                 GridOps(grid, None),
+        ...                 2.0 * ones,
+        ...                 0.0 * ones,
+        ...                 3.0 * ones,
+        ...                 b,
+        ...             )[0][2, 2]
+        ...         ),
+        ...         4,
+        ...     )
+        ...     for b in (None, ones)
+        ... ]
+        [6.0, 6.0]
+    """
+    if seabed is not None:
+        return gridax.vortex_force(
+            vorticity,
+            zonal_flux,
+            meridional_flux,
+            ops.grid,
+            form="arakawa_lamb",
+            mask=ops.mask,
+        )
+    # q̄ (h v)‾, at U: v drives u through the rotation
+    vorticity_at_u = ops.interpolate(vorticity, src="X", dst="U")
+    cross_flux_at_u = ops.interpolate(meridional_flux, src="V", dst="U")
+    # −q̄ (h u)‾, at V: u drives v
+    vorticity_at_v = ops.interpolate(vorticity, src="X", dst="V")
+    cross_flux_at_v = ops.interpolate(zonal_flux, src="U", dst="V")
+    turn_x = each(operator.mul, vorticity_at_u, cross_flux_at_u)
+    turn_y = each(lambda q, flux: -q * flux, vorticity_at_v, cross_flux_at_v)
+    return turn_x, turn_y
+
+
+def under_the_lowest(
+    seabed: Float[Array, "y x"], thickness: Float[Array, "*layer y x"]
+) -> Float[Array, "*layer y x"]:
+    """The height each layer stands on at rest: b for the lowest one, else zero.
+
+    The heights of the interfaces between the layers are left out, since a constant
+    has no slope and no spread. One layer without a layer axis stands on b.
+
+    Examples:
+        >>> import jax.numpy as jnp
+        >>> from sesmax_ocean._src.swm._shared import under_the_lowest
+        >>> under_the_lowest(
+        ...     jnp.ones((1, 1)), jnp.zeros((3, 1, 1))
+        ... ).ravel().tolist()
+        [0.0, 0.0, 1.0]
+    """
+    if thickness.ndim == seabed.ndim:
+        return seabed
+    return jnp.zeros_like(thickness).at[-1].set(seabed)
 
 
 def corner_mean(field: Float[Array, "*batch y x"]) -> Float[Array, "*batch y x"]:

@@ -11,6 +11,7 @@ import jax
 import jax.core
 import jax.numpy as jnp
 import numpy as np
+import paramax
 from gridax import Mask2D, apply_mask
 from jaxtyping import Array, Float, PyTree
 
@@ -22,6 +23,7 @@ from sesmax_ocean._src.qg.barotropic import BarotropicQG
 from sesmax_ocean._src.qg.reparameterized import ReparameterizedQG
 from sesmax_ocean._src.spherical.qg import SphericalQG
 from sesmax_ocean._src.spherical.swm import SphericalSWM
+from sesmax_ocean._src.swm._shared import under_the_lowest
 from sesmax_ocean._src.swm.multilayer import MultilayerShallowWater2D
 from sesmax_ocean._src.swm.nonlinear_2d import NonlinearShallowWater2D
 from sesmax_param import Gaussian
@@ -98,8 +100,9 @@ def ocean_priors(
     field's own spread, the standard deviation of the background field over the
     interior cells (per layer in the layered models), so each scale is in the
     field's own units. With a mask,
-    only the wet cells of the field's point count. An entry of ``scales``
-    replaces the derived scale of its field.
+    only the wet cells of the field's point count. Over a seabed the spread of a
+    thickness is that of h + b, the surface or the lowest interface. An
+    entry of ``scales`` replaces the derived scale of its field.
 
     A field with no spread (a velocity at rest) says nothing about its scale,
     so it is refused: give its scale in ``scales``. The check runs on concrete
@@ -162,6 +165,8 @@ def ocean_priors(
     if unknown:
         raise PriorError(f"scales names {unknown}, not fields of {names}.")
     mask = model.mask
+    # A prior on the seabed wraps it.
+    seabed = getattr(paramax.unwrap(model), "seabed", None)
     spreads = {}
     for name in names:
         field = getattr(background, name)
@@ -170,6 +175,9 @@ def ocean_priors(
             scale = jnp.asarray(scales[name])
             spread = jnp.broadcast_to(scale, per_layer.shape)
         else:
+            if name == "thickness" and seabed is not None:
+                # the spread of h + b: that of h alone is the relief of the seabed
+                field = each(lambda h, b=seabed: h + under_the_lowest(b, h), field)
             spread = _spread(field, mask, _POINT.get(name))
             _check_spread(name, spread)
         spreads[name] = spread

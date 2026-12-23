@@ -158,7 +158,7 @@ def test_the_amplitude_of_the_wind(name: str) -> None:
 
 @pytest.mark.parametrize("name", BOTH)
 def test_a_field_of_another_shape_is_refused(name: str) -> None:
-    with pytest.raises(ValueError, match="expected the physical grid"):
+    with pytest.raises(ValueError, match="expected the interior"):
         _build(name, _scenario(tau_x=np.zeros((5, 5))))
 
 

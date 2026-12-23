@@ -2,7 +2,7 @@
 
 ∂ₜh = −∇·(h u), ∂ₜu = q (h v)‾ − (1/(R cos φ)) ∂_λP + ν ∇²u − κ u and
 ∂ₜv = −q (h u)‾ − (1/R) ∂_φP + ν ∇²v − κ v, with q = (ζ + f)/h, f = 2Ω sin φ and
-P = K + g h.
+P = K + g (h + b) over a seabed of height b.
 """
 
 from __future__ import annotations
@@ -55,7 +55,11 @@ from sesmax_ocean._src.swm._shared import (
     POINTS,
     UPWIND,
     FreeSlip,
+    above_seabed,
+    filled_seabed,
+    thickness_tendency,
     velocity_laplacian,
+    vortex_force,
     wrap,
 )
 from sesmax_ocean._src.terms import BottomDrag, LateralViscosity, SumOfTerms
@@ -168,7 +172,7 @@ class SphericalSWMDiagnostics(Diagnostics):
     latitude.
 
     Attributes:
-        energy: ∫ (h K + ½ g h²) dA, the total energy.
+        energy: ∫ (h K + ½ g h² + g h b) dA, the total energy.
         enstrophy: ∫ ½ q² h dA, the potential enstrophy.
         mass: ∫ h dA.
         cubic_casimir: ∫ q³ h dA, a Casimir of the PV.
@@ -219,9 +223,10 @@ class SphericalSWM(SumOfTerms):
     ∂ₜh = −∇·(h u),
     ∂ₜu = q (h v)‾ − (1/(R cos φ)) ∂_λP + ν ∇²u − κ u,
     ∂ₜv = −q (h u)‾ − (1/R) ∂_φP + ν ∇²v − κ v,
-    with q = (ζ + f)/h the potential vorticity and P = K + g h the Bernoulli
-    potential. Every horizontal derivative carries the spherical metric, the
-    factor 1/(R cos φ) in longitude and 1/R in latitude, supplied by the grid.
+    with q = (ζ + f)/h the potential vorticity and P = K + g (h + b) the
+    Bernoulli potential over a seabed of height b (zero unless given). Every
+    horizontal derivative carries the spherical metric, the factor 1/(R cos φ) in
+    longitude and 1/R in latitude, supplied by the grid.
 
     The Coriolis parameter is the full f(φ) = 2Ω sin φ, not a β-plane expansion
     about a reference latitude. The planetary vorticity gradient
@@ -241,6 +246,8 @@ class SphericalSWM(SumOfTerms):
         free_slip: The potential vorticity on the walls and coasts.
         wind_stress_x: Normalised zonal wind-stress pattern.
         wind_stress_y: Normalised meridional wind-stress pattern.
+        seabed: The height b of the seabed above the reference depth (m), at
+            T-points with its ghosts filled, positive up (``None`` = flat).
         scheme: Scheme of the face values in the mass equation.
 
     Examples:
@@ -281,6 +288,7 @@ class SphericalSWM(SumOfTerms):
     free_slip: FreeSlip
     wind_stress_x: Float[Array, "y x"]
     wind_stress_y: Float[Array, "y x"]
+    seabed: Float[Array, "y x"] | None = None
     scheme: Scheme = eqx.field(static=True, default=UPWIND)
 
     @property
@@ -320,7 +328,9 @@ class SphericalSWM(SumOfTerms):
 
     def _mass_tendency(self, h: Any, u: Any, v: Any) -> Any:
         """−∇·(h u), with the boundary condition of h at the edge faces."""
-        return self.ops.advect(h, u, v, scheme=self.scheme, bc=_BAND["thickness"])
+        return thickness_tendency(
+            self.ops, h, u, v, self.seabed, scheme=self.scheme, bc=_BAND["thickness"]
+        )
 
     @property
     def terms(self) -> Term:
@@ -366,18 +376,20 @@ class SphericalSWM(SumOfTerms):
         # at zero.
         zonal_flux = self._wrap(zonal_flux, "U")
         meridional_flux = self._wrap(meridional_flux, "V")
-        vorticity_at_u = self.ops.interpolate(potential_vorticity, src="X", dst="U")
-        vorticity_at_v = self.ops.interpolate(potential_vorticity, src="X", dst="V")
-        # (h v)‾, at U: v drives u through the rotation
-        cross_flux_at_u = self.ops.interpolate(meridional_flux, src="V", dst="U")
-        # (h u)‾, at V: u drives v
-        cross_flux_at_v = self.ops.interpolate(zonal_flux, src="U", dst="V")
+        # q (h̄ v)‾ at U and −q (h̄ u)‾ at V
+        turn_x, turn_y = vortex_force(
+            self.ops, potential_vorticity, zonal_flux, meridional_flux, self.seabed
+        )
 
         # --- Bernoulli potential ---
         # K = ½ (u² + v²), at T
         kinetic = kinetic_energy(zonal, meridional, self.grid)
-        # P = K + g h
-        bernoulli = each(lambda k, depth: k + gravity * depth, kinetic, thickness)
+        # P = K + g (h + b)
+        bernoulli = each(
+            lambda k, depth: k + gravity * above_seabed(depth, self.seabed),
+            kinetic,
+            thickness,
+        )
         bernoulli = self._wrap(bernoulli, "T")
 
         # --- momentum, whose pressure gradients carry the spherical metric ---
@@ -386,19 +398,9 @@ class SphericalSWM(SumOfTerms):
         # (1/R) ∂_φP, at V
         slope_y = self.ops.difference(bernoulli, axis="y", src="T", dst="V")
         # ∂ₜu = q (h v)‾ − (1/(R cos φ)) ∂_λP
-        zonal_tendency = each(
-            lambda pv, flux, slope: pv * flux - slope,
-            vorticity_at_u,
-            cross_flux_at_u,
-            slope_x,
-        )
+        zonal_tendency = each(operator.sub, turn_x, slope_x)
         # ∂ₜv = −q (h u)‾ − (1/R) ∂_φP
-        meridional_tendency = each(
-            lambda pv, flux, slope: -pv * flux - slope,
-            vorticity_at_v,
-            cross_flux_at_v,
-            slope_y,
-        )
+        meridional_tendency = each(operator.sub, turn_y, slope_y)
         return SphericalSWMState(
             thickness=thickness_tendency,
             zonal_velocity=zonal_tendency,
@@ -510,8 +512,12 @@ class SphericalSWM(SumOfTerms):
         # be weighted by the thickness before it can be added to the
         # potential term; otherwise the two have different units and the
         # kinetic part is undercounted by a factor of h.
-        # ∫ (h K + ½ g h²) dA
+        # h K + ½ g h²
         energy_density = thickness * kinetic + 0.5 * gravity * thickness**2
+        if self.seabed is not None:
+            # + g h b
+            energy_density += gravity * thickness * self.seabed
+        # ∫ (h K + ½ g h² + g h b) dA
         energy = area_sum(energy_density, grid)
         # ∫ ½ q² h dA, on the dual cells
         enstrophy_density = area_at_x * vorticity_at_x**2 * thickness_at_x
@@ -673,6 +679,7 @@ class SphericalSWM(SumOfTerms):
         wind_profile: str = "zonal",
         scheme: Scheme = UPWIND,
         mask: Mask2D | None = None,
+        seabed: Float[Array, "y x"] | None = None,
         wind_stress_x: Float[Array, "y x"] | None = None,
         wind_stress_y: Float[Array, "y x"] | None = None,
     ) -> SphericalSWM:
@@ -694,6 +701,14 @@ class SphericalSWM(SumOfTerms):
                 (trades and westerlies); ``"none"`` gives no pattern.
             scheme: Scheme of the face values in the mass equation.
             mask: Optional land/ocean mask.
+            seabed: The height b of the seabed (m), positive up from the depth
+                ``mean_depth``, on every point of the grid, as
+                :func:`~sesmax_ocean.initial_conditions.gaussian_mountain` gives
+                it (``None`` = flat). With one the rotation takes the scheme
+                of Arakawa and Lamb (1981), so a seabed of zero is not ``None``
+                to the last digit. The water at rest is then H₀ − b
+                thick. It has to stay under water, which is not checked, and
+                the deepest water sets the stable step.
             wind_stress_x: Precomputed zonal stress pattern on the
                 model grid, overriding ``wind_profile``. For a scenario
                 that supplies its own forcing field rather than one of
@@ -704,8 +719,9 @@ class SphericalSWM(SumOfTerms):
             A ``SphericalSWM`` instance.
 
         Raises:
-            GeometryError: If ``lon_range`` is not the whole globe, or
-                ``lat_range`` reaches a pole.
+            GeometryError: If ``lon_range`` is not the whole globe,
+                ``lat_range`` reaches a pole, or ``seabed`` has another shape
+                than the grid.
 
         Examples:
             >>> from sesmax_ocean.spherical import SphericalSWM
@@ -772,5 +788,6 @@ class SphericalSWM(SumOfTerms):
             ),
             wind_stress_x=wind_stress_x,
             wind_stress_y=wind_stress_y,
+            seabed=filled_seabed(context, seabed, grid, _BAND["thickness"]),
             scheme=scheme,
         )

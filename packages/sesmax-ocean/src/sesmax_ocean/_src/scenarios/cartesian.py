@@ -26,12 +26,16 @@ from sesmax_ocean._src.qg.baroclinic import BaroclinicQG, BaroclinicQGState
 from sesmax_ocean._src.qg.barotropic import BarotropicQG, BarotropicQGState
 from sesmax_ocean._src.qg.reparameterized import ReparameterizedQG
 from sesmax_ocean._src.scenarios.blocks import (
+    has_ghosts,
     initial_params,
     known,
     layers,
     model_params,
     no_layers,
+    over_the_seabed,
+    refuse_unread,
     scheme,
+    seabed_height,
     starts_from,
     stress_column,
     wind_profile,
@@ -55,10 +59,6 @@ _FRICTION: dict[str, Callable[[Any], Any]] = {
 _SHALLOW_WATER = {**_FRICTION, "bc": str, "method": scheme}
 
 
-#: The covariates of a scenario that no builder here reads, and where they are.
-_UNREAD = {"bathymetry": "geometry.bathymetry", "heat": "forcing.heat"}
-
-
 def _with_ghosts(
     name: str, scenario: Scenario, key: str, *, ring: str
 ) -> Float[Array, "Ny Nx"]:
@@ -72,24 +72,27 @@ def _with_ghosts(
         ValueError: If the field has another shape.
     """
     array = jnp.asarray(scenario.covariates()(key, 0.0))
-    ny, nx = scenario.geometry.ny, scenario.geometry.nx
-    if array.shape == (ny + 2, nx + 2):
+    if has_ghosts(f"{name}: {key}", array.shape, scenario):
         return array
-    if array.shape != (ny, nx):
-        raise GeometryError(
-            f"{name}: {key} has shape {array.shape}; expected the interior "
-            f"{(ny, nx)} or the grid with its ghost ring {(ny + 2, nx + 2)}"
-        )
     return jnp.pad(array, 1, mode="edge") if ring == "edge" else jnp.pad(array, 1)
 
 
-def _box(name: str, scenario: Scenario) -> dict[str, Any]:
+def _box(
+    name: str, scenario: Scenario, *, reference: float | None = None
+) -> dict[str, Any]:
     """The arguments every builder here takes from a scenario.
 
     The mask of the geometry, one on water, becomes the model's ``Mask2D``; a
     mask of the interior cells has land on its ghost ring, so it needs walls, not
     periodic faces (see ``_closed``). A wind of the
-    scenario's own makes ``wind_amplitude`` one unless the scenario gives it.
+    scenario's own makes ``wind_amplitude`` one unless the scenario gives it. The
+    depths of the geometry become the ``seabed`` of a model that has one.
+
+    Args:
+        name: The model.
+        scenario: The scenario.
+        reference: The depth H (m) a model counts its seabed from, or ``None`` for
+            a model with a flat bottom.
 
     Raises:
         ValueError: If the geometry has no lengths.
@@ -102,12 +105,7 @@ def _box(name: str, scenario: Scenario) -> dict[str, Any]:
             f"kind={geometry.kind!r}"
         )
     names = scenario.covariates().names
-    if unread := [where for key, where in _UNREAD.items() if key in names]:
-        raise NotImplementedError(
-            f"{name} reads no {unread} of a scenario yet; the models have a flat "
-            "bottom (sesmax#465), which a real basin takes with "
-            "scenario.grid.bottom='flat'"
-        )
+    refuse_unread(name, scenario, seabed=reference is not None)
     box = {
         "nx": geometry.nx,
         "ny": geometry.ny,
@@ -122,6 +120,11 @@ def _box(name: str, scenario: Scenario) -> dict[str, Any]:
     if "mask" in names:
         wet = _with_ghosts(name, scenario, "mask", ring="land") > 0.5
         box["mask"] = Mask2D.from_mask(wet)
+    if reference is not None and "bathymetry" in names:
+        # b = H − d; the model fills the ghost ring
+        box["seabed"] = jnp.pad(
+            jnp.asarray(seabed_height(name, scenario, reference)), 1
+        )
     return box
 
 
@@ -253,12 +256,13 @@ def _nonlinear_swm(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, 
     no_layers(name, spec)
     params = model_params(name, spec, {"mean_depth": float, **_SHALLOW_WATER})
     mean_depth = params.setdefault("mean_depth", scenario.geometry.mean_depth or 1000.0)
-    box = _box(name, scenario)
+    box = _box(name, scenario, reference=mean_depth)
     model = NonlinearShallowWater2D.create(
         **box, g=scenario.constants.gravity, **params
     )
     model = _closed(name, model)
     model = _with_wind(name, model, scenario, _FACE_WIND, depth=mean_depth)
+    model = over_the_seabed(model, scenario, mean_depth)
     rest = jnp.zeros((model.grid.Ny, model.grid.Nx))
     match starts_from(name, scenario, "at_rest", "jet", "gaussian_eddy"):
         case "at_rest":
@@ -281,6 +285,9 @@ def _nonlinear_swm(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, 
                 width=number["sigma"],
             )
             u, v = rest, rest
+    if model.seabed is not None:
+        # h = H + η − b
+        h = h - model.seabed
     return model, NonlinearSW2DState(
         thickness=h, zonal_velocity=u, meridional_velocity=v
     )
@@ -289,6 +296,9 @@ def _nonlinear_swm(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, 
 def _resting_layers(model: Any) -> MultilayerSW2DState:
     grid = model.grid
     h = einx.id("layer -> layer y x", model.strat.H, y=grid.Ny, x=grid.Nx)
+    if model.seabed is not None:
+        # h_K = H_K − b, in the lowest layer
+        h = h.at[-1].add(-model.seabed)
     return MultilayerSW2DState(
         thickness=h,
         zonal_velocity=jnp.zeros_like(h),
@@ -301,7 +311,14 @@ def _multilayer_nonlinear_swm(
 ) -> tuple[Model, State]:
     name = "multilayer_nonlinear_swm"
     H, g_prime = layers(name, spec.get("stratification", {}))
-    box = _box(name, scenario)
+    box = _box(name, scenario, reference=sum(H))
+    if "seabed" in box and (thin := int((box["seabed"] >= H[-1]).sum())):
+        raise ConfigurationError(
+            f"{name}: the seabed rises above the lowest layer in {thin} cell(s), where "
+            f"the water is no deeper than the layers over it, {sum(H[:-1]):g} m; a "
+            "layer cannot run dry, so use thinner upper layers, nonlinear_swm, or "
+            "scenario.grid.bottom='flat'"
+        )
     model = MultilayerShallowWater2D.create(
         **box,
         g=scenario.constants.gravity,
@@ -312,6 +329,9 @@ def _multilayer_nonlinear_swm(
     )
     model = _closed(name, model)
     model = _with_wind(name, model, scenario, _FACE_WIND)
+    if len(H) == 1:
+        # the layer the wind drives is the one on the seabed
+        model = over_the_seabed(model, scenario, H[0])
     state = _resting_layers(model)
     if starts_from(name, scenario, "at_rest", "jet") == "jet":
         # The jets of two layers are opposite, which makes a vertical shear.
@@ -361,7 +381,7 @@ def _reparam_multilayer_qg(
     swm = _with_wind(name, model.swm, scenario, _FACE_WIND)
     if swm is not model.swm:
         model = eqx.tree_at(lambda m: m.swm, model, swm)
-    return model, _resting_layers(model)
+    return model, _resting_layers(model.swm)
 
 
 def _barotropic_qg(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, State]:

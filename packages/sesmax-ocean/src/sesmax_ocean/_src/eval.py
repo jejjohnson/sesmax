@@ -50,6 +50,7 @@ from jaxtyping import Array, Float
 
 from sesmax_core import State
 from sesmax_core.fields import values
+from sesmax_ocean._src.swm._shared import above_seabed
 
 
 #: The one-cell ghost halo dropped from every reduction (matches ``diagnose``).
@@ -226,8 +227,9 @@ def geostrophic_imbalance(model: Any, state: State) -> Float[Array, ""]:
     Args:
         model: A shallow-water-type model on a ``CartesianCGrid2D``, exposing
             ``grid``, ``ops`` (for its mask), ``f_field`` and
-            ``consts.gravity``.
-        state: A state with ``h`` (height perturbation η), ``u`` and ``v``.
+            ``consts.gravity``, and ``seabed`` if it has one.
+        state: A state with ``h`` (height perturbation η, or the thickness, to
+            which a seabed of the model is added), ``u`` and ``v``.
 
     Returns:
         Scalar ageostrophic fraction in [0, ∞). A state of rest (no flow
@@ -255,10 +257,13 @@ def geostrophic_imbalance(model: Any, state: State) -> Float[Array, ""]:
         values(_field(state, "zonal_velocity")),
         values(_field(state, "meridional_velocity")),
     )
+    seabed = getattr(model, "seabed", None)
+    # η = h + b, up to a constant
+    surface = above_seabed(thickness, seabed)
     imbalance = skill.geostrophic_imbalance(
         zonal,
         meridional,
-        thickness,
+        surface,
         model.grid,
         f=values(model.f_field),
         gravity=model.consts.gravity,
@@ -266,7 +271,10 @@ def geostrophic_imbalance(model: Any, state: State) -> Float[Array, ""]:
     )
     # A state of rest is in balance; the score is 0 / 0 there.
     still = jnp.all(zonal == 0) & jnp.all(meridional == 0)
-    flat = jnp.all(thickness == thickness[0, 0])
+    # h + b of a flat surface is constant to the rounding of the sum
+    rounding = 0.0 if seabed is None else 4.0 * jnp.finfo(surface.dtype).eps
+    level = surface[0, 0]
+    flat = jnp.all(jnp.abs(surface - level) <= rounding * jnp.abs(level))
     return jnp.where(still & flat, 0.0, imbalance)
 
 

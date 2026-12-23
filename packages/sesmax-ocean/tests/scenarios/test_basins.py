@@ -229,14 +229,112 @@ def test_an_amplitude_multiplies_the_wind(stores: Path) -> None:
     assert float(run.model.params.wind_amplitude) == 2.0
 
 
-@pytest.mark.parametrize(("basin", "name"), PAIRS)
-def test_a_real_bottom_is_refused_until_a_model_has_one(
+@pytest.mark.parametrize(
+    ("basin", "name"), [(basin, name) for basin, name in PAIRS if name in LEAKY]
+)
+def test_a_real_bottom_is_refused_by_a_model_without_one(
     basin: str, name: str, stores: Path
 ) -> None:
     """Rather than a run that looks as if it had the depths."""
     block = _block(stores, basin, grid={"bottom": "real"})
     with pytest.raises(NotImplementedError, match="bottom='flat'"):
         build_ocean_run({"scenario": block, "model": _model(name)})
+
+
+@pytest.mark.parametrize("mean_depth", [None, 5000.0])
+@pytest.mark.parametrize("name", ["nonlinear_swm", "spherical_swm"])
+def test_one_layer_is_as_deep_as_the_bundle(
+    name: str, mean_depth: float | None, stores: Path
+) -> None:
+    """Whatever depth the seabed is counted from; and without wind it lies still."""
+    basin = "southern_ocean" if name == "spherical_swm" else "gulf_stream"
+    params = {} if mean_depth is None else {"mean_depth": mean_depth}
+    with jax.enable_x64(True):
+        scenario = build_scenario(_block(stores, basin, grid={"bottom": "real"}))
+        calm = dataclasses.replace(scenario, forcing=ForcingFields())
+        model, state = get_model(name).build(calm, _model(name, **params))
+        tendency = model.vector_field(0.0, model.apply_boundary_conditions(state))
+    depth = np.asarray(scenario.geometry.bathymetry)
+    wet = np.asarray(scenario.geometry.mask) > 0.5
+    thickness = np.asarray(state.thickness)[1:-1, 1:-1]
+    np.testing.assert_allclose(thickness[wet], depth[wet], rtol=1e-6)
+    for leaf in jax.tree.leaves(tendency):
+        assert np.abs(np.asarray(leaf)).max() < 1e-14
+
+
+@pytest.mark.parametrize("name", ["nonlinear_swm", "spherical_swm"])
+def test_a_stress_accelerates_the_shelf_by_its_own_depth(
+    name: str, stores: Path
+) -> None:
+    """∂ₜu = τ / (ρ₀ h̄), with h̄ the mean of the cells beside the face."""
+    basin = "southern_ocean" if name == "spherical_swm" else "gulf_stream"
+    scenario = build_scenario(_block(stores, basin, grid={"bottom": "real"}))
+    model, _ = get_model(name).build(scenario, _model(name))
+    bundle = read_bundle(stores / f"{basin}.zarr")
+    for tau, built, point, axis in (
+        (bundle.tau_x, model.wind_stress_x, "U", 1),
+        (bundle.tau_y, model.wind_stress_y, "V", 0),
+    ):
+        inner = (slice(1, -1), slice(1, -2)) if axis else (slice(1, -2), slice(1, -1))
+        wet = np.asarray(model.mask.wet(at=point))[inner]
+
+        def beside(field: Any, axis: int = axis) -> np.ndarray:
+            field = np.moveaxis(np.asarray(field, dtype=float), axis, 0)
+            return np.moveaxis(0.5 * (field[1:] + field[:-1]), 0, axis)
+
+        expected = beside(tau)[wet] / (RHO * beside(bundle.bathymetry)[wet])
+        got = np.asarray(built)[inner][wet]
+        np.testing.assert_allclose(got, expected, rtol=1e-4)
+
+
+def test_a_stress_on_a_single_layer_of_the_layered_model_is_the_same(
+    stores: Path,
+) -> None:
+    """The top layer is the lowest one, so its wind feels the shelf as well."""
+    scenario = build_scenario(_block(stores, "gulf_stream", grid={"bottom": "real"}))
+    single = {"stratification": {"H": [4000.0], "g_prime": [9.81]}}
+    pushed = []
+    for spec in (
+        _model("nonlinear_swm", mean_depth=4000.0),
+        _model("multilayer_nonlinear_swm") | single,
+    ):
+        name = spec["name"]
+        model, state = get_model(name).build(scenario, spec)
+        wind = model.wind(0.0, state)
+        pushed.append(np.asarray(wind.zonal_velocity).reshape(NY + 2, NX + 2))
+    assert np.abs(pushed[0]).max() > 0.0
+    np.testing.assert_allclose(pushed[1], pushed[0], rtol=1e-5)
+
+
+def test_the_seabed_has_to_stay_in_the_lowest_layer(stores: Path) -> None:
+    """A layer of no thickness has no potential vorticity."""
+    name = "multilayer_nonlinear_swm"
+    scenario = build_scenario(_block(stores, "gulf_stream", grid={"bottom": "real"}))
+    thick = _model(name) | {
+        "stratification": {"H": [1000.0, 3000.0], "g_prime": [9.81, 0.025]}
+    }
+    with pytest.raises(ValueError, match="above the lowest layer"):
+        get_model(name).build(scenario, thick)
+    # the shelf of the placeholder is 517.5 m deep, and these upper layers 500 m
+    model, state = get_model(name).build(scenario, _model(name))
+    depth = np.asarray(scenario.geometry.bathymetry)
+    wet = np.asarray(scenario.geometry.mask) > 0.5
+    total = np.asarray(state.thickness).sum(axis=0)[1:-1, 1:-1]
+    np.testing.assert_allclose(total[wet], depth[wet], rtol=1e-6)
+    np.testing.assert_allclose(state.thickness[0], 500.0)
+    assert np.isfinite(np.asarray(model.vector_field(0.0, state).thickness)).all()
+
+
+def test_a_depth_that_is_not_one_is_refused(stores: Path) -> None:
+    scenario = build_scenario(_block(stores, "med_sea", grid={"bottom": "real"}))
+    depth = scenario.geometry.bathymetry
+    for wrong, message in ((-depth, "not positive"), (depth[1:], "has shape")):
+        geometry = dataclasses.replace(scenario.geometry, bathymetry=wrong)
+        with pytest.raises(ValueError, match=message):
+            get_model("nonlinear_swm").build(
+                dataclasses.replace(scenario, geometry=geometry),
+                _model("nonlinear_swm"),
+            )
 
 
 @pytest.mark.parametrize("name", ["barotropic_qg", "spherical_qg"])
