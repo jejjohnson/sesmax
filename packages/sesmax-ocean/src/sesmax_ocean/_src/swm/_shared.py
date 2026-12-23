@@ -442,6 +442,21 @@ def vortex_force(
     return turn_x, turn_y
 
 
+def interface_heights(
+    thickness: Float[Array, "layer ..."],
+) -> Float[Array, "layer ..."]:
+    """Σⱼ≥ᵢ hⱼ, the height above the seabed of the interface over layer i.
+
+    Examples:
+        >>> import jax.numpy as jnp
+        >>> from sesmax_ocean._src.swm._shared import interface_heights
+        >>> interface_heights(jnp.array([400.0, 1100.0, 2500.0])).tolist()
+        [4000.0, 3600.0, 2500.0]
+    """
+    # einx has no cumulative sum
+    return jnp.cumsum(thickness[::-1], axis=0)[::-1]
+
+
 def under_the_lowest(
     seabed: Float[Array, "y x"], thickness: Float[Array, "*layer y x"]
 ) -> Float[Array, "*layer y x"]:
