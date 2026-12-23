@@ -69,7 +69,7 @@ from sesmax_ocean._src.terms import LateralViscosity, SumOfTerms, VorticityDrag
 _WALLS = BC(x=Dirichlet(0.0), y=Dirichlet(0.0))
 
 #: The default scheme of the total PV.
-WENOZ5 = WENO(5, variant="z")
+WENOZ9 = WENO(9, variant="z")
 
 
 def _is_none(x: object) -> bool:
@@ -234,7 +234,7 @@ class BaroclinicQG(SumOfTerms):
         y_offset: ``y - y0`` at the T-points, from the middle of the domain.
         wind_forcing: Normalised wind stress curl pattern.
         poisson_bc: Spectral solver BC type for PV inversion.
-        scheme: Scheme of the face values of the total PV, WENO-Z of order 5 unless
+        scheme: Scheme of the face values of the total PV, WENO-Z of order 9 unless
             given, or ``None`` for Arakawa's Jacobian.
 
     Examples:
@@ -277,7 +277,7 @@ class BaroclinicQG(SumOfTerms):
     #: An upwinded scheme damps the PV variance that the eddies bring to the grid
     #: scale. ``None`` is Arakawa's Jacobian, which conserves enstrophy and leaves
     #: that to the viscosity.
-    scheme: Scheme | None = eqx.field(static=True, default=WENOZ5)
+    scheme: Scheme | None = eqx.field(static=True, default=WENOZ9)
 
     @property
     def jacobian(self) -> str:
@@ -695,7 +695,7 @@ class BaroclinicQG(SumOfTerms):
         wind_amplitude: float = 0.0,
         wind_profile: str = "doublegyre",
         poisson_bc: str = "dst",
-        scheme: Scheme | None = WENOZ5,
+        scheme: Scheme | None = WENOZ9,
         mask: Mask2D | None = None,
     ) -> BaroclinicQG:
         """Convenience factory for the multilayer QG model.
@@ -722,7 +722,7 @@ class BaroclinicQG(SumOfTerms):
                 ``"doublegyre"`` gives −sin(2πy/L_y), ``"single"`` sin(πy/L_y).
             poisson_bc: Spectral solver BC type for PV inversion.
             scheme: Scheme of the face values of the total PV. The default,
-                ``gridax.schemes.WENO(5, variant="z")``, damps noise at the grid
+                ``gridax.schemes.WENO(9, variant="z")``, damps noise at the grid
                 scale. ``None`` is Arakawa's Jacobian, which conserves energy and
                 enstrophy.
             mask: Optional Arakawa C-grid mask (``None`` = all-ocean). Its coasts are
