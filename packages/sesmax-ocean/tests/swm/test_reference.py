@@ -46,9 +46,9 @@ MODELS = {
 }
 SCHEMES = {"upwind1": Upwind(1), "weno5": WENO(5)}
 #: A projected state is in geostrophic balance: its tendency is f u − ∂p, two terms
-#: that cancel to a thousandth of their size, so one ulp of the state moves it by
-#: 2e-11 of itself.
-RTOLS = {"reparameterized_qg": 1e-10}
+#: that cancel. One ulp of a 2600 m layer moves the pressure gradient by
+#: 9.81 * 4.5e-13 / 6.7e4 = 7e-17 m/s², which is 2e-10 of what is left.
+RTOLS = {"reparameterized_qg": 1e-9}
 POINTS = {"thickness": "T", "zonal_velocity": "U", "meridional_velocity": "V"}
 
 

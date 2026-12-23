@@ -8,10 +8,14 @@ from __future__ import annotations
 
 import diffrax as dfx
 import equinox as eqx
+import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
+from pipekit_array.testing import assert_order
 
 from sesmax_core import Diagnostics, Model
+from sesmax_core.vertical import build_coupling_matrix
 from sesmax_ocean.qg import ReparameterizedQG, ReparamQGDiagnostics
 from sesmax_ocean.swm import MultilayerShallowWater2D, MultilayerSW2DState
 
@@ -71,8 +75,9 @@ class TestReparamQGProjection:
     def test_idempotent(self):
         """Projection should be approximately idempotent: P(P(x)) ~ P(x).
 
-        Residuals are O(dx^2) due to discrete operator stencil differences
-        between the Q and G operators at boundaries.
+        The residual comes from averaging the thickness to the corners in Q and
+        the pressure to the centres in G. It is O(dx^2) for a smooth state, which
+        ``TestReparamQGAccuracy`` checks, but not for the bump of one cell here.
         """
         model = _make_model()
         state = _rest_state(model)
@@ -127,6 +132,83 @@ class TestReparamQGProjection:
         assert jnp.all(jnp.isfinite(projected.thickness))
         assert jnp.all(jnp.isfinite(projected.zonal_velocity))
         assert jnp.all(jnp.isfinite(projected.meridional_velocity))
+
+
+BASIN = 1e6
+CORIOLIS = 1e-4
+
+
+def _balanced_flow(n):
+    """A model with ``n`` cells a side, and a geostrophic state of a smooth pressure.
+
+    p = P sin(2πx/L) sin(πy/L) in each layer, zero on the walls, with the exact
+    velocity and thickness, and its PV (∇² − f₀² A) p at the corners.
+    """
+    model = ReparameterizedQG.create(
+        nx=n, ny=n, Lx=BASIN, Ly=BASIN, coriolis_parameter=CORIOLIS
+    )
+    corner = np.arange(n + 2) * BASIN / n
+    centre = corner - 0.5 * BASIN / n
+    k, m = 2.0 * np.pi / BASIN, np.pi / BASIN
+    amplitude = np.array([3e3, 2e3, -1e3])
+    coupling = np.asarray(build_coupling_matrix(model.strat.H, model.strat.g_prime))
+    stretched = coupling @ amplitude
+    depth = np.asarray(model.strat.H)
+
+    def field(scale, along_y, along_x):
+        return jnp.asarray(scale[:, None, None] * np.outer(along_y, along_x))
+
+    anomaly = field(
+        depth * CORIOLIS * stretched, np.sin(m * centre), np.sin(k * centre)
+    )
+    state = MultilayerSW2DState(
+        thickness=anomaly + depth[:, None, None],
+        zonal_velocity=field(-m * amplitude, np.cos(m * centre), np.sin(k * corner)),
+        meridional_velocity=field(
+            k * amplitude, np.sin(m * corner), np.cos(k * centre)
+        ),
+    )
+    vorticity = field(
+        -(k**2 + m**2) * amplitude - CORIOLIS**2 * stretched,
+        np.sin(m * corner),
+        np.sin(k * corner),
+    )
+    return model, state, vorticity
+
+
+def _relative_error(got, expected):
+    """The largest difference inside the ghost ring, over the largest value."""
+    got, expected = got[:, 1:-1, 1:-1], expected[:, 1:-1, 1:-1]
+    return float(jnp.abs(got - expected).max() / jnp.abs(expected).max())
+
+
+def _projection_errors(n):
+    """The errors of Q, of P and of P P on a balanced state."""
+    model, state, vorticity = _balanced_flow(n)
+    once = model.project(state)
+    twice = model.project(once)
+    depth = model.strat.H[:, None, None]
+    # the PV is not defined on the walls: compare from the first corner inside
+    got = model._potential_vorticity(state)[:, :-1, :-1]
+    return {
+        "potential vorticity": _relative_error(got, vorticity[:, :-1, :-1]),
+        "zonal velocity": _relative_error(once.zonal_velocity, state.zonal_velocity),
+        "meridional velocity": _relative_error(
+            once.meridional_velocity, state.meridional_velocity
+        ),
+        "thickness": _relative_error(once.thickness - depth, state.thickness - depth),
+        "second projection": _relative_error(twice.zonal_velocity, once.zonal_velocity),
+    }
+
+
+class TestReparamQGAccuracy:
+    def test_second_order_up_to_the_walls(self):
+        """Halving the cells divides every error by 4: nothing is half a cell off."""
+        with jax.enable_x64(True):
+            coarse, fine = _projection_errors(16), _projection_errors(32)
+        for name, error in fine.items():
+            assert error < 0.02, name
+            assert_order([coarse[name], error], 2, atol=0.1, at_least=False)
 
 
 class TestReparamQGPhysics:
