@@ -13,7 +13,7 @@ import einx
 import equinox as eqx
 import jax.numpy as jnp
 import numpy as np
-from gridax import Mask2D
+from gridax import CartesianAGrid2D, Mask2D, curl as grid_curl
 from gridax.schemes import Scheme
 from jaxtyping import Array, Float
 
@@ -24,10 +24,15 @@ from sesmax_ocean._src.initial_conditions import (
     random_vorticity,
     zonal_jet,
 )
-from sesmax_ocean._src.meshes import basin_mesh
+from sesmax_ocean._src.meshes import basin_mesh, coastlines
 from sesmax_ocean._src.qg.baroclinic import BaroclinicQG, BaroclinicQGState
 from sesmax_ocean._src.qg.barotropic import BarotropicQG, BarotropicQGState
-from sesmax_ocean._src.qg.mesh import BarotropicMeshQG, BarotropicMeshQGState
+from sesmax_ocean._src.qg.mesh import (
+    BaroclinicMeshQG,
+    BaroclinicMeshQGState,
+    BarotropicMeshQG,
+    BarotropicMeshQGState,
+)
 from sesmax_ocean._src.qg.reparameterized import ReparameterizedQG
 from sesmax_ocean._src.scenarios.blocks import (
     has_ghosts,
@@ -46,6 +51,7 @@ from sesmax_ocean._src.scenarios.blocks import (
     wind_profile,
 )
 from sesmax_ocean._src.scenarios.types import (
+    WITH_BOTH,
     WITH_MESH,
     WITH_SCHEME,
     ModelEntry,
@@ -428,15 +434,20 @@ def _barotropic_qg(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, 
     return model, _no_vorticity(model)
 
 
-def _barotropic_qg_on_mesh(
-    scenario: Scenario, spec: Mapping[str, Any], options: Mapping[str, Any]
-) -> tuple[Model, State]:
-    name = "barotropic_qg"
-    no_layers(name, spec)
-    starts_from(name, scenario, "at_rest")
+def _mesh_box(
+    name: str, scenario: Scenario, options: Mapping[str, Any]
+) -> dict[str, Any]:
+    """The arguments that every builder of a model on a mesh takes from a scenario.
+
+    The coast is the line of the scenario, that of the depth of a real basin with its
+    islands, or the sides of the box.
+
+    Raises:
+        ConfigurationError: If a box has cells, or the mesh no spacing.
+    """
     refuse_unread(name, scenario, seabed=False)
     geometry = scenario.geometry
-    if geometry.nx is not None or geometry.ny is not None:
+    if geometry.height is None and not (geometry.nx is None and geometry.ny is None):
         raise ConfigurationError(
             f"{name}: scenario.grid has cells, nx and ny, and the discretization is a "
             "mesh; give its spacing in discretization.coast instead"
@@ -447,19 +458,94 @@ def _barotropic_qg_on_mesh(
             "discretization: a mesh needs coast, the length of an edge near the coast "
             "in metres"
         )
-    coastline = geometry.coastline
-    if coastline is None:
-        Lx, Ly = geometry.Lx, geometry.Ly
+    Lx, Ly = geometry.Lx, geometry.Ly
+    coastline, islands = geometry.coastline, ()
+    if geometry.height is not None:
+        coastline, islands = coastlines(
+            geometry.height, Lx=Lx, Ly=Ly, coast=spacing["coast"]
+        )
+    elif coastline is None:
         coastline = np.array([[0.0, 0.0], [Lx, 0.0], [Lx, Ly], [0.0, Ly]])
-    model = BarotropicMeshQG.create(
-        basin_mesh(coastline, **spacing),
-        coriolis_parameter=scenario.constants.coriolis_parameter,
-        coriolis_gradient=scenario.constants.coriolis_gradient,
+    wind = {} if scenario.forcing.tau_x is None else {"wind_amplitude": 1.0}
+    return {
+        "mesh": basin_mesh(coastline, **spacing, islands=islands),
+        "coriolis_parameter": scenario.constants.coriolis_parameter,
+        "coriolis_gradient": scenario.constants.coriolis_gradient,
+        **wind,
         **scenario.forcing_params,
-        **model_params(name, spec, _FRICTION),
+    }
+
+
+def _with_wind_on_mesh(
+    name: str, model: Any, scenario: Scenario, *, depth: float | None
+) -> Any:
+    """``model`` with the curl of the stress of a real basin in place of its pattern.
+
+    The stress on land, where a bundle has none, is that of the nearest sea, so the
+    coast makes no curl. The curl is taken on the cells of the bundle and read between
+    them at the vertices.
+    """
+    from scipy.ndimage import distance_transform_edt, map_coordinates
+
+    forcing, geometry = scenario.forcing, scenario.geometry
+    if forcing.tau_x is None or forcing.tau_y is None:
+        return model
+    dry = np.asarray(geometry.mask) < 0.5
+    nearest = distance_transform_edt(dry, return_distances=False, return_indices=True)
+    tau_x, tau_y = (
+        np.asarray(tau, dtype=float)[tuple(nearest)]
+        for tau in (forcing.tau_x, forcing.tau_y)
+    )
+    ny, nx = geometry.cells
+    assert geometry.Lx is not None and geometry.Ly is not None
+    dx, dy = geometry.Lx / nx, geometry.Ly / ny
+    # F = (∂ₓτʸ − ∂ᵧτˣ) / (ρ₀ H)
+    cells = CartesianAGrid2D.from_interior(nx, ny, geometry.Lx, geometry.Ly)
+    curl = np.asarray(grid_curl(tau_x, tau_y, cells))
+    curl = curl / stress_column(name, scenario, depth)
+    x, y = einx.id("vertex dim -> dim vertex", np.asarray(model.mesh.vertices))
+    at_vertices = map_coordinates(
+        curl, [y / dy - 0.5, x / dx - 0.5], order=1, mode="nearest"
+    )
+    return eqx.tree_at(
+        lambda m: m.wind_forcing,
+        model,
+        jnp.asarray(at_vertices, model.wind_forcing.dtype),
+    )
+
+
+def _barotropic_qg_on_mesh(
+    scenario: Scenario, spec: Mapping[str, Any], options: Mapping[str, Any]
+) -> tuple[Model, State]:
+    name = "barotropic_qg"
+    no_layers(name, spec)
+    starts_from(name, scenario, "at_rest")
+    model = BarotropicMeshQG.create(
+        **_mesh_box(name, scenario, options), **model_params(name, spec, _FRICTION)
+    )
+    model = _with_wind_on_mesh(
+        name, model, scenario, depth=scenario.geometry.mean_depth
     )
     q = jnp.zeros_like(model.y_offset)
     return model, BarotropicMeshQGState(potential_vorticity=q)
+
+
+def _multilayer_qg_on_mesh(
+    scenario: Scenario, spec: Mapping[str, Any], options: Mapping[str, Any]
+) -> tuple[Model, State]:
+    name = "multilayer_qg"
+    H, g_prime = layers(name, spec.get("stratification", {}))
+    starts_from(name, scenario, "at_rest")
+    model = BaroclinicMeshQG.create(
+        **_mesh_box(name, scenario, options),
+        H=H,
+        g_prime=g_prime,
+        **model_params(name, spec, _FRICTION),
+    )
+    # the wind term divides by the depth of the top layer
+    model = _with_wind_on_mesh(name, model, scenario, depth=1.0)
+    q = jnp.zeros((len(H), model.mesh.n_vertices), model.y_offset.dtype)
+    return model, BaroclinicMeshQGState(potential_vorticity=q)
 
 
 def _random_vorticity(
@@ -560,7 +646,8 @@ CARTESIAN = (
         "cartesian",
         True,
         _multilayer_qg,
-        discretizations=WITH_SCHEME,
+        discretizations=WITH_BOTH,
+        build_on_mesh=_multilayer_qg_on_mesh,
     ),
     ModelEntry(
         "nonlinear_swm",

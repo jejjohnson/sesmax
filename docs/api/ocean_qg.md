@@ -18,15 +18,15 @@ They differ from somax's beside land: no operation of gridax reads a dry cell, s
 
 ## On a mesh
 
-`BarotropicMeshQG` is `BarotropicQG`'s equation on a mesh of triangles from [`basin_mesh`](ocean_meshes.md), with the operators of [meshax](https://jejjohnson.github.io/meshax/). Its state is one value of the PV per vertex. The coast can have any shape and is followed without steps, and the edges can be short near the coast and long offshore.
+`BarotropicMeshQG` is `BarotropicQG`'s equation, and `BaroclinicMeshQG` that of `BaroclinicQG`, on a mesh of triangles from [`basin_mesh`](ocean_meshes.md), with the operators of [meshax](https://jejjohnson.github.io/meshax/). The state is one value of the PV per vertex, in each layer. The coast can have any shape and is followed without steps, and the edges can be short near the coast and long offshore.
 
 | | On a grid | On a mesh |
 |---|---|---|
-| Inversion of ∇²ψ = q | a sine transform | a sparse LU, factorised once |
-| Advection | Arakawa's Jacobian, which keeps the energy and the enstrophy | the centred flux of q + βy through the median dual, which keeps the total PV and its square; the energy only as the mesh is refined |
-| Coast | ψ = 0, q = 0 on the four walls | ψ = 0, q = 0 along the coastline |
+| Inversion, per vertical mode | a sine transform | a sparse LU, factorised once |
+| Advection | Arakawa's Jacobian, which keeps the energy and the enstrophy, or for `BaroclinicQG` a WENO flux by default | the centred flux of q + βy through the median dual, which keeps the total PV and its square; the energy only as the mesh is refined |
+| Coast | ψ = 0, q = 0 on the four walls | ψ = 0, q = 0 along the coastline and the islands |
 
-A double gyre in a square basin of 1000 km, spun up from rest for 360 days with a step of 30 minutes, gives this kinetic energy against a grid of 128²:
+A one-layer double gyre in a square basin of 1000 km, spun up from rest for 360 days with a step of 30 minutes, gives this kinetic energy against a grid of 128²:
 
 | Run | Points | Energy | Time on a CPU |
 |---|---|---|---|
@@ -36,6 +36,18 @@ A double gyre in a square basin of 1000 km, spun up from rest for 360 days with 
 
 So on a square a grid is the better tool: the mesh is for a coast that a grid does not follow. On a graded mesh the current has a small bump where the two spacings meet, because the pointwise error of the Laplacian does not shrink there.
 
-There are no islands: ψ on an island is a constant that the circulation around it decides, and no condition here solves for it. A mesh with one is refused. The model shows no [observables](ocean_observables.md) and has no [prior](ocean_priors.md) of its own yet, since both read a grid.
+The North Atlantic in three layers, spun up from rest for a year by the mean wind with a step of one hour (`north_atlantic_bc_qg_mesh`, and `north_atlantic_bc_qg` with `scheme: arakawa`):
+
+| | Grid, 27 by 30 km | Mesh, 15 km near the coast and 30 km offshore |
+|---|---|---|
+| Unknowns per layer | about 42 000 wet cells of 65 536 | 72 993 vertices |
+| Transport streamfunction | −30.7 to 33.5 Sv | −31.1 to 32.5 Sv |
+| Sea level | −31 to 14 cm | −32 to 14 cm |
+| Surface kinetic energy, area mean | 4.88 cm²/s² | 4.70 cm²/s² |
+| Fastest surface current | 0.64 m/s | 0.92 m/s |
+
+The gyres are the same, and the finer edges give a narrower, faster boundary current. The mesh took about 45 minutes on a CPU it shared with other jobs, and the grid 14.
+
+ψ is zero on an island, as on a grid, so no net flow passes between it and the mainland. In the ocean it is a constant that the circulation around the island decides, which no condition here solves for. The models show no [observables](ocean_observables.md) and have no [prior](ocean_priors.md) of its own yet, since both read a grid.
 
 ::: sesmax_ocean.qg

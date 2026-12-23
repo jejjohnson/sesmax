@@ -71,10 +71,10 @@ def test_the_size_of_a_basin_of_corners_is_theirs() -> None:
 @pytest.mark.parametrize(
     ("scenario", "model", "message"),
     [
-        ("med_sea", "barotropic_qg", "not yet as a line"),
         ("decaying_turbulence", "barotropic_qg", "random start"),
         ("double_gyre", "nonlinear_swm", r"runs on \['grid'\] only"),
         ("southern_ocean", "spherical_qg", r"runs on \['grid'\] only"),
+        ("southern_ocean", "multilayer_qg", "needs spherical"),
     ],
 )
 def test_what_does_not_run_on_a_mesh(scenario: str, model: str, message: str) -> None:

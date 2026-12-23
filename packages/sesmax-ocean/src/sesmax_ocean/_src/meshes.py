@@ -1,8 +1,9 @@
-"""Triangle meshes of a basin whose coast is a line."""
+"""Triangle meshes of a basin whose coast is a line, and that line from a depth."""
 
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from itertools import pairwise
 from typing import TYPE_CHECKING
 
@@ -24,6 +25,14 @@ _CORNER = math.radians(20.0)
 #: A vertex offshore keeps this far from the coast, in edges of the coast. Over one
 #: half, no vertex is in the circle around a coastal edge, so that edge stays.
 _CLEARANCE = 0.6
+#: The sides of the coast that a distance to it is measured to.
+_NEAR = 8
+#: Water and land narrower than this many edges of the coast are closed or flooded.
+_NARROWEST = 1.5
+#: The pixels along an edge of the coast on which a depth is read.
+_PIXELS = 4
+#: The least edges around an island.
+_MIN_EDGES = 5
 
 
 def basin_mesh(
@@ -32,13 +41,13 @@ def basin_mesh(
     coast: float,
     offshore: float | None = None,
     band: float | None = None,
+    islands: Sequence[Float[np.ndarray, "_ 2"]] = (),
 ) -> TriMesh:
     """A triangle mesh of the sea inside a coastline.
 
     The edges of the coast lie on the coastline, so a slanted or a curved coast has
     no steps. The spacing may be finer near the coast, where the boundary currents
-    are, than offshore. There are no islands: the streamfunction on an island is a
-    constant that the circulation around it decides, which no model here solves for.
+    are, than offshore.
 
     Algorithm:
         1. Cut the coastline into edges of about the length ``coast``, and keep its
@@ -56,9 +65,11 @@ def basin_mesh(
             two, or ``None`` for one spacing everywhere.
         band: How far from the coast the finer spacing reaches (m); needed if
             ``offshore`` is larger than ``coast``.
+        islands: The corners of the coast of each island, like ``coastline``.
 
     Returns:
-        The mesh, whose boundary edges have the tag ``"coast"``.
+        The mesh, whose boundary edges have the tag ``"coast"``, those of the islands
+        too.
 
     Raises:
         ImportError: If meshax is not installed (the ``mesh`` extra).
@@ -76,6 +87,12 @@ def basin_mesh(
         >>> graded = basin_mesh(square, coast=5.0e4, offshore=1.0e5, band=2.0e5)
         >>> even.n_vertices > graded.n_vertices, even.tag_names
         (True, ('coast',))
+
+        An island in the middle:
+
+        >>> island = basin_mesh(square, coast=5.0e4, islands=[0.4e6 + 0.2 * square])
+        >>> even.euler_characteristic, island.euler_characteristic
+        (1, 0)
     """
     try:
         import meshax as mx
@@ -85,12 +102,14 @@ def basin_mesh(
 
     offshore = coast if offshore is None else offshore
     _check_spacing(coast, offshore, band)
-    line = np.asarray(coastline, dtype=float)
-    if line.ndim != 2 or line.shape[0] < 3 or line.shape[1] != 2:
-        raise GeometryError(
-            f"a coastline needs three corners (x, y) or more, got shape {line.shape}"
-        )
-    shore = _cut(_as_complex(line), coast)
+    lines = [np.asarray(line, dtype=float) for line in (coastline, *islands)]
+    for line in lines:
+        if line.ndim != 2 or line.shape[0] < 3 or line.shape[1] != 2:
+            raise GeometryError(
+                "a coastline needs three corners (x, y) or more, got shape "
+                f"{line.shape}"
+            )
+    shore = [_cut(_as_complex(line), coast) for line in lines]
 
     # --- the points ---
     spacing = coast
@@ -101,12 +120,12 @@ def basin_mesh(
             band=band,
             distance=lambda s: _distance(shore, _as_complex(s)),
         )
-    south_west = einx.min("[corner] dim", line)
-    north_east = einx.max("[corner] dim", line)
+    south_west = einx.min("[corner] dim", lines[0])
+    north_east = einx.max("[corner] dim", lines[0])
     points = _as_complex(build.lattice((*south_west, *north_east), spacing))
     at_sea = _is_inside(shore, points)
     clear = _distance(shore, points) > _CLEARANCE * coast
-    points = np.concatenate([shore, points[at_sea & clear]])
+    points = np.concatenate([*shore, points[at_sea & clear]])
 
     # --- the triangles ---
     covering = build.triangulate(np.column_stack([points.real, points.imag]))
@@ -126,6 +145,134 @@ def basin_mesh(
             f"edges of {coast:g} m leave no vertex off the coast; use a finer coast"
         )
     return mesh
+
+
+def coastlines(
+    height: Float[np.ndarray, "y x"], *, Lx: float, Ly: float, coast: float
+) -> tuple[Float[np.ndarray, "corner 2"], tuple[Float[np.ndarray, "_ 2"], ...]]:
+    """The coast and the islands of a basin, from a depth on the cells of a grid.
+
+    The coast is the line where the depth crosses that of the coast, not the sides of
+    the cells. What a mesh with edges of ``coast`` cannot follow is taken out: straits
+    and headlands narrower than one and a half edges, and the smallest islands. The
+    box is closed: its sides are coast wherever the water reaches them.
+
+    Algorithm:
+        1. Read the depth between the cells, on pixels of a quarter of an edge.
+        2. Flood the land and then close the water that is narrower than an edge and
+           a half, by moving the coast one way and back.
+        3. Draw the line of zero distance to that coast, and keep the largest body of
+           water and the islands in it.
+
+    Args:
+        height: How much deeper than the coast each cell is (m), positive in the sea
+            and negative on land.
+        Lx: The length of the box in x (m).
+        Ly: Its length in y (m).
+        coast: The length of an edge of the mesh near the coast (m).
+
+    Returns:
+        The coastline and those of the islands, for :func:`basin_mesh`.
+
+    Raises:
+        ImportError: If SciPy or contourpy is not installed (the ``mesh`` extra).
+        GeometryError: If no water is wide enough.
+
+    Examples:
+        A sea with one island:
+
+        >>> import numpy as np
+        >>> from sesmax_ocean.meshes import basin_mesh, coastlines
+        >>> height = np.full((20, 20), 1000.0)
+        >>> height[8:12, 8:12] = -1000.0
+        >>> coastline, islands = coastlines(height, Lx=1.0e6, Ly=1.0e6, coast=4.0e4)
+        >>> len(islands)
+        1
+        >>> mesh = basin_mesh(coastline, coast=4.0e4, islands=islands)
+        >>> mesh.euler_characteristic
+        0
+    """
+    try:
+        from contourpy import contour_generator
+        from scipy.ndimage import distance_transform_edt, map_coordinates
+    except ImportError as error:
+        raise ImportError(missing_meshax("a coastline from a depth")) from error
+
+    # --- the sea on pixels, in a frame of land ---
+    ny, nx = height.shape
+    n_columns, n_rows = (math.ceil(_PIXELS * side / coast) for side in (Lx, Ly))
+    dx, dy = Lx / n_columns, Ly / n_rows
+    row, column = np.meshgrid(
+        (np.arange(n_rows) + 0.5) * ny / n_rows - 0.5,
+        (np.arange(n_columns) + 0.5) * nx / n_columns - 0.5,
+        indexing="ij",
+    )
+    frame = math.ceil(2.0 * _NARROWEST * _PIXELS)
+    between = map_coordinates(height, [row, column], order=1, mode="nearest")
+    sea = np.pad(between > 0.0, frame)
+
+    def offshore(
+        sea: Bool[np.ndarray, "row column"],
+    ) -> Float[np.ndarray, "row column"]:
+        """The distance to the coast, negative on land."""
+        # to the edge of the first pixel across, and not to its middle
+        to_land, to_sea = (
+            distance_transform_edt(side, sampling=(dy, dx)) - 0.5 * min(dx, dy)
+            for side in (sea, ~sea)
+        )
+        return np.where(sea, to_land, -to_sea)
+
+    # --- no land and then no water narrower than two radii ---
+    radius = 0.5 * _NARROWEST * coast
+    flooded = offshore(sea) > -radius
+    distance = offshore(offshore(flooded) > 2.0 * radius) + radius
+
+    # --- the lines ---
+    eastward = (np.arange(n_columns + 2 * frame) - frame + 0.5) * dx
+    northward = (np.arange(n_rows + 2 * frame) - frame + 0.5) * dy
+    drawn = contour_generator(eastward, northward, distance).lines(0.0)
+    lines = [_evenly(_as_complex(np.asarray(line)), coast) for line in drawn]
+    lines = [line for line in lines if len(line) >= _MIN_EDGES]
+    if not lines:
+        raise GeometryError(
+            f"no water is wider than {2.0 * radius:g} m, which edges of {coast:g} m "
+            "need; use a finer coast"
+        )
+    areas = np.array([_area(line) for line in lines])
+    largest = int(np.argmax(np.abs(areas)))
+    # contourpy goes round land the other way than round water
+    lands = [
+        line
+        for line, area in zip(lines, areas, strict=True)
+        if area * areas[largest] < 0.0 and _is_inside([lines[largest]], line[:1]).all()
+    ]
+    # not the land in a lagoon that was closed off, which is inside another island
+    islands = [
+        line
+        for line in lands
+        if not any(
+            _is_inside([other], line[:1]).all() for other in lands if other is not line
+        )
+    ]
+    outer, *inner = (
+        np.column_stack([line.real, line.imag]) for line in (lines[largest], *islands)
+    )
+    return outer, tuple(inner)
+
+
+def _area(line: Complex[np.ndarray, " corner"]) -> float:
+    """The area inside a closed line, positive if it goes round anticlockwise."""
+    # ½ ∑ x_i y_{i+1} − x_{i+1} y_i
+    return 0.5 * float(np.sum((np.conj(line) * np.roll(line, -1)).imag))
+
+
+def _evenly(
+    line: Complex[np.ndarray, " corner"], length: float, *, least: int = 3
+) -> Complex[np.ndarray, " vertex"]:
+    """Points about ``length`` apart along a line, all but its last one."""
+    along = np.append(0.0, np.cumsum(np.abs(np.diff(line))))
+    n_edges = max(least, round(along[-1] / length))
+    return np.interp(along[-1] * np.arange(n_edges) / n_edges, along, line)
 
 
 def missing_meshax(what: str) -> str:
@@ -202,48 +349,75 @@ def _cut(
     pieces = []
     for start, stop in pairwise(stops):
         arc = closed[start : stop + 1]
-        along = np.append(0.0, np.cumsum(np.abs(np.diff(arc))))
-        n_edges = max(3 if corners.size == 1 else 1, round(along[-1] / length))
-        pieces.append(np.interp(along[-1] * np.arange(n_edges) / n_edges, along, arc))
+        pieces.append(_evenly(arc, length, least=3 if corners.size == 1 else 1))
     return np.concatenate(pieces)
 
 
-def _keeps(mesh: TriMesh, shore: Complex[np.ndarray, " corner"]) -> bool:
-    """Whether the boundary of a mesh is the closed line of ``shore``, edge by edge.
+def _keeps(mesh: TriMesh, shore: Sequence[Complex[np.ndarray, " _"]]) -> bool:
+    """Whether the boundary of a mesh is the lines of ``shore``, edge by edge.
 
     Where a strip of land is thin beside the edges, triangles reach over it.
     """
-    index = {corner: k for k, corner in enumerate(shore.tolist())}
     edges = np.asarray(mesh.edge_vertices)[mesh.boundary_edges]
     ends = _as_complex(np.asarray(mesh.vertices))[edges].tolist()
-    found = {frozenset(index.get(end, -1) for end in edge) for edge in ends}
-    return found == {frozenset((k, (k + 1) % len(shore))) for k in range(len(shore))}
+    wanted = np.column_stack(_sides(shore)).tolist()
+    return set(map(frozenset, ends)) == set(map(frozenset, wanted))
+
+
+def _sides(
+    shore: Sequence[Complex[np.ndarray, " _"]],
+) -> tuple[Complex[np.ndarray, " side"], Complex[np.ndarray, " side"]]:
+    """The two ends of every side of closed lines."""
+    return np.concatenate(shore), np.concatenate([np.roll(line, -1) for line in shore])
 
 
 def _is_inside(
-    line: Complex[np.ndarray, " corner"], points: Complex[np.ndarray, " point"]
+    shore: Sequence[Complex[np.ndarray, " _"]], points: Complex[np.ndarray, " point"]
 ) -> Bool[np.ndarray, " point"]:
-    """Whether a ray east of each point crosses the line an odd number of times."""
+    """Whether a ray east of each point crosses the lines an odd number of times.
+
+    Inside the first line and outside the others, if those are islands in it.
+    """
     inside = np.zeros(len(points), dtype=bool)
-    for start, stop in zip(line, np.roll(line, -1), strict=True):
-        if start.imag == stop.imag:
+    # by height, so that a side meets only the points it can cross
+    order = np.argsort(points.imag)
+    sorted_points = points[order]
+    for start, stop in zip(*_sides(shore), strict=True):
+        low, high = np.searchsorted(
+            sorted_points.imag, sorted((start.imag, stop.imag)), side="left"
+        )
+        if low == high:
             continue
-        crosses = (start.imag > points.imag) != (stop.imag > points.imag)
+        level = sorted_points[low:high]
         # where the side is at the height of the point
-        part = (points.imag - start.imag) / (stop.imag - start.imag)
-        inside ^= crosses & (points.real < start.real + part * (stop - start).real)
-    return inside
+        part = (level.imag - start.imag) / (stop.imag - start.imag)
+        inside[low:high] ^= level.real < start.real + part * (stop - start).real
+    result = np.empty_like(inside)
+    result[order] = inside
+    return result
 
 
 def _distance(
-    line: Complex[np.ndarray, " corner"], points: Complex[np.ndarray, " point"]
+    shore: Sequence[Complex[np.ndarray, " _"]], points: Complex[np.ndarray, " point"]
 ) -> Float[np.ndarray, " point"]:
-    """The distance from each point to the nearest place on the line."""
+    """The distance from each point to the nearest place on the lines.
+
+    The sides are about as long as each other, so the nearest one has one of the
+    nearest middles.
+    """
+    from scipy.spatial import cKDTree
+
+    start, stop = _sides(shore)
+    middle = 0.5 * (start + stop)
+    tree = cKDTree(np.column_stack([middle.real, middle.imag]))
+    _, near = tree.query(
+        np.column_stack([points.real, points.imag]), k=min(_NEAR, len(middle))
+    )
     nearest = np.full(len(points), np.inf)
-    for start, stop in zip(line, np.roll(line, -1), strict=True):
-        side = stop - start
+    for side in einx.id("point near -> near point", near):
+        along = stop[side] - start[side]
         # the point in the frame of the side, which runs from 0 to 1
-        framed = (points - start) / side
-        away = np.abs(framed - np.clip(framed.real, 0.0, 1.0)) * abs(side)
+        framed = (points - start[side]) / along
+        away = np.abs(framed - np.clip(framed.real, 0.0, 1.0)) * np.abs(along)
         nearest = np.minimum(nearest, away)
     return nearest
