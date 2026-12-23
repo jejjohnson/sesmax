@@ -8,6 +8,7 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
+import paramax
 import pytest
 from gridax import Mask2D
 from gridax.schemes import Centred
@@ -96,6 +97,14 @@ def test_layers_at_rest_with_a_coast_stay_at_rest() -> None:
         rest = model.apply_boundary_conditions(model.at_rest())
         for leaf in jax.tree.leaves(model.vector_field(0.0, rest)):
             assert float(jnp.abs(leaf).max()) < 1e-13
+
+
+@pytest.mark.parametrize("thin_layers", [None, ThinLayers()])
+def test_layers_rest_over_a_frozen_seabed(thin_layers: ThinLayers | None) -> None:
+    """The layers at rest are those of the plain model when paramax wraps a leaf."""
+    model = _build(0.25 * _shelf(), thin_layers=thin_layers)
+    frozen = eqx.tree_at(lambda m: m.seabed, model, replace_fn=paramax.non_trainable)
+    np.testing.assert_array_equal(frozen.at_rest().thickness, model.at_rest().thickness)
 
 
 def test_layers_with_room_rest_where_they_did() -> None:

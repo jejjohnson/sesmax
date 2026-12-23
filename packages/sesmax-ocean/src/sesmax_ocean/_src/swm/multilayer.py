@@ -17,6 +17,7 @@ from typing import Any, ClassVar
 import einx
 import equinox as eqx
 import jax.numpy as jnp
+import paramax
 from geophysix.rotation import beta_plane
 from gridax import (
     CartesianCGrid2D,
@@ -406,16 +407,17 @@ class MultilayerShallowWater2D(SumOfTerms):
             >>> [round(float(h), 1) for h in model.at_rest().thickness[:, 5, 7]]
             [16.8, 2.1, 1.1]
         """
-        grid, depths = self.grid, self.strat.H
-        if self.seabed is not None and self.thin_layers is not None:
+        model = paramax.unwrap(self)
+        grid, depths = model.grid, model.strat.H
+        if model.seabed is not None and model.thin_layers is not None:
             thickness = resting_thickness(
-                self.thin_layers, self.seabed, depths, self.strat.g_prime
+                model.thin_layers, model.seabed, depths, model.strat.g_prime
             )
         else:
             thickness = einx.id("layer -> layer y x", depths, y=grid.Ny, x=grid.Nx)
-            if self.seabed is not None:
+            if model.seabed is not None:
                 # h_K = H_K − b, in the lowest layer
-                thickness = thickness.at[-1].add(-self.seabed)
+                thickness = thickness.at[-1].add(-model.seabed)
         still = jnp.zeros_like(thickness)
         return MultilayerSW2DState(
             thickness=thickness, zonal_velocity=still, meridional_velocity=still
