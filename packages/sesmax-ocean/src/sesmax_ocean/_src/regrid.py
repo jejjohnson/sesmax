@@ -173,6 +173,6 @@ def regrid_state(source: Model, state: PyTree, target: Model) -> PyTree:
         if name == "thickness":
             # h ⟨h_c⟩ / ⟨h⟩, the volume of the layer, with h > 0 where it was
             kept = area_mean(coarse, source.grid) / area_mean(fine, target.grid)
-            fine = fine * kept[..., None, None]
+            fine = einx.multiply("... y x, ... -> ... y x", fine, kept)
         fields[name] = placed(fine, field, getattr(field, "loc", at))
     return target.apply_boundary_conditions(dataclasses.replace(state, **fields))
