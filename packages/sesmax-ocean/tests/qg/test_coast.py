@@ -105,7 +105,7 @@ def test_weno_beside_a_coast() -> None:
     q = jnp.zeros((3, *wide.grid.shape)).at[..., :11].set(start)
     rate, wide_rate = (
         np.asarray(
-            model.dynamics(
+            eqx.filter_jit(model.dynamics)(
                 0.0, BaroclinicQGState(potential_vorticity=pv)
             ).potential_vorticity
         )
