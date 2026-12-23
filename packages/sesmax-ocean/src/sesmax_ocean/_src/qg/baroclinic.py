@@ -51,6 +51,8 @@ from sesmax_core.validation import (
     require_positive,
 )
 from sesmax_ocean._src.errors import ConfigurationError
+from sesmax_ocean._src.eval import kinetic_energy as sum_kinetic_energy
+from sesmax_ocean._src.qg.geostrophic import geostrophic_velocity
 from sesmax_ocean._src.resolution import (
     check_deformation_radius,
     check_munk_width,
@@ -152,7 +154,7 @@ class BaroclinicQGDiagnostics(Diagnostics):
         streamfunction: The streamfunction ψₖ of each layer, at T.
         zonal_velocity: The geostrophic velocity uₖ = −∂ᵧψₖ of each layer, at V.
         meridional_velocity: The geostrophic velocity vₖ = ∂ₓψₖ of each layer, at U.
-        kinetic_energy: ∫ ½ (uₖ² + vₖ²) dA of each layer.
+        kinetic_energy: ∫ ½ (uₖ² + vₖ²) dA of each layer, a sum over the faces.
         total_kinetic_energy: Σₖ ∫ ½ (uₖ² + vₖ²) dA.
         enstrophy: ∫ ½ qₖ² dA of each layer.
         total_enstrophy: Σₖ ∫ ½ qₖ² dA.
@@ -262,8 +264,8 @@ class BaroclinicQG(SumOfTerms):
     #: The discretisation of the advection J(ψ, q), which a manifest records:
     #: Arakawa's (1966) average of three forms, which conserves energy and
     #: enstrophy in the discrete sum (``gridax.arakawa_jacobian``). The energy
-    #: it conserves is −½ Σ ψ q, not ``diagnose().kinetic_energy``, which
-    #: interpolates the velocities to T and so damps the grid-scale energy. With
+    #: it conserves is −½ Σₖ Hₖ Σ ψₖ qₖ ΔA, kinetic plus available potential
+    #: energy; ``diagnose().kinetic_energy`` is the first of the two. With
     #: β and free-slip walls the enstrophy Σ q² of the relative PV is not an
     #: invariant (β exchanges it with the planetary part), and the walls make the
     #: total PV's enstrophy non-conservative; with β = 0 both energy and
@@ -405,19 +407,14 @@ class BaroclinicQG(SumOfTerms):
         potential_vorticity = values(state.potential_vorticity)
         streamfunction = self._invert_pv(potential_vorticity)
 
-        # uₖ = −∂ᵧψₖ, at V
-        slope_y = self.ops.difference(streamfunction, axis="y", src="T", dst="V")
-        zonal_velocity = -slope_y
-        # vₖ = ∂ₓψₖ, at U
-        meridional_velocity = self.ops.difference(
-            streamfunction, axis="x", src="T", dst="U"
+        # (uₖ, vₖ) = (−∂ᵧψₖ, ∂ₓψₖ), at V and U
+        zonal_velocity, meridional_velocity = geostrophic_velocity(
+            streamfunction, self.ops
         )
-
-        zonal_at_t = self.ops.interpolate(zonal_velocity, src="V", dst="T")
-        meridional_at_t = self.ops.interpolate(meridional_velocity, src="U", dst="T")
-        # ∫ ½ (uₖ² + vₖ²) dA, over the interior
-        energy_density = 0.5 * (zonal_at_t**2 + meridional_at_t**2)
-        kinetic_energy = area_sum(energy_density, self.grid)
+        # ∫ ½ (uₖ² + vₖ²) dA over all the faces, those by the walls too
+        kinetic_energy = sum_kinetic_energy(
+            zonal_velocity, meridional_velocity, self.grid, interior=False
+        )
         # ∫ ½ qₖ² dA
         enstrophy = area_sum(0.5 * potential_vorticity**2, self.grid)
         # Σₖ
