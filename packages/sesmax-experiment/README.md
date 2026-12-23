@@ -283,12 +283,13 @@ A run can also be described by a file. This one names a model of the testing com
 ```yaml
 scenario:
   name: adjustment
-  grid: {nx: 32, ny: 32, Lx: 1.0e6, Ly: 1.0e6}
+  grid: {Lx: 1.0e6, Ly: 1.0e6}
   consts: {f0: 1.0e-4}
   initial_condition: {type: step, params: {amplitude: 1.0}}
 model:
   name: linear_swm
   params: {H0: 100.0}
+discretization: {kind: grid, nx: 32, ny: 32}
 timestepping: {t0: 0.0, t1: 86400.0, dt: 100.0, save_interval: 21600.0}
 ```
 

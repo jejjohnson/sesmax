@@ -10,7 +10,13 @@ import jax.numpy as jnp
 from gridax import CField
 
 from sesmax_core import Model, State
-from sesmax_core.component import AssertionFailedError, BuiltRun, Component, Observable
+from sesmax_core.component import (
+    AssertionFailedError,
+    BuiltRun,
+    Component,
+    Observable,
+    on_grid,
+)
 from sesmax_core.fields import values
 from sesmax_testing._src.toys.gfd_testcases import geostrophic_adjustment_2d
 from sesmax_testing._src.toys.lorenz96 import L96State, Lorenz96
@@ -20,10 +26,11 @@ from sesmax_testing._src.toys.swm.linear_2d import POINTS, LinearShallowWater2D
 def lorenz96_run(spec: Mapping[str, Any]) -> BuiltRun:
     """A Lorenz-96 ring, near its equilibrium.
 
-    ``scenario.grid`` takes ``nx``, ``scenario.initial_condition.params``
+    ``discretization`` takes ``nx``, ``scenario.initial_condition.params``
     ``perturbation`` and ``model.params`` ``F``. A non-empty ``scenario.nondim``
     marks the run as nondimensional; Lorenz-96 has no units to lose.
     """
+    spec = on_grid(spec, ["nx"])
     scenario, model = spec["scenario"], spec["model"]
     F = float(model["params"].get("F", 8.0))
     initial = scenario["initial_condition"].get("params", {})
@@ -39,10 +46,11 @@ def lorenz96_run(spec: Mapping[str, Any]) -> BuiltRun:
 def linear_swm_run(spec: Mapping[str, Any]) -> BuiltRun:
     """The geostrophic adjustment of a step in height, in linear shallow water.
 
-    ``scenario.grid`` takes ``nx``, ``ny``, ``Lx`` and ``Ly``, ``scenario.consts``
-    ``f0``, ``scenario.initial_condition.params`` ``amplitude`` and
+    ``discretization`` takes ``nx`` and ``ny``, ``scenario.grid`` ``Lx`` and ``Ly``,
+    ``scenario.consts`` ``f0``, ``scenario.initial_condition.params`` ``amplitude`` and
     ``model.params`` ``H0``.
     """
+    spec = on_grid(spec)
     scenario, model = spec["scenario"], spec["model"]
     grid = scenario["grid"]
     initial = scenario["initial_condition"].get("params", {})

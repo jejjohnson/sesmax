@@ -132,6 +132,17 @@ class TestDebugMerge:
         assert merged.timestepping.t0 == 0.0
         assert merged.timestepping.dt == 600.0
 
+    def test_discretization_override_merges_into_block(self) -> None:
+        spec = _make_spec(
+            discretization={"kind": "grid", "nx": 128, "ny": 128, "scheme": "weno5"},
+            debug=DebugSpec(discretization={"nx": 32}),
+        )
+        merged = spec.with_debug_applied()
+        expected = {"kind": "grid", "nx": 32, "ny": 128, "scheme": "weno5"}
+        assert merged.discretization == expected
+        assert merged.debug.discretization == {}
+        assert spec.discretization["nx"] == 128
+
     def test_debug_merge_clears_debug_block(self) -> None:
         spec = _make_spec(debug=DebugSpec(scenario={"grid": {"nx": 32}}))
         merged = spec.with_debug_applied()
@@ -251,6 +262,26 @@ class TestSerialization:
         assert spec.debug.scenario == {}
         assert spec.debug.model == {}
         assert spec.debug.timestepping == {}
+
+    def test_the_discretization_round_trips(self, tmp_path: Path) -> None:
+        spec = _make_spec(
+            discretization={"kind": "grid", "nx": 128, "ny": 128},
+            debug=DebugSpec(discretization={"nx": 32}),
+        )
+        path = str(tmp_path / "spec.yaml")
+        dump_yaml(spec, path)
+        assert load_yaml(path) == spec
+
+    def test_a_spec_without_a_discretization_is_written_as_before(self) -> None:
+        """A new key would change the hash of every spec there is."""
+        data = _make_spec().to_dict()
+        assert "discretization" not in data
+        assert "discretization" not in data["debug"]
+
+    @pytest.mark.parametrize("kind", ["", None, 3])
+    def test_a_kind_that_is_no_name_raises(self, kind: object) -> None:
+        with pytest.raises(ValueError, match=r"discretization\.kind"):
+            _make_spec(discretization={"kind": kind}).validate()
 
     def test_load_yaml_rejects_non_mapping_root(self, tmp_path: Path) -> None:
         path = tmp_path / "bad.yaml"

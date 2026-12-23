@@ -57,6 +57,7 @@ _FRICTION: dict[str, Callable[[Any], Any]] = {
     "bottom_drag": float,
 }
 _SHALLOW_WATER = {**_FRICTION, "bc": str, "method": scheme}
+_WITH_SCHEME = {"grid": ("nx", "ny", "scheme")}
 
 
 def _with_ghosts(
@@ -487,9 +488,25 @@ CARTESIAN = (
         _barotropic_qg_nondimensional,
     ),
     ModelEntry(
-        "multilayer_nonlinear_swm", "cartesian", True, _multilayer_nonlinear_swm
+        "multilayer_nonlinear_swm",
+        "cartesian",
+        True,
+        _multilayer_nonlinear_swm,
+        discretizations=_WITH_SCHEME,
     ),
     ModelEntry("multilayer_qg", "cartesian", True, _multilayer_qg),
-    ModelEntry("nonlinear_swm", "cartesian", True, _nonlinear_swm),
-    ModelEntry("reparam_multilayer_qg", "cartesian", True, _reparam_multilayer_qg),
+    ModelEntry(
+        "nonlinear_swm",
+        "cartesian",
+        True,
+        _nonlinear_swm,
+        discretizations=_WITH_SCHEME,
+    ),
+    ModelEntry(
+        "reparam_multilayer_qg",
+        "cartesian",
+        True,
+        _reparam_multilayer_qg,
+        discretizations=_WITH_SCHEME,
+    ),
 )

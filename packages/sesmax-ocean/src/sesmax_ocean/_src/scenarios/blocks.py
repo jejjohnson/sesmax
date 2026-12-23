@@ -54,10 +54,10 @@ def scheme(name: str) -> Scheme:
         >>> scheme("weno4")  # doctest: +IGNORE_EXCEPTION_DETAIL
         Traceback (most recent call last):
         ...
-        UnknownNameError: unknown method 'weno4'
+        UnknownNameError: unknown scheme 'weno4'
     """
     if name not in SCHEMES:
-        raise UnknownNameError(f"unknown method {name!r}; known: {sorted(SCHEMES)}")
+        raise UnknownNameError(f"unknown scheme {name!r}; known: {sorted(SCHEMES)}")
     return SCHEMES[name]
 
 

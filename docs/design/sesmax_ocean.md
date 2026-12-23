@@ -428,15 +428,17 @@ class Scenario(eqx.Module):
     forcing_params: Mapping[str, Any]
 
 
-# today (sesmax-ocean): a run spec names a scenario and a model
+# today (sesmax-ocean): a run spec has a scenario, a model and a discretization
 def build_ocean_run(spec: Mapping[str, Any]) -> BuiltRun: ...
 
-# today (sesmax-ocean): which pairs make sense
-def check_compatible(scenario: str, model: str) -> None: ...
+# today (sesmax-ocean): which go together
+def check_compatible(scenario: str, model: str, discretization: str = "grid") -> None: ...
 def compatible_models(scenario: str) -> tuple[str, ...]: ...
 ```
 
-A scenario says what is simulated and a model says how.
+A scenario says what is simulated, a model gives the equations, and a discretization says how the domain is cut up.
+A grid (`nx`, `ny`, and a `scheme` for the models that take one) is the only kind so far. A triangle mesh is to be the second, with its own model classes, because its state has another shape.
+Until then a built `Scenario` still holds its mask, depth and wind on the cells of the grid. A mesh needs them as a coastline and as fields that can be read anywhere.
 The package registers `build_ocean_run` as a `Component` of the core, so `sesmax-experiment` runs a config without naming an ocean model in its own code.
 
 ### Checks and metrics
@@ -567,13 +569,14 @@ solution = model.integrate(rest, 0.0, 3600.0, 60.0)
 # packages/sesmax-ocean/configs/doublegyre_bt_qg.yaml (abridged)
 scenario:
   name: double_gyre
-  grid: {nx: 64, ny: 64, Lx: 1000000.0, Ly: 1000000.0}
+  grid: {Lx: 1000000.0, Ly: 1000000.0}
   consts: {f0: 0.0001, beta: 1.6e-11}
   forcing: {wind_amplitude: 1.0e-12, wind_profile: doublegyre}
   initial_condition: {type: at_rest}
 model:
   name: barotropic_qg
   params: {lateral_viscosity: 500.0, bottom_drag: 1.0e-07}
+discretization: {kind: grid, nx: 64, ny: 64}
 timestepping: {t0: 0.0, t1: 31557600.0, dt: 600.0, save_interval: 2592000.0}
 assertions:
   cfl: {wave_speed_m_per_s: 2.0, max_cfl: 0.5}

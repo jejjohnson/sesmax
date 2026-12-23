@@ -50,6 +50,7 @@ from sesmax_ocean._src.spherical.swm import SphericalSWM, SphericalSWMState
 
 
 _FRICTION = {"lateral_viscosity": float, "bottom_drag": float, "method": scheme}
+_WITH_SCHEME = {"grid": ("nx", "ny", "scheme")}
 # The ring of a scenario's field, as the models fill h and u.
 _FIELD_BC = BC(x=Periodic(), y=Neumann())
 # The faces normal to a wall lie on it, so they need no ring in latitude.
@@ -312,7 +313,12 @@ def _spherical_qg_nondimensional(
 #: The models on the sphere.
 SPHERICAL = (
     ModelEntry(
-        "spherical_qg", "spherical", True, _spherical_qg, _spherical_qg_nondimensional
+        "spherical_qg",
+        "spherical",
+        True,
+        _spherical_qg,
+        _spherical_qg_nondimensional,
+        _WITH_SCHEME,
     ),
     ModelEntry(
         "spherical_swm",
@@ -320,5 +326,6 @@ SPHERICAL = (
         True,
         _spherical_swm,
         _spherical_swm_nondimensional,
+        _WITH_SCHEME,
     ),
 )

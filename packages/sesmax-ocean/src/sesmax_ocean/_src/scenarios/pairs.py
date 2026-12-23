@@ -1,4 +1,4 @@
-"""Which scenario goes with which model, and the run the two make.
+"""Which scenario, model and discretization go together, and the run they make.
 
 Moved from somax 9cb19b3: ``somax/_src/cli/_compatibility.py`` and
 ``_factories.py``.
@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from sesmax_core.component import BuiltRun
+from sesmax_core.component import BuiltRun, on_grid
 from sesmax_ocean._src.errors import ConfigurationError, UnknownNameError
 from sesmax_ocean._src.scenarios.cartesian import CARTESIAN
 from sesmax_ocean._src.scenarios.scenarios import (
@@ -42,7 +42,7 @@ ONLY: dict[str, frozenset[str]] = {
 
 
 class IncompatiblePairError(ConfigurationError):
-    """A scenario and a model that do not go together.
+    """A scenario, a model and a discretization that do not go together.
 
     It is a ``ConfigurationError``, and so a ``ValueError`` as well.
 
@@ -79,11 +79,14 @@ def get_model(name: str) -> ModelEntry:
     return MODELS[name]
 
 
-def why_not(scenario: ScenarioEntry, model: ModelEntry) -> str | None:
-    """Why a scenario and a model do not go together, or ``None`` if they do.
+def why_not(
+    scenario: ScenarioEntry, model: ModelEntry, discretization: str = "grid"
+) -> str | None:
+    """Why the three parts of a run do not go together, or ``None`` if they do.
 
     A box and a basin with coasts need Cartesian coordinates, a band of the sphere
-    spherical ones, and whatever has coasts a model that takes a mask.
+    spherical ones, and whatever has coasts a model that takes a mask. The model has
+    to run on the kind of discretization.
 
     Examples:
         >>> from sesmax_ocean._src.scenarios.pairs import why_not
@@ -95,6 +98,8 @@ def why_not(scenario: ScenarioEntry, model: ModelEntry) -> str | None:
         >>> "needs cartesian coordinates" in reason
         True
     """
+    if discretization not in model.discretizations:
+        return f"the model runs on {sorted(model.discretizations)} only"
     if (scenario.name, model.name) in INCOMPATIBLE:
         return "the domain reaches a pole, where the model has a wall"
     if scenario.name in ONLY and model.name not in ONLY[scenario.name]:
@@ -110,15 +115,16 @@ def why_not(scenario: ScenarioEntry, model: ModelEntry) -> str | None:
     return None
 
 
-def check_compatible(scenario: str, model: str) -> None:
-    """A scenario and a model go together.
+def check_compatible(scenario: str, model: str, discretization: str = "grid") -> None:
+    """A scenario, a model and a discretization go together.
 
     Args:
         scenario: The name of the scenario.
         model: The name of the model.
+        discretization: The kind of the discretization.
 
     Raises:
-        UnknownNameError: If there is no such scenario or model.
+        UnknownNameError: If there is no such scenario, model or discretization.
         IncompatiblePairError: If they do not go together.
 
     Examples:
@@ -131,10 +137,17 @@ def check_compatible(scenario: str, model: str) -> None:
         ...
         IncompatiblePairError: the domain reaches a pole, where the model has a wall
     """
-    reason = why_not(get_scenario(scenario), get_model(model))
+    entries = get_scenario(scenario), get_model(model)
+    kinds = {kind for entry in MODELS.values() for kind in entry.discretizations}
+    if discretization not in kinds:
+        raise UnknownNameError(
+            f"unknown discretization {discretization!r}; available: {sorted(kinds)}"
+        )
+    reason = why_not(*entries, discretization)
     if reason is not None:
         raise IncompatiblePairError(
-            f"the scenario {scenario!r} does not go with the model {model!r}: {reason}"
+            f"the scenario {scenario!r} does not go with the model {model!r} on a "
+            f"{discretization}: {reason}"
         )
 
 
@@ -159,19 +172,25 @@ def build_ocean_run(spec: Mapping[str, Any]) -> BuiltRun:
     """Build the model and the initial state of a run.
 
     Args:
-        spec: The ``scenario`` and ``model`` blocks of a run spec. A ``scenario``
-            block with a ``nondim`` block makes a dimensionless run.
+        spec: The ``scenario``, ``model`` and ``discretization`` blocks of a run
+            spec. A ``scenario`` block with a ``nondim`` block makes a dimensionless
+            run. The ``discretization`` has a ``kind``, which is ``"grid"`` unless
+            given, ``nx`` and ``ny``, and for a model that takes one a ``scheme``. A
+            spec may leave it out and give ``nx`` and ``ny`` in ``scenario.grid``
+            and the scheme in ``model.params.method``. The cells of a real basin are
+            those of its bundle.
 
     Returns:
         The model and its initial state, with its boundary conditions.
 
     Raises:
-        UnknownNameError: If there is no such scenario or model.
+        UnknownNameError: If there is no such scenario, model or discretization.
         IncompatiblePairError: If they do not go together.
         NotImplementedError: If the scenario waits for data, or the model has no such
             initial condition.
-        ConfigurationError: If a block has a key or a value that is not known, or the
-            model is not built from dimensionless numbers.
+        ConfigurationError: If a block has a key or a value that is not known, two
+            blocks give the same setting, or the model is not built from
+            dimensionless numbers.
 
     Examples:
         >>> from sesmax_ocean.scenarios import build_ocean_run
@@ -179,28 +198,37 @@ def build_ocean_run(spec: Mapping[str, Any]) -> BuiltRun:
         ...     {
         ...         "scenario": {
         ...             "name": "double_gyre",
-        ...             "grid": {"nx": 16, "ny": 16, "Lx": 1.0e6, "Ly": 1.0e6},
+        ...             "grid": {"Lx": 1.0e6, "Ly": 1.0e6},
         ...             "forcing": {"wind_amplitude": 1.0e-12},
         ...         },
         ...         "model": {
         ...             "name": "barotropic_qg",
         ...             "params": {"lateral_viscosity": 500.0},
         ...         },
+        ...         "discretization": {"kind": "grid", "nx": 16, "ny": 16},
         ...     }
         ... )
         >>> type(run.model).__name__, run.state0.potential_vorticity.shape
         ('BarotropicQG', (18, 18))
     """
-    model, block = spec["model"], spec["scenario"]
-    check_compatible(block["name"], model["name"])
-    entry, scenario = get_model(model["name"]), build_scenario(block)
+    discretization = spec.get("discretization") or {}
+    entry = get_model(spec["model"]["name"])
+    check_compatible(
+        spec["scenario"]["name"], entry.name, discretization.get("kind", "grid")
+    )
+    try:
+        blocks = on_grid(spec, entry.discretizations["grid"])
+    except ValueError as error:
+        raise ConfigurationError(str(error)) from error
+    block, model = blocks["scenario"], blocks["model"]
+    scenario = build_scenario(block)
     if nondim := block.get("nondim"):
         if entry.from_nondimensional is None:
             raise ConfigurationError(
                 f"the model {entry.name!r} is not built from dimensionless numbers; "
                 "replace scenario.nondim by scenario.consts"
             )
-        _refuse_dimensional(model, scenario)
+        _refuse_dimensional(spec, scenario)
         built, state = entry.from_nondimensional(scenario, nondim)
     else:
         built, state = entry.build(scenario, model)
@@ -211,12 +239,13 @@ def build_ocean_run(spec: Mapping[str, Any]) -> BuiltRun:
     )
 
 
-def _refuse_dimensional(model: Mapping[str, Any], scenario: Scenario) -> None:
+def _refuse_dimensional(spec: Mapping[str, Any], scenario: Scenario) -> None:
     """A spec with dimensionless numbers gives nothing else a model is built from.
 
     Raises:
         ConfigurationError: If it does.
     """
+    model = spec["model"]
     given = [
         f"model.{block}.{key}"
         for block in ("params", "stratification")
@@ -224,6 +253,8 @@ def _refuse_dimensional(model: Mapping[str, Any], scenario: Scenario) -> None:
     ]
     if "wind_amplitude" in scenario.forcing_params:
         given.append("scenario.forcing.wind_amplitude")
+    if "scheme" in (spec.get("discretization") or {}):
+        given.append("discretization.scheme")
     if given:
         raise ConfigurationError(
             f"{model['name']}: {given} cannot be combined with scenario.nondim, whose "

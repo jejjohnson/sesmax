@@ -365,7 +365,7 @@ The fit loop of pipekit-train and this loop are the same design at two places:
 
 ```python
 # today (sesmax-experiment), needs the [sim] extra
-spec = load_yaml("doublegyre_bt_qg.yaml")     # scenario, model, timestepping, output, assertions
+spec = load_yaml("doublegyre_bt_qg.yaml")     # scenario, model, discretization, timestepping, output, assertions
 result = simulate(
     spec, "runs/gyre",
     diagnostics_per_save=6,                  # chunks between two snapshots
@@ -380,7 +380,7 @@ spinup(spec, "runs/spin")
 restart(spec, "runs/gyre-2", restart_from="runs/gyre")
 ```
 
-A model is found by its name among the installed components, so the loop imports none. The builder of the component gets the `scenario` and `model` blocks of the spec and returns a `BuiltRun`, and the loop reads nothing else of them.
+A model is found by its name among the installed components, so the loop imports none. The builder of the component gets the `scenario`, `model` and `discretization` blocks of the spec and returns a `BuiltRun`, and the loop reads nothing else of them.
 
 | Outcome | Written | Not written | Exit code |
 | --- | --- | --- | --- |
@@ -543,12 +543,13 @@ run = run_chunks(model, state, timeline, dt=0.01, stages=[Branch(due, sturdy)])
 # adjustment.yaml: a step of height adjusting under rotation, 64 × 64 cells
 scenario:
   name: adjustment
-  grid: {nx: 64, ny: 64, Lx: 1.0e6, Ly: 1.0e6}
+  grid: {Lx: 1.0e6, Ly: 1.0e6}
   consts: {f0: 1.0e-4}
   initial_condition: {type: step, params: {amplitude: 1.0}}
 model:
   name: linear_swm
   params: {H0: 100.0}
+discretization: {kind: grid, nx: 64, ny: 64}
 timestepping: {t0: 0.0, t1: 86400.0, dt: 100.0, save_interval: 21600.0}
 assertions:
   cfl: {wave_speed_m_per_s: 31.3, max_cfl: 0.5}

@@ -1,11 +1,13 @@
 """The specification of a run, and its YAML.
 
 A :class:`RunSpec` describes one run: ``scenario`` is what we simulate (geometry,
-forcing, initial condition), ``model`` how (equations, parameters), and
-``timestepping`` when. The run loop leaves the first two opaque: it hands them to
-the builder a component registered under the model's name.
+forcing, initial condition), ``model`` the equations and their parameters,
+``discretization`` how the domain is cut up, and ``timestepping`` when. The run loop
+leaves the first three opaque: it hands them to the builder a component registered
+under the model's name.
 
-Moved from somax 9cb19b3: ``somax/_src/cli/spec.py``; the schema is unchanged.
+Moved from somax 9cb19b3: ``somax/_src/cli/spec.py``, whose specs are still read; the
+``discretization`` is sesmax's own.
 """
 
 from __future__ import annotations
@@ -38,9 +40,9 @@ class ScenarioSpec:
 
     Args:
         name: The scenario, a name the model's component knows.
-        grid: Grid block — typically ``nx``, ``ny`` (plus ``Lx``,
-            ``Ly`` for Cartesian scenarios or ``lon_bounds`` /
-            ``lat_bounds`` for spherical ones).
+        grid: The extent of the domain — ``Lx`` and ``Ly`` for a box, or the
+            ``bundle`` of a real basin. A spec without a ``discretization`` has
+            ``nx`` and ``ny`` here too.
         consts: Frozen basin constants, with the keys the component reads
             (sesmax-ocean's are ``coriolis_parameter``, ``coriolis_gradient``,
             ``reference_density`` and ``gravity``).
@@ -66,7 +68,7 @@ class ScenarioSpec:
 
 @dataclass
 class ModelSpec:
-    """YAML ``model:`` block — how we simulate.
+    """YAML ``model:`` block — the equations we simulate it with.
 
     Args:
         name: The model, a name a component registered.
@@ -218,11 +220,13 @@ class DebugSpec:
             semantics as ``scenario``.
         timestepping: Subset of :class:`TimesteppingSpec` fields to
             override.
+        discretization: Keys of ``RunSpec.discretization`` to override.
     """
 
     scenario: dict[str, Any] = field(default_factory=dict)
     model: dict[str, Any] = field(default_factory=dict)
     timestepping: dict[str, Any] = field(default_factory=dict)
+    discretization: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -245,6 +249,11 @@ class RunSpec:
             registered check and ``params_dict`` is its kwargs. Empty by default — runs
             without any opt-in assertions still get the unconditional
             non-finite-state safety check from the runner.
+        discretization: How the domain is cut up: a ``kind``, ``"grid"`` unless
+            given, and its options: ``nx`` and ``ny`` and, for a model that takes
+            one, a ``scheme``. Empty for a spec that gives ``nx`` and ``ny``
+            in ``scenario.grid`` and the scheme in ``model.params.method``, which
+            runs, and hashes, as before.
     """
 
     scenario: ScenarioSpec
@@ -253,6 +262,7 @@ class RunSpec:
     output: OutputSpec = field(default_factory=OutputSpec)
     debug: DebugSpec = field(default_factory=DebugSpec)
     assertions: dict[str, dict[str, Any]] = field(default_factory=dict)
+    discretization: dict[str, Any] = field(default_factory=dict)
 
     # ------------------------------------------------------------------
     # Validation
@@ -295,6 +305,11 @@ class RunSpec:
             raise ValueError("scenario.name must be a non-empty string")
         if not isinstance(self.model.name, str) or not self.model.name:
             raise ValueError("model.name must be a non-empty string")
+        kind = self.discretization.get("kind", "grid")
+        if not isinstance(kind, str) or not kind:
+            raise ValueError(
+                f"discretization.kind must be a non-empty string, got {kind!r}"
+            )
 
         if self.scenario.nondim and self.scenario.consts:
             raise ValueError(
@@ -312,16 +327,16 @@ class RunSpec:
         """Return a new ``RunSpec`` with ``debug`` overrides merged in.
 
         The original instance is left untouched. The merge is a *deep*
-        dict merge for the ``scenario`` and ``model`` blocks (so e.g.
-        ``debug.scenario.grid = {"nx": 32}`` overrides only ``nx`` and
-        leaves the other grid keys alone) and a shallow merge for
+        dict merge for the ``scenario``, ``model`` and ``discretization``
+        blocks (so e.g. ``debug.discretization = {"nx": 32}`` overrides only
+        ``nx`` and leaves the other keys alone) and a shallow merge for
         ``timestepping``.
 
         Returns:
             A new :class:`RunSpec` with debug applied. Identity-equal
             to ``self`` if there are no debug entries.
         """
-        if not (self.debug.scenario or self.debug.model or self.debug.timestepping):
+        if self.debug == DebugSpec():
             return self
 
         new_scenario = ScenarioSpec(
@@ -358,6 +373,9 @@ class RunSpec:
             ),
         )
 
+        new_discretization = copy.deepcopy(self.discretization)
+        _deep_update_dict(new_discretization, copy.deepcopy(self.debug.discretization))
+
         return RunSpec(
             scenario=new_scenario,
             model=new_model,
@@ -365,6 +383,7 @@ class RunSpec:
             output=self.output,
             debug=DebugSpec(),  # debug is consumed
             assertions=copy.deepcopy(self.assertions),
+            discretization=new_discretization,
         )
 
     # ------------------------------------------------------------------
@@ -392,6 +411,8 @@ class RunSpec:
                 "stratification": copy.deepcopy(self.model.stratification),
                 "params": copy.deepcopy(self.model.params),
             },
+            # Only when set, so the hash of a spec without it is as before.
+            **_discretization_dict(self.discretization),
             "timestepping": {
                 "t0": self.timestepping.t0,
                 "t1": self.timestepping.t1,
@@ -411,6 +432,7 @@ class RunSpec:
                 "scenario": copy.deepcopy(self.debug.scenario),
                 "model": copy.deepcopy(self.debug.model),
                 "timestepping": copy.deepcopy(self.debug.timestepping),
+                **_discretization_dict(self.debug.discretization),
             },
             "assertions": copy.deepcopy(self.assertions),
         }
@@ -471,6 +493,7 @@ class RunSpec:
             scenario=dict(dbg_data.get("scenario", {})),
             model=dict(dbg_data.get("model", {})),
             timestepping=dict(dbg_data.get("timestepping", {})),
+            discretization=dict(dbg_data.get("discretization") or {}),
         )
         assertions_data = data.get("assertions", {}) or {}
         # Each entry: name -> params (dict) | None.
@@ -484,7 +507,15 @@ class RunSpec:
             output=output,
             debug=debug,
             assertions=assertions,
+            discretization=dict(data.get("discretization") or {}),
         )
+
+
+def _discretization_dict(discretization: dict[str, Any]) -> dict[str, Any]:
+    """The ``discretization`` block, if there is one."""
+    if not discretization:
+        return {}
+    return {"discretization": copy.deepcopy(discretization)}
 
 
 def _output_dict(output: OutputSpec) -> dict[str, Any]:

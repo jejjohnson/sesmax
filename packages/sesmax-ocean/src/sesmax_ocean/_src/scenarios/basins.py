@@ -73,6 +73,10 @@ def real_basin(name: str, params: Mapping[str, Any]) -> Scenario:
     from sesmax_ocean._src.basins.bundle import read_bundle
 
     where = f"{name}: scenario"
+    if {"nx", "ny"} & set(params.get("grid", {})):
+        raise ConfigurationError(
+            f"{where}: a real basin has the cells of its bundle; give no nx or ny"
+        )
     grid = read(
         f"{where}.grid", params.get("grid", {}), {"bundle": Path, "bottom": str}
     )
