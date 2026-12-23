@@ -9,7 +9,7 @@ median dual.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any, ClassVar, Self
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import einx
 import equinox as eqx
@@ -112,7 +112,6 @@ class _MeshQG(SumOfTerms):
     params: Any
     consts: Any
     geometry: MeshGeometry
-    stiffness: Any
     interior: Float[Array, " vertex"]
     y_offset: Float[Array, " vertex"]
     wind_forcing: Float[Array, " vertex"]
@@ -258,8 +257,8 @@ class _MeshQG(SumOfTerms):
         return -slope[..., 1], slope[..., 0]
 
     @classmethod
-    def _on(cls, mesh: TriMesh, *, wind_profile: str, **fields: Any) -> Self:
-        """The model on a mesh, with the ``fields`` that are not the mesh's.
+    def _of(cls, mesh: TriMesh, wind_profile: str) -> dict[str, Any]:
+        """The fields that a mesh and the shape of the wind decide.
 
         Raises:
             ImportError: If meshax is not installed (the ``mesh`` extra).
@@ -267,7 +266,6 @@ class _MeshQG(SumOfTerms):
         """
         try:
             import meshax as mx
-            from meshax import solvers
         except ImportError as error:
             raise ImportError(missing_meshax(cls.__name__)) from error
 
@@ -276,21 +274,16 @@ class _MeshQG(SumOfTerms):
                 f"{cls.__name__} needs a mesh with coasts alone around it, tagged "
                 f"{COAST!r}; got boundaries tagged {mesh.tag_names}"
             )
-        geometry = mx.plane_geometry(mesh)
         y = np.asarray(mesh.vertices)[:, 1]
         length = float(np.ptp(y))
         northward = jnp.asarray(y - y.min())
-        return cls(
-            geometry=geometry,
-            stiffness=solvers.stiffness_operator(
-                geometry, boundary={COAST: mx.Dirichlet(0.0)}
-            ),
-            interior=jnp.asarray(mesh.interior, northward.dtype),
+        return {
+            "geometry": mx.plane_geometry(mesh),
+            "interior": jnp.asarray(mesh.interior, northward.dtype),
             # y − y₀, which consts.coriolis_gradient multiplies
-            y_offset=northward - length / 2.0,
-            wind_forcing=wind_curl(wind_profile, northward, length),
-            **fields,
-        )
+            "y_offset": northward - length / 2.0,
+            "wind_forcing": wind_curl(wind_profile, northward, length),
+        }
 
 
 class BarotropicMeshQG(_MeshQG):
@@ -346,6 +339,7 @@ class BarotropicMeshQG(_MeshQG):
 
     params: BarotropicQGParams
     consts: BarotropicQGPhysConsts
+    stiffness: Any = eqx.field(kw_only=True)
 
     def _invert_pv(self, q: Float[Array, " vertex"]) -> Float[Array, " vertex"]:
         """The streamfunction of a PV anomaly: G ψ = −W q, with ψ = 0 on the coast."""
@@ -435,9 +429,16 @@ class BarotropicMeshQG(_MeshQG):
             >>> 2.0e5 < model.coast_spacing < 3.0e5
             True
         """
-        return BarotropicMeshQG._on(
-            mesh,
-            wind_profile=wind_profile,
+        fields = BarotropicMeshQG._of(mesh, wind_profile)
+
+        import meshax as mx
+        from meshax import solvers
+
+        return BarotropicMeshQG(
+            **fields,
+            stiffness=solvers.stiffness_operator(
+                fields["geometry"], boundary={COAST: mx.Dirichlet(0.0)}
+            ),
             params=BarotropicQGParams(
                 lateral_viscosity=as_parameter(lateral_viscosity),
                 bottom_drag=as_parameter(bottom_drag),
@@ -539,7 +540,6 @@ class BaroclinicMeshQG(_MeshQG):
         params: Differentiable parameters, those of `BaroclinicQG`.
         consts: Physical constants, those of `BaroclinicQG`.
         geometry: The mesh and its lengths and areas (``meshax.MeshGeometry``).
-        stiffness: G, with ψ = 0 on the coast (``meshax.solvers.EllipticOperator``).
         interior: One at the vertices offshore, zero on the coast.
         y_offset: y − y₀ at the vertices, from the middle of the basin.
         wind_forcing: F, the normalised curl of the wind stress, at the vertices.
@@ -581,28 +581,24 @@ class BaroclinicMeshQG(_MeshQG):
         self, q: Float[Array, "layer vertex"]
     ) -> Float[Array, "layer vertex"]:
         """The streamfunction of each layer's PV anomaly, zero on the coast."""
+        import meshax as mx
         from meshax import solvers
 
-        area = jnp.asarray(self.geometry.vertex_area)
-        matrix = self.stiffness.matrix
         # q̃ = C_lm q
         modal_vorticity = self.modal.to_modal(q)
         # −W q̃
         source = -einx.multiply(
             "mode vertex, vertex -> mode vertex",
             modal_vorticity,
-            area.astype(q.dtype),
+            jnp.asarray(self.geometry.vertex_area, q.dtype),
         )
-        # G has each pair of vertices once, and its diagonal in between
-        on_diagonal = matrix.pattern.rows == matrix.pattern.cols
-        free_area = area[self.stiffness.free][matrix.pattern.rows]
         modes = []
         for index in range(self.modal.eigenvalues.shape[0]):
-            shift = self.helmholtz_lambdas[index]
-            # G + f₀² λₘ W
-            values = matrix.values + jnp.where(on_diagonal, shift * free_area, 0.0)
-            operator = eqx.tree_at(
-                lambda elliptic: elliptic.matrix.values, self.stiffness, values
+            # G + f₀² λₘ W, with ψ̃ = 0 on the coast
+            operator = solvers.helmholtz_operator(
+                self.geometry,
+                shift=self.helmholtz_lambdas[index],
+                boundary={COAST: mx.Dirichlet(0.0)},
             )
             # (G + f₀² λₘ W) ψ̃ₘ = −W q̃ₘ
             modes.append(
@@ -709,9 +705,8 @@ class BaroclinicMeshQG(_MeshQG):
                 f"{len(g_prime)}"
             )
         strat = StratificationProfile.from_layers(H=list(H), g_prime=list(g_prime))
-        return BaroclinicMeshQG._on(
-            mesh,
-            wind_profile=wind_profile,
+        return BaroclinicMeshQG(
+            **BaroclinicMeshQG._of(mesh, wind_profile),
             params=BaroclinicQGParams(
                 lateral_viscosity=as_parameter(lateral_viscosity),
                 bottom_drag=as_parameter(bottom_drag),

@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 from sesmax_ocean.basins import BASINS, placeholder_bundle, read_bundle, write_bundle
+from sesmax_ocean.meshes import coastlines
 from sesmax_ocean.scenarios import (
     ForcingFields,
     Scenario,
@@ -426,6 +427,35 @@ def test_a_real_bundle_warns_of_nothing(stores: Path) -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         build_scenario(_block(stores, "med_sea"))
+
+
+@pytest.mark.parametrize("coast_depth", [None, 250.0])
+def test_a_steep_coast_is_the_side_of_the_cells(
+    coast_depth: float | None, tmp_path: Path
+) -> None:
+    """Land is at depth zero in a bundle, which says nothing of where the coast is."""
+    bundle = placeholder_bundle("north_atlantic", nx=NX, ny=NY)
+    bundle.attrs["source"] = "a test"
+    wet = np.ones((NY, NX), dtype=bool)
+    # a wall one cell wide, from the south to the middle
+    wet[: NY // 2, NX // 2] = False
+    bundle["mask"].values[:] = wet
+    bundle["bathymetry"].values[:] = np.where(wet, 4000.0, 0.0)
+    path = write_bundle(bundle, tmp_path / "north_atlantic.zarr")
+    grid = {"bundle": path, "bottom": "flat"}
+    if coast_depth is not None:
+        grid["coast_depth"] = coast_depth
+    geometry = build_scenario({"name": "north_atlantic", "grid": grid}).geometry
+    line, islands = coastlines(
+        geometry.height, Lx=geometry.Lx, Ly=geometry.Ly, coast=3.0e4
+    )
+    assert islands == ()
+    x, y = line.T / [[geometry.Lx / NX], [geometry.Ly / NY]]
+    wall = x[(y > 2.0) & (y < NY / 2 - 2.0) & (np.abs(x - NX / 2 - 0.5) < 2.0)]
+    west, east = wall[wall < NX / 2 + 0.5], wall[wall > NX / 2 + 0.5]
+    # to a pixel, 7.5 km of cells of 280 km
+    np.testing.assert_allclose(west, NX / 2, atol=0.05)
+    np.testing.assert_allclose(east, NX / 2 + 1.0, atol=0.05)
 
 
 @pytest.mark.parametrize("model", ["barotropic_qg", "multilayer_qg"])

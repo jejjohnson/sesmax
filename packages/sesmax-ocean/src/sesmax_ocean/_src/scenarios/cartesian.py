@@ -13,7 +13,7 @@ import einx
 import equinox as eqx
 import jax.numpy as jnp
 import numpy as np
-from gridax import Mask2D
+from gridax import CartesianAGrid2D, Mask2D, curl as grid_curl
 from jaxtyping import Array, Float
 
 from sesmax_core import Model, State
@@ -491,7 +491,8 @@ def _with_wind_on_mesh(
     assert geometry.Lx is not None and geometry.Ly is not None
     dx, dy = geometry.Lx / nx, geometry.Ly / ny
     # F = (∂ₓτʸ − ∂ᵧτˣ) / (ρ₀ H)
-    curl = np.gradient(tau_y, dx, axis=1) - np.gradient(tau_x, dy, axis=0)
+    cells = CartesianAGrid2D.from_interior(nx, ny, geometry.Lx, geometry.Ly)
+    curl = np.asarray(grid_curl(tau_x, tau_y, cells))
     curl = curl / stress_column(name, scenario, depth)
     x, y = np.asarray(model.mesh.vertices).T
     at_vertices = map_coordinates(

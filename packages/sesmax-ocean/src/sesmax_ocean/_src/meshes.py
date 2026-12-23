@@ -241,10 +241,18 @@ def coastlines(
     areas = np.array([_area(line) for line in lines])
     largest = int(np.argmax(np.abs(areas)))
     # contourpy goes round land the other way than round water
-    islands = [
+    lands = [
         line
         for line, area in zip(lines, areas, strict=True)
         if area * areas[largest] < 0.0 and _is_inside([lines[largest]], line[:1]).all()
+    ]
+    # not the land in a lagoon that was closed off, which is inside another island
+    islands = [
+        line
+        for line in lands
+        if not any(
+            _is_inside([other], line[:1]).all() for other in lands if other is not line
+        )
     ]
     outer, *inner = (
         np.column_stack([line.real, line.imag]) for line in (lines[largest], *islands)
@@ -259,12 +267,12 @@ def _area(line: Complex[np.ndarray, " corner"]) -> float:
 
 
 def _evenly(
-    closed: Complex[np.ndarray, " corner"], length: float
+    line: Complex[np.ndarray, " corner"], length: float, *, least: int = 3
 ) -> Complex[np.ndarray, " vertex"]:
-    """Points about ``length`` apart along a line whose last point is its first."""
-    along = np.append(0.0, np.cumsum(np.abs(np.diff(closed))))
-    n_edges = max(3, round(along[-1] / length))
-    return np.interp(along[-1] * np.arange(n_edges) / n_edges, along, closed)
+    """Points about ``length`` apart along a line, all but its last one."""
+    along = np.append(0.0, np.cumsum(np.abs(np.diff(line))))
+    n_edges = max(least, round(along[-1] / length))
+    return np.interp(along[-1] * np.arange(n_edges) / n_edges, along, line)
 
 
 def missing_meshax(what: str) -> str:
@@ -341,9 +349,7 @@ def _cut(
     pieces = []
     for start, stop in pairwise(stops):
         arc = closed[start : stop + 1]
-        along = np.append(0.0, np.cumsum(np.abs(np.diff(arc))))
-        n_edges = max(3 if corners.size == 1 else 1, round(along[-1] / length))
-        pieces.append(np.interp(along[-1] * np.arange(n_edges) / n_edges, along, arc))
+        pieces.append(_evenly(arc, length, least=3 if corners.size == 1 else 1))
     return np.concatenate(pieces)
 
 

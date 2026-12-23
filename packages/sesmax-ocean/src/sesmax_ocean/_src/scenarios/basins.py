@@ -129,13 +129,18 @@ def real_basin(name: str, params: Mapping[str, Any]) -> Scenario:
             f"{path} is a placeholder: its coast, depth and wind are made up",
             stacklevel=2,
         )
-    depth = bundle["bathymetry"].values.astype(float)
+    depth, relief = bundle["bathymetry"].values.astype(float), 1.0
     if "coast_depth" in grid:
         bundle = _coast_at(f"{where}.grid", bundle, grid["coast_depth"])
         depth -= grid["coast_depth"]
-    # the mask decides which side a cell is on, by a metre at least
+        relief = max(relief, grid["coast_depth"])
+    # The mask decides which side a cell is on, by a metre at least. Land is at depth
+    # zero in a bundle, however high, so no water counts as deeper than land is high:
+    # beside deep water the coast is the side of the cell.
     height = np.where(
-        bundle["mask"].values == 1, np.maximum(depth, 1.0), np.minimum(depth, -1.0)
+        bundle["mask"].values == 1,
+        np.clip(depth, 1.0, relief),
+        np.clip(depth, -relief, -1.0),
     )
     return Scenario(
         name=name,

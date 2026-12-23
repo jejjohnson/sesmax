@@ -145,6 +145,16 @@ def test_what_the_edges_cannot_follow_is_taken_out() -> None:
     assert mesh.euler_characteristic == 0
 
 
+def test_an_islet_in_a_closed_lagoon_is_no_island() -> None:
+    height = _sea((slice(8, 32), slice(8, 32)))
+    # a lagoon with an islet, open to the sea by a strait of one cell
+    height[13:27, 13:27] = height[20, 8:13] = 100.0
+    height[18:22, 18:22] = -100.0
+    line, islands = coastlines(height, Lx=SIDE, Ly=SIDE, coast=2.5e4)
+    assert len(islands) == 1
+    assert basin_mesh(line, coast=2.5e4, islands=islands).euler_characteristic == 0
+
+
 def test_a_sea_too_narrow_is_refused() -> None:
     height = -_sea()
     height[20] = 100.0
