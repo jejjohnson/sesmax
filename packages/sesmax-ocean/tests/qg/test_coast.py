@@ -120,6 +120,40 @@ def test_grad_in_the_coriolis_parameter() -> None:
     assert float(grad) != 0.0
 
 
+def test_grad_through_a_run() -> None:
+    """A window of assimilation: in the initial PV and in f₀."""
+    f0 = 9.0e-5
+    q = _random(BaroclinicQG.create(**SIZE, mask=_island())).potential_vorticity
+
+    def loss(q: Any, model: BaroclinicQG) -> Any:
+        state = BaroclinicQGState(potential_vorticity=q)
+        end = model.integrate(state, 0.0, 6000.0, 600.0).ys.potential_vorticity
+        return jnp.sum((1e5 * end) ** 2)
+
+    def create(f0: float) -> BaroclinicQG:
+        return BaroclinicQG.create(**SIZE, mask=_island(), coriolis_parameter=f0)
+
+    model = create(f0)
+    along = _random(model).potential_vorticity[:, ::-1]
+    by_hand = (loss(q + 1e-4 * along, model) - loss(q - 1e-4 * along, model)) / 2e-4
+    grad = jax.jit(jax.grad(loss))(q, model)
+    np.testing.assert_allclose(jnp.sum(grad * along), by_hand, rtol=1e-5)
+    step = 1.0e-9
+    by_hand = (loss(q, create(f0 + step)) - loss(q, create(f0 - step))) / (2.0 * step)
+    grad_f0 = eqx.filter_grad(lambda model: loss(q, model))(model)
+    np.testing.assert_allclose(grad_f0.consts.coriolis_parameter, by_hand, rtol=1e-4)
+
+
+def test_the_ghost_ring_of_the_mask_does_not_open_the_walls() -> None:
+    dry = _island()
+    wet = np.array(dry.wet(at="T")) > 0.5
+    wet[[0, -1], :] = wet[:, [0, -1]] = True
+    model = BaroclinicQG.create(**SIZE, mask=dry)
+    q = _random(model).potential_vorticity
+    opened = BaroclinicQG.create(**SIZE, mask=Mask2D.from_mask(jnp.asarray(wet)))
+    np.testing.assert_array_equal(opened._invert_pv(q), model._invert_pv(q))
+
+
 def test_another_coriolis_parameter_is_refused() -> None:
     """Rather than a flow with the old deformation radii."""
     model = BaroclinicQG.create(**SIZE, mask=_island())

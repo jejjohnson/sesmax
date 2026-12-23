@@ -54,8 +54,10 @@ class CoastInversion(eqx.Module):
         cls, mask: Mask2D, grid: CartesianCGrid2D, lambdas: Sequence[float]
     ) -> CoastInversion | None:
         """Factorise the inversion, or ``None`` if the only land is the outer walls."""
-        wet = np.asarray(mask.wet(at="X", kind="strict")) > 0.5
-        # the nodes 1 to N − 1 are inside the walls 0 and N
+        wet = np.array(mask.wet(at="X", kind="strict")) > 0.5
+        # the walls are the nodes 0 and N, whatever the ghost ring of the mask holds
+        for edge in (0, -2, -1):
+            wet[edge, :] = wet[:, edge] = False
         if wet[1:-2, 1:-2].all():
             return None
         dx, dy = grid.spacing("x"), grid.spacing("y")
@@ -76,7 +78,7 @@ class CoastInversion(eqx.Module):
         Raises:
             RuntimeError: If ``lambdas`` are not those the solvers are built for.
         """
-        # The factors are constants; the derivative in λ is written out below.
+        # The factors are constants; the rule of `_solve` has the derivative in λ.
         frozen = jax.lax.stop_gradient(self)
         rtol = 1e3 * jnp.finfo(lambdas.dtype).eps
         q = eqx.error_if(
@@ -85,25 +87,36 @@ class CoastInversion(eqx.Module):
             "the inversion with a coast is factorised for the Coriolis parameter and "
             "the stratification the model was created with; create it again",
         )
+        return _solve(frozen.solvers, q, lambdas)
 
-        @jax.custom_jvp
-        def solve(
-            q: Float[Array, "mode y x"], lambdas: Float[Array, " mode"]
-        ) -> Float[Array, "mode y x"]:
-            del lambdas
-            return frozen._solve(q)
 
-        @solve.defjvp
-        def solve_jvp(primals: tuple, tangents: tuple) -> tuple:
-            (q, lambdas), (dq, dlambdas) = primals, tangents
-            psi = solve(q, lambdas)
-            # (∇² − λ) dψ = dq + ψ dλ, the jvp of a linear map, which JAX can transpose
-            # where it cannot the map itself
-            source = dq + dlambdas[:, None, None] * psi
-            return psi, jax.jvp(frozen._solve, (q,), (source,))[1]
+def _each_mode(
+    solvers: tuple[CapacitanceSolver, ...], q: Float[Array, "mode y x"]
+) -> Float[Array, "mode y x"]:
+    modes = [solver(q[m]) for m, solver in enumerate(solvers)]
+    return jnp.stack(modes).astype(q.dtype)
 
-        return solve(q, lambdas)
 
-    def _solve(self, q: Float[Array, "mode y x"]) -> Float[Array, "mode y x"]:
-        modes = [solver(q[m]) for m, solver in enumerate(self.solvers)]
-        return jnp.stack(modes).astype(q.dtype)
+@eqx.filter_custom_jvp
+def _solve(
+    solvers: tuple[CapacitanceSolver, ...],
+    q: Float[Array, "mode y x"],
+    lambdas: Float[Array, " mode"],
+) -> Float[Array, "mode y x"]:
+    del lambdas
+    return _each_mode(solvers, q)
+
+
+@_solve.def_jvp
+def _solve_jvp(primals: tuple, tangents: tuple) -> tuple:
+    (solvers, q, lambdas), (_, dq, dlambdas) = primals, tangents
+    psi = _solve(solvers, q, lambdas)
+    # (∇² − λ) dψ = dq + ψ dλ
+    source = jnp.zeros_like(q)
+    if dq is not None:
+        source = source + dq
+    if dlambdas is not None:
+        source = source + dlambdas[:, None, None] * psi
+    # the jvp of a linear map, which JAX can transpose where it cannot the map
+    dpsi = jax.jvp(lambda q: _each_mode(solvers, q), (q,), (source,))[1]
+    return psi, dpsi

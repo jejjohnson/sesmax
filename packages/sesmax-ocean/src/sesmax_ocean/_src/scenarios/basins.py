@@ -10,8 +10,7 @@ from typing import TYPE_CHECKING, Any
 import jax.numpy as jnp
 import numpy as np
 from geophysix.rotation import beta_plane
-from jaxtyping import Bool, Int
-from scipy import ndimage
+from gridax.solvers import wet_components
 
 from sesmax_ocean._src.errors import BundleError, ConfigurationError
 from sesmax_ocean._src.scenarios.blocks import known, read
@@ -158,10 +157,11 @@ def _coast_at(where: str, bundle: xr.Dataset, depth: float) -> xr.Dataset:
     wet = (bundle["mask"].values == 1) & (bathymetry >= depth)
     if not wet.any():
         raise ConfigurationError(f"{where}.coast_depth={depth!r}; no water is so deep")
-    bodies, sizes = _pieces(wet)
-    wet = bodies == 1 + np.argmax(sizes)
-    lands, sizes = _pieces(~wet)
-    small = np.flatnonzero(sizes < _MIN_CELLS) + 1
+    # numbered from one; the first size is no piece's
+    bodies, sizes = map(np.asarray, wet_components(wet))
+    wet = bodies == 1 + np.argmax(sizes[1:])
+    lands, sizes = map(np.asarray, wet_components(~wet))
+    small = np.flatnonzero(sizes[1:] < _MIN_CELLS) + 1
     # not a cell of dry land, where the bundle has no wind
     wet |= np.isin(lands, small) & (bundle["mask"].values == 1)
     deep = np.where(wet, np.maximum(bathymetry, depth), 0.0)
@@ -169,14 +169,6 @@ def _coast_at(where: str, bundle: xr.Dataset, depth: float) -> xr.Dataset:
         mask=bundle["mask"].copy(data=wet.astype(np.int8)),
         bathymetry=bundle["bathymetry"].copy(data=deep.astype(bathymetry.dtype)),
     )
-
-
-def _pieces(
-    cells: Bool[np.ndarray, "y x"],
-) -> tuple[Int[np.ndarray, "y x"], Int[np.ndarray, " piece"]]:
-    """The connected pieces of ``cells``, numbered from one, and their sizes."""
-    pieces, _ = ndimage.label(cells)
-    return pieces, np.bincount(pieces.ravel())[1:]
 
 
 def _geometry(bundle: xr.Dataset, *, flat: bool) -> Geometry:

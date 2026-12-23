@@ -656,7 +656,8 @@ class BaroclinicQG(SumOfTerms):
             mask: Optional Arakawa C-grid mask (``None`` = all-ocean). Its coasts are
                 walls: ψ and q are zero on every corner that touches a dry cell. The
                 inversion is factorised for them here, for this ``f₀`` and
-                stratification.
+                stratification, so call ``create`` outside a transformation and
+                differentiate the leaves of the model.
 
         Returns:
             A ``BaroclinicQG`` model instance.
