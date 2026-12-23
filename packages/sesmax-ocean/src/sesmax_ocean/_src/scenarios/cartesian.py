@@ -502,7 +502,7 @@ def _with_wind_on_mesh(
     cells = CartesianAGrid2D.from_interior(nx, ny, geometry.Lx, geometry.Ly)
     curl = np.asarray(grid_curl(tau_x, tau_y, cells))
     curl = curl / stress_column(name, scenario, depth)
-    x, y = np.asarray(model.mesh.vertices).T
+    x, y = np.unstack(np.asarray(model.mesh.vertices), axis=1)
     at_vertices = map_coordinates(
         curl, [y / dy - 0.5, x / dx - 0.5], order=1, mode="nearest"
     )
