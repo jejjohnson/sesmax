@@ -19,8 +19,9 @@ from sesmax_ocean.scenarios import build_ocean_run
 def test_every_config_is_compared() -> None:
     stems = {path.stem for path in CONFIG_DIRECTORY.glob("*.yaml")}
     # a mesh depends on Qhull's triangles: tests/qg/test_mesh.py holds that model to
-    # the one on a grid instead
-    assert stems == set(CONFIGS) | {"doublegyre_bt_qg_mesh"}
+    # the one on a grid instead; and the North Atlantic needs its bundle, which git
+    # does not hold: tests/qg/test_coast.py has the model with a coast
+    assert stems == set(CONFIGS) | {"doublegyre_bt_qg_mesh", "north_atlantic_bc_qg"}
 
 
 @pytest.mark.parametrize("name", list(CONFIGS))

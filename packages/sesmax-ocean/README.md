@@ -208,6 +208,7 @@ The package registers its models as a component, so [`sesmax-experiment`](../ses
 | `doublegyre_bc_qg_hires` | `multilayer_qg`, 3 layers | 256² | 5 years |
 | `doublegyre_swm_hires` | `multilayer_nonlinear_swm`, 3 layers | 256² | 5 years |
 | `swm_jet` | `multilayer_nonlinear_swm`, 2 layers | 64² | 30 days |
+| `north_atlantic_bc_qg` | `multilayer_qg`, 3 layers, inside the real coast and under the real mean wind | 256² | 1 year |
 
 ```bash
 uv sync
@@ -219,7 +220,7 @@ uv run sesmax-experiment restart --config packages/sesmax-ocean/configs/doublegy
 
 ### 🗺️ Basin data
 
-`sesmax-ocean data` builds and fetches the bundles of four basins with [DVC](https://dvc.org), from a remote of your own. What it builds is a placeholder, with the layout of a real bundle and made-up coasts, depths and wind ([sesmax#225](https://github.com/jejjohnson/sesmax/issues/225) brings the real one). `dvc.yaml` has the stages, with those of four reference runs, so the commands run in this directory:
+`sesmax-ocean data` builds and fetches the bundles of four basins with [DVC](https://dvc.org), from a remote of your own. The North Atlantic is real: the coast and depths of ETOPO1 and the mean wind stress of ten years of QuikSCAT, which `scripts/real_basin.py` downloads with no account and [geotoolz](https://github.com/jejjohnson/geotoolz) puts on the grid. The other three are placeholders, with the layout of a real bundle and made-up coasts, depths and wind ([sesmax#225](https://github.com/jejjohnson/sesmax/issues/225) brings the real ones). `dvc.yaml` has the stages, with those of four reference runs, so the commands run in this directory:
 
 ```bash
 uv pip install 'dvc[azure]'
@@ -265,7 +266,7 @@ timestepping: {t0: 0.0, t1: 432000.0, dt: 15.0, save_interval: 86400.0}
 output: {write_snapshots: true}
 ```
 
-The shallow-water models (`nonlinear_swm`, `multilayer_nonlinear_swm`, `spherical_swm`) run over the depths of the bundle, and the deepest water sets their stable step: with 30 s in place of 15 s this run grows a checkerboard of 3 m over the deepest cells, 6 km down, because the default solver slowly amplifies the shortest gravity waves near its limit. A layer cannot run dry, so `multilayer_nonlinear_swm` needs a basin whose shelves are deeper than its upper layers together. The other models have a flat bottom and refuse the depths, unless the run says `bottom: flat` under `grid`: the models of one layer then take the mean depth of the basin, and the layered models the depths of their layers. Use a shallow-water model for a real coast: the quasi-geostrophic models do not hold their streamfunction constant along it, and warn of that.
+The shallow-water models (`nonlinear_swm`, `multilayer_nonlinear_swm`, `spherical_swm`) run over the depths of the bundle, and the deepest water sets their stable step: with 30 s in place of 15 s this run grows a checkerboard of 3 m over the deepest cells, 6 km down, because the default solver slowly amplifies the shortest gravity waves near its limit. A layer cannot run dry, so `multilayer_nonlinear_swm` needs a basin whose shelves are deeper than its upper layers together. The other models have a flat bottom and refuse the depths, unless the run says `bottom: flat` under `grid`: the models of one layer then take the mean depth of the basin, and the layered models the depths of their layers. `multilayer_qg` holds its streamfunction at zero along the coast, so no water crosses it. It has no shelves, so `coast_depth: 250.0` under `grid` moves the coast out to the 250 m isobath. The other quasi-geostrophic models do not see the coast, and warn of that.
 
 ## 📓 Tutorials
 

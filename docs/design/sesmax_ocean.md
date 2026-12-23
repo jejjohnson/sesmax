@@ -295,7 +295,8 @@ On the sphere the Laplacian is not diagonal in a transform a latitude–longitud
 For QG the walls lie on the corners and $q = 0$ there, which is free slip.
 For shallow water a wall has no normal flow and free slip: the normal velocity is zero on the wall faces, the tangential one has a zero gradient, and the potential vorticity on a wall or a coast is $f / h$, so no friction acts along it.
 The integrator applies the boundary conditions to the input of a tendency and not to its output, so the tendency itself is held at zero on the wall faces; without that a flow builds up there (sesmax#183).
-gridax reads no dry cell, so beside land the Laplacian takes no flux through the coast.
+`BaroclinicQG` has the same walls along a coast: $\psi = 0$ and $q = 0$ on every corner that touches a dry cell, by a capacitance matrix per vertical mode, so no water flows on balance between an island and the mainland.
+Elsewhere gridax reads no dry cell, so beside land the Laplacian takes no flux through the coast.
 
 **The time step.**
 `Model.integrate` uses diffrax, by default the fifth-order pair of [Tsitouras (2011)](https://doi.org/10.1016/j.camwa.2011.06.002) at a fixed step.
@@ -602,7 +603,7 @@ Counted at sesmax `a34e46c`: 6,992 lines of source, 497 test functions in 37 fil
 | eight run configs, each with a `debug` block | merged | `packages/sesmax-ocean/configs/` |
 | a seabed under the shallow-water models | built | `seabed=` (sesmax#465) |
 | four scenarios on real basins | built | sesmax#115; the run configs are sesmax#226 |
-| four basin bundles, with `sesmax-ocean data` and DVC | geotoolz makes the real ones; the DVC stages write placeholders (sesmax#225) | `sesmax_ocean.basins` |
+| four basin bundles, with `sesmax-ocean data` and DVC | the North Atlantic is real, made by geotoolz; the DVC stages of the others write placeholders (sesmax#225) | `sesmax_ocean.basins` |
 | the resolution checks, `check_pv_inversion`, `check_static_stability` | merged | `sesmax_ocean.resolution`, `sesmax_ocean.checks` |
 | the metrics of one state | merged | `sesmax_ocean.eval` |
 | reduced-order forcings for SSH, SST, SSS and currents | merged | `sesmax_ocean.forcing` |

@@ -61,11 +61,13 @@ A run on a mesh starts at rest, has no dimensionless form and no islands. The re
 | `bathymetry` | the `seabed` of the shallow-water models, b = H − depth. A layered one refuses a basin with water no deeper than its upper layers together, because a layer cannot run dry. The quasi-geostrophic models have a flat bottom and refuse it. `scenario.grid.bottom: flat` runs any model without it, with its mean depth for the models of one layer |
 | `heat` | left out, because no model has a temperature |
 
-The shallow-water models (`nonlinear_swm`, `multilayer_nonlinear_swm`, `spherical_swm`) stop at the coast. The quasi-geostrophic ones do not hold the streamfunction constant along it, and warn of that on a real basin. On a plane they, and `reparam_multilayer_qg`, invert the vorticity on the whole rectangle, so their flow crosses land. On the sphere `spherical_qg` makes vorticity beside the coast.
+`scenario.grid.coast_depth` (m) moves the coast out to an isobath, for a model with no shelves: shallower water becomes land, only the largest body of water stays, and banks of fewer than four cells are left out.
+
+The shallow-water models (`nonlinear_swm`, `multilayer_nonlinear_swm`, `spherical_swm`) and `multilayer_qg` stop at the coast. The other quasi-geostrophic ones do not hold the streamfunction constant along it, and warn of that on a real basin. On a plane `barotropic_qg` and `reparam_multilayer_qg` invert the vorticity on the whole rectangle, so their flow crosses land. On the sphere `spherical_qg` makes vorticity beside the coast.
 
 ## Run configs
 
-The eight run configs of somax, and one of sesmax's own, are in `packages/sesmax-ocean/configs/`. The initial state of each, and its state after 20 steps, are held to stored reference arrays at a relative 1e-12 in float64 (`packages/sesmax-ocean/tests/scenarios/test_reference.py`). `doublegyre_bt_qg_mesh` is a small run on a mesh, 90 days on some 2 200 vertices, held to the model on a grid instead (`packages/sesmax-ocean/tests/qg/test_mesh.py`).
+The eight run configs of somax, and some of sesmax's own, are in `packages/sesmax-ocean/configs/`. The initial state of each, and its state after 20 steps, are held to stored reference arrays at a relative 1e-12 in float64 (`packages/sesmax-ocean/tests/scenarios/test_reference.py`). `doublegyre_bt_qg_mesh` is a small run on a mesh, 90 days on some 2 200 vertices, held to the model on a grid instead (`packages/sesmax-ocean/tests/qg/test_mesh.py`).
 
 Some things differ from somax:
 
