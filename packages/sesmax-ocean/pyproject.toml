@@ -30,6 +30,8 @@ dependencies = [
     # Reductions, contractions and broadcasts by named axes (the house style).
     "einx>=0.4.3",
     "paramax>=0.0.5",
+    # The thickness of thin layers at rest.
+    "optimistix>=0.1",
     "gridax[jax,pipekit] @ git+https://github.com/jejjohnson/gridax@gridax-v0.4.4#subdirectory=packages/gridax",
     # The elliptic inversion on the sphere.
     # Every gaussx package at the one tag gaussx-v0.10.0.
