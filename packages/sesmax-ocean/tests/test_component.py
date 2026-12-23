@@ -76,7 +76,7 @@ def test_the_numerics_are_for_a_manifest(name: str) -> None:
         assert numerics["jacobian"] == "arakawa_three_term"
     elif name == "multilayer_qg":
         assert numerics["jacobian"] == "flux_form"
-        assert numerics["scheme"].startswith("WENO(order=5, variant='z')")
+        assert numerics["scheme"].startswith("WENO(order=9, variant='z')")
     else:
         assert "jacobian" not in numerics
     json.dumps(numerics)

@@ -3038,11 +3038,13 @@ data = [
     { name = "zarr" },
 ]
 mesh = [
+    { name = "contourpy" },
     { name = "meshax", extra = ["jax", "scipy"] },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "contourpy", marker = "extra == 'mesh'", specifier = ">=1.3" },
     { name = "cyclopts", marker = "extra == 'data'", specifier = ">=4.0" },
     { name = "diagnostix", git = "https://github.com/jejjohnson/diagnostix?rev=v0.0.12" },
     { name = "einx", specifier = ">=0.4.3" },

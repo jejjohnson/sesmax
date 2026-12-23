@@ -176,7 +176,7 @@ def test_every_model_runs_on_a_grid() -> None:
     for name, entry in MODELS.items():
         options = ("nx", "ny", "scheme") if name in SCHEMED else ("nx", "ny")
         kinds = {"grid": options}
-        if name == "barotropic_qg":
+        if name in {"barotropic_qg", "multilayer_qg"}:
             kinds["mesh"] = ("coast", "offshore", "band")
         assert dict(entry.discretizations) == kinds
         assert (entry.build_on_mesh is not None) == ("mesh" in kinds)

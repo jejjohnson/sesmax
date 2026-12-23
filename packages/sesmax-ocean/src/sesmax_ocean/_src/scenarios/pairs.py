@@ -100,8 +100,6 @@ def why_not(
     """
     if discretization not in model.discretizations:
         return f"the model runs on {sorted(model.discretizations)} only"
-    if discretization == "mesh" and scenario.geometry_kind != "rectangular":
-        return "its coast is known as the cells of a bundle, not yet as a line"
     if discretization == "mesh" and scenario.name == "decaying_turbulence":
         return "its random start is a sine series on the cells of a box"
     if (scenario.name, model.name) in INCOMPATIBLE:

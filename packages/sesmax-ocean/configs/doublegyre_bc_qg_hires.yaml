@@ -3,7 +3,7 @@
 # The basin, the layers and the wind are those of doublegyre_bc_qg, on cells of 15.6 km in
 # place of 31 km. The first deformation radius, 42.3 km, is then 2.7 cells, so the western
 # boundary current is baroclinically unstable and sheds eddies; the second, 24.9 km, is
-# 1.6 cells. At 128² the first one is not resolved. About 3 hours per year on a CPU
+# 1.6 cells. At 128² the first one is not resolved. About 4 hours per year on a CPU
 # with the default WENO scheme, half of it with `scheme: arakawa` (estimates).
 scenario:
   name: double_gyre

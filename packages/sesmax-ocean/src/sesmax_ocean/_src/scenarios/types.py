@@ -4,7 +4,8 @@ A *scenario* is what we simulate: the geometry, the constants, the forcing and t
 shape of the initial condition. A *model* is the equations, on its state. The
 *discretization* is how the domain is cut up. The builder of a model on a grid reads
 a scenario built on the cells of that grid and the ``model`` block of a run spec;
-the builder of a model on a mesh reads a scenario with a coastline and no cells.
+the builder of a model on a mesh reads a scenario with a coastline and no cells, or a
+real basin, whose coast it draws from the depth.
 
 Moved from somax 9cb19b3: ``somax/_src/cli/scenarios/_types.py`` and
 ``somax/_src/cli/models_registry/_types.py``.
@@ -52,6 +53,9 @@ class Geometry:
             of it over a flat bottom, and what a seabed is counted from.
         coastline: The corners of the coast in order (m), for a domain that a mesh
             cuts up; ``None`` for the whole box.
+        height: How much deeper than the coast the bottom is (m), positive in the sea
+            and negative on land, on the interior T-points. A mesh draws the coast of
+            a real basin where it crosses zero.
 
     Examples:
         >>> from sesmax_ocean.scenarios import Geometry
@@ -71,6 +75,7 @@ class Geometry:
     bathymetry: Float[Array, "y x"] | None = None
     mean_depth: float | None = None
     coastline: Float[np.ndarray, "corner 2"] | None = None
+    height: Float[np.ndarray, "y x"] | None = None
 
     @property
     def cells(self) -> tuple[int, int]:
@@ -272,6 +277,11 @@ class ScenarioEntry:
 #: The discretizations of a model that runs on a mesh as well.
 WITH_MESH: Mapping[DiscretizationKind, tuple[str, ...]] = MappingProxyType(
     {"grid": ("nx", "ny"), "mesh": ("coast", "offshore", "band")}
+)
+
+#: The discretizations of a model that runs on a mesh and, on a grid, takes a scheme.
+WITH_BOTH: Mapping[DiscretizationKind, tuple[str, ...]] = MappingProxyType(
+    {"grid": ("nx", "ny", "scheme"), "mesh": ("coast", "offshore", "band")}
 )
 
 #: The discretizations of a model whose face values take a scheme.

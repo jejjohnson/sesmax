@@ -398,7 +398,13 @@ def check_deformation_radius(
     strat = getattr(model, "strat", None)
     consts = getattr(model, "consts", None)
     grid = getattr(model, "grid", None)
-    if strat is None or grid is None or consts is None:
+    # the longest edge, for a model on a mesh
+    dx = (
+        max(grid.spacing("x"), grid.spacing("y"))
+        if grid is not None
+        else getattr(model, "largest_spacing", None)
+    )
+    if strat is None or dx is None or consts is None:
         raise AssertionFailedError(
             f"deformation_radius: model {type(model).__name__!r} lacks "
             f"strat/consts/grid; this check applies to stratified models "
@@ -452,7 +458,7 @@ def check_deformation_radius(
     # the finer one would pass an anisotropic grid that resolves it
     # along only one axis. (The Munk and Stommel guards take dx
     # instead — those layers are normal to the western wall.)
-    dx_min = float(max(grid.spacing("x"), grid.spacing("y")))
+    dx_min = float(dx)
     ratio = Ld / dx_min
     if ratio < n_cells_min:
         raise AssertionFailedError(

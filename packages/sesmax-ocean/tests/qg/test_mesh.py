@@ -47,6 +47,10 @@ def _model(coast: float = 1.0e5, **numbers: float) -> BarotropicMeshQG:
     return BarotropicMeshQG.create(basin_mesh(SQUARE, coast=coast), **numbers)
 
 
+def _around_an_island(coast: float = 1.0e5) -> mx.TriMesh:
+    return basin_mesh(SQUARE, coast=coast, islands=[0.35 * SIDE + 0.3 * SQUARE])
+
+
 def _after(model: Any, state: Any, dt: float, n_steps: int = 10) -> Any:
     # two stages compile sooner than the default's six
     ys = model.integrate(state, t0=0.0, t1=n_steps * dt, dt=dt, solver=dfx.Heun()).ys
@@ -178,14 +182,20 @@ def test_the_checks_and_metrics_read_it() -> None:
         check_munk_width(None, model)
 
 
-def test_an_island_or_an_open_boundary_is_refused() -> None:
+def test_an_open_boundary_is_refused() -> None:
     covering = build.triangulate(build.lattice((0.0, 0.0, SIDE, SIDE), 1.0e5))
-    away = np.linalg.norm(mx.cell_centroids(covering) - SIDE / 2, axis=1)
-    ring = mx.select_cells(covering, away > 2.0e5, boundary_tag="coast")
-    with pytest.raises(GeometryError, match="no island; got 2 boundaries"):
-        BarotropicMeshQG.create(ring)
     with pytest.raises(GeometryError, match="boundaries tagged"):
         BarotropicMeshQG.create(covering)
+
+
+def test_no_flow_crosses_an_island() -> None:
+    model = BarotropicMeshQG.create(_around_an_island(), **GYRE)
+    assert len(mx.boundary_loops(model.mesh)) == 2
+    end = _after(model, _eddies(model), 3600.0)
+    psi = np.asarray(model.diagnose(end).streamfunction)
+    on_coast = np.asarray(model.interior) == 0.0
+    assert np.all(psi[on_coast] == 0.0)
+    assert np.abs(psi).max() > 0.0
 
 
 def test_the_extra_is_named_when_it_is_missing(monkeypatch: pytest.MonkeyPatch) -> None:
