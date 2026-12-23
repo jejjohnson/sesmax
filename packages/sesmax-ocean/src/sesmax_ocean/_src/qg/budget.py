@@ -51,7 +51,7 @@ class EnergyBudget(eqx.Module):
         >>> budget.energy.shape == budget.wavenumber.shape
         True
         >>> len(budget.terms), "wind" in budget.terms
-        (6, True)
+        (7, True)
     """
 
     wavenumber: Float[Array, " ring"]

@@ -194,7 +194,7 @@ Every name below is public in the module named beside it. The [capability index]
 
 ### 🏃 Run a config
 
-The package registers its models as a component, so [`sesmax-experiment`](../sesmax-experiment/README.md) runs them from a file. Eleven configs are in [`configs/`](configs), each with a `debug` block that makes it small and short:
+The package registers its models as a component, so [`sesmax-experiment`](../sesmax-experiment/README.md) runs them from a file. Twelve configs are in [`configs/`](configs), each with a `debug` block that makes it small and short:
 
 | Config | Model | Cells | Time |
 |---|---|---|---|
@@ -203,8 +203,8 @@ The package registers its models as a component, so [`sesmax-experiment`](../ses
 | `doublegyre_bt_qg_nondim` | `barotropic_qg`, from dimensionless numbers | 64² | 20 crossings |
 | `doublegyre_bt_qg_hires` | `barotropic_qg` | 256² | 5 years |
 | `decaying_turbulence_bt_qg` | `barotropic_qg` with $`\beta = 0`$, from a random vorticity | 64² | 100 days |
-| `spinup_bc_qg` | `multilayer_qg`, 3 layers | 128² | 3 years |
-| `doublegyre_bc_qg` | `multilayer_qg`, 3 layers, from the spinup | 128² | 1 year |
+| `spinup_bc_qg` | `multilayer_qg`, 3 layers, with Arakawa's Jacobian | 128² | 3 years |
+| `doublegyre_bc_qg` | `multilayer_qg`, 3 layers, from the spinup, with Arakawa's Jacobian | 128² | 1 year |
 | `doublegyre_bc_qg_weno` | the same with WENO advection of the potential vorticity | 128² | 1 year |
 | `doublegyre_bc_qg_hires` | `multilayer_qg`, 3 layers | 256² | 5 years |
 | `doublegyre_swm_hires` | `multilayer_nonlinear_swm`, 3 layers | 256² | 5 years |

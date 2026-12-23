@@ -14,6 +14,7 @@ import equinox as eqx
 import jax.numpy as jnp
 import numpy as np
 from gridax import Mask2D
+from gridax.schemes import Scheme
 from jaxtyping import Array, Float
 
 from sesmax_core import Model, State
@@ -66,6 +67,11 @@ _FRICTION: dict[str, Callable[[Any], Any]] = {
     "bottom_drag": float,
 }
 _SHALLOW_WATER = {**_FRICTION, "bc": str, "method": scheme}
+
+
+def _vorticity_scheme(name: str) -> Scheme | None:
+    """The scheme of a name, or ``None`` for ``"arakawa"``, Arakawa's Jacobian."""
+    return None if name == "arakawa" else scheme(name)
 
 
 def _with_ghosts(
@@ -372,7 +378,9 @@ def _multilayer_qg(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, 
         num_layers=len(H),
         H=H,
         g_prime=g_prime,
-        **model_params(name, spec, {**_FRICTION, "poisson_bc": str, "method": scheme}),
+        **model_params(
+            name, spec, {**_FRICTION, "poisson_bc": str, "method": _vorticity_scheme}
+        ),
     )
     model = _with_wind(name, model, scenario, _CURL_WIND)
     q = jnp.zeros((len(H), model.grid.Ny, model.grid.Nx))

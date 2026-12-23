@@ -34,6 +34,8 @@ SCHEMES: dict[str, Scheme] = {
     "weno7": WENO(7),
     "weno9": WENO(9),
     "wenoz5": WENO(5, variant="z"),
+    "wenoz7": WENO(7, variant="z"),
+    "wenoz9": WENO(9, variant="z"),
     "minmod": TVD("minmod"),
     "van_leer": TVD("van_leer"),
     "superbee": TVD("superbee"),

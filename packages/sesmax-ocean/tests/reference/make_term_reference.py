@@ -103,7 +103,9 @@ def create_cases() -> dict[str, Callable[[], Any]]:
             **kw(), **CARTESIAN_QG
         )
         cases[f"baroclinic_qg-{name}"] = lambda kw=kw: BaroclinicQG.create(
-            **kw(), **LAYERED
+            **kw(),
+            **LAYERED,
+            scheme=None,  # Arakawa's Jacobian, which the arrays were made with
         )
         cases[f"reparameterized_qg-{name}"] = lambda kw=kw: ReparameterizedQG.create(
             **kw(), **LAYERED
@@ -156,6 +158,9 @@ def scenario_cases() -> dict[str, Callable[[], Any]]:
                     "H": [400.0, 1100.0, 2600.0],
                     "g_prime": [9.81, 0.025, 0.0125],
                 }
+
+            if model == "multilayer_qg":
+                spec["discretization"] = {"scheme": "arakawa"}
 
             def build(spec: dict[str, Any] = spec) -> Any:
                 run = build_ocean_run(spec)
