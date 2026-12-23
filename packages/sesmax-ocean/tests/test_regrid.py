@@ -127,6 +127,19 @@ def test_the_volume_is_kept_and_the_walls_are_closed(n: int) -> None:
         assert not np.any(np.asarray(refined.meridional_velocity)[[0, n]])
 
 
+def test_a_nearly_dry_layer_stays_positive() -> None:
+    """Reading 3 cells at 4 adds volume here, and taking it off is not a shift."""
+    coarse, fine = _box(3), _box(4)
+    rest = jnp.zeros(coarse.grid.shape)
+    state = NonlinearSW2DState(
+        thickness=(rest + 0.01).at[:, 1].set(100.0),
+        zonal_velocity=rest,
+        meridional_velocity=rest,
+    )
+    refined = regrid_state(coarse, state, fine).thickness
+    assert float(refined[1:-1, 1:-1].min()) > 0.0
+
+
 @pytest.mark.parametrize("wanted", [14, 15])
 def test_a_periodic_flow_stays_uniform(wanted: int) -> None:
     """In float32 the last face of 7 -> 14 rounds to beyond the box."""

@@ -118,8 +118,8 @@ def regrid_state(source: Model, state: PyTree, target: Model) -> PyTree:
       is balanced and accurate whatever q is. The other way round,
       q = ∇²ψ differentiates the interpolant twice, and has a spike at every
       coarse node.
-    - The volume of each layer of a shallow-water model is kept, by a constant added
-      to h.
+    - The volume of each layer of a shallow-water model is kept, by a factor on h,
+      which leaves a thin layer positive.
     - h, u and v are no longer in geostrophic balance after they are read, so a
       shallow-water run starts with gravity waves, which friction takes out.
       ``ReparameterizedQG`` projects them out, which sets its volumes too.
@@ -171,8 +171,8 @@ def regrid_state(source: Model, state: PyTree, target: Model) -> PyTree:
         coarse = values(field)
         fine = _refined(coarse, source.grid, target.grid, at)
         if name == "thickness":
-            # h + (⟨h_c⟩ − ⟨h⟩), the volume of the layer
-            lost = area_mean(coarse, source.grid) - area_mean(fine, target.grid)
-            fine = fine + lost[..., None, None]
+            # h ⟨h_c⟩ / ⟨h⟩, the volume of the layer, with h > 0 where it was
+            kept = area_mean(coarse, source.grid) / area_mean(fine, target.grid)
+            fine = fine * kept[..., None, None]
         fields[name] = placed(fine, field, getattr(field, "loc", at))
     return target.apply_boundary_conditions(dataclasses.replace(state, **fields))
