@@ -22,7 +22,7 @@ debug:
   discretization: {nx: 32, ny: 32}
 ```
 
-`grid` is the default kind, and every model runs on one. `barotropic_qg` and `multilayer_qg` advect with Arakawa's Jacobian, so they take no `scheme`. `ModelEntry.discretizations` says what each model takes, and `check_compatible` refuses a kind that a model does not run on.
+`grid` is the default kind, and every model runs on one. `barotropic_qg` advects with Arakawa's Jacobian, so it takes no `scheme`; `multilayer_qg` advects with `wenoz5` unless given another, or `arakawa` for the Jacobian. `ModelEntry.discretizations` says what each model takes, and `check_compatible` refuses a kind that a model does not run on.
 
 A spec without the block still runs, with `nx` and `ny` in `scenario.grid` and the scheme in `model.params.method`. It builds the same run and keeps its configuration hash; the same spec written with the block has another hash. A setting given in both places is an error.
 

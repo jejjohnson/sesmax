@@ -460,10 +460,12 @@ class TestAdvectionScheme:
             assert abs(rate(None)) < 1e-12
             assert rate(WENO(5, variant="z")) < -0.05
 
-    def test_the_default_is_the_jacobian(self):
-        assert BaroclinicQG.create(nx=8, ny=8).jacobian == "arakawa_three_term"
-        model = BaroclinicQG.create(nx=8, ny=8, scheme=Upwind(1))
+    def test_the_default_is_weno(self):
+        model = BaroclinicQG.create(nx=8, ny=8)
+        assert model.scheme == WENO(5, variant="z")
         assert model.jacobian == "flux_form"
+        model = BaroclinicQG.create(nx=8, ny=8, scheme=None)
+        assert model.jacobian == "arakawa_three_term"
 
     def test_grad_is_finite_at_rest(self):
         """At rest every velocity sits on the upwind switch."""
