@@ -21,6 +21,7 @@ from sesmax_ocean._src.swm.nonlinear_2d import (
     NonlinearSW2DPhysConsts,
     NonlinearSW2DState,
 )
+from sesmax_ocean._src.swm.thin_layers import ThinLayers
 
 
 __all__ = [
@@ -34,4 +35,5 @@ __all__ = [
     "NonlinearSW2DPhysConsts",
     "NonlinearSW2DState",
     "NonlinearShallowWater2D",
+    "ThinLayers",
 ]

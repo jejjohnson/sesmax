@@ -41,7 +41,7 @@ from sesmax_core import (
     TermFn,
     as_parameter,
 )
-from sesmax_core.fields import each, placed, values
+from sesmax_core.fields import each, placed, tendency_of, values
 from sesmax_core.forcing import ConstantForcing, ForcingTerm, add_vector_to
 from sesmax_core.gfd import burger_to_g_prime
 from sesmax_core.guards import guard_finite, guard_positive
@@ -66,6 +66,11 @@ from sesmax_ocean._src.swm._shared import (
     velocity_laplacian,
     vortex_force,
     wrap,
+)
+from sesmax_ocean._src.swm.thin_layers import (
+    ThinLayers,
+    cut_layers,
+    resting_thickness,
 )
 from sesmax_ocean._src.terms import BottomDrag, LateralViscosity, SumOfTerms
 
@@ -259,6 +264,8 @@ class MultilayerShallowWater2D(SumOfTerms):
         wind_stress_y: Precomputed y-wind stress pattern (normalised).
         seabed: The height b of the seabed above the reference depth (m), at
             T-points with its ghosts filled, positive up (``None`` = flat).
+        thin_layers: What a layer does where it has no room (``None`` = a layer
+            cannot thin out).
         bc_type: Boundary condition type.
         scheme: Scheme of the face values in the mass equation.
 
@@ -313,6 +320,7 @@ class MultilayerShallowWater2D(SumOfTerms):
     wind_stress_x: Float[Array, "y x"]
     wind_stress_y: Float[Array, "y x"]
     seabed: Float[Array, "y x"] | None = None
+    thin_layers: ThinLayers | None = None
     bc_type: str = eqx.field(static=True, default="periodic")
     scheme: Scheme = eqx.field(static=True, default=UPWIND)
 
@@ -362,17 +370,68 @@ class MultilayerShallowWater2D(SumOfTerms):
         """The tendency of a velocity, zero on the walls."""
         return hold_walls(tendency, WALLS[self.bc_type], at)
 
+    def standing_height(
+        self, thickness: Float[Array, "layer y x"]
+    ) -> Float[Array, "layer y x"] | None:
+        """The height each layer stands on at rest, up to a constant per layer.
+
+        Added to hₖ it leaves the part of the thickness that is a signal: at rest
+        the sum is flat. It is b under the lowest layer and zero under the others,
+        or Hₖ less the layer cut by the seabed where layers may thin out.
+        ``None`` over a flat bottom.
+        """
+        if self.seabed is None:
+            return None
+        if self.thin_layers is None:
+            return under_the_lowest(self.seabed, thickness)
+        depths = self.strat.H
+        # No more than 2 hₖ: an upwind face, hₖ and half the step in what is left out,
+        # would else carry water against the flow where a layer is thinner than at rest
+        resting = jnp.minimum(cut_layers(self.seabed, depths), 2.0 * thickness)
+        # Hₖ − (Hₖ cut by the seabed)
+        return einx.subtract("layer, layer y x -> layer y x", depths, resting)
+
+    def at_rest(self) -> MultilayerSW2DState:
+        """The layers at rest: no flow, and flat interfaces where there is room.
+
+        Over a seabed the lowest layer is H_K − b thick. With ``thin_layers`` the
+        seabed may cut the layers, and those it cuts off keep a few metres.
+
+        Examples:
+            A shelf 20 m deep, under layers 400 m and more thick:
+
+            >>> import jax.numpy as jnp
+            >>> from sesmax_ocean.swm import MultilayerShallowWater2D, ThinLayers
+            >>> shelf = jnp.zeros((10, 10)).at[:, 5:].set(4080.0)
+            >>> model = MultilayerShallowWater2D.create(
+            ...     nx=8, ny=8, bc="wall", seabed=shelf, thin_layers=ThinLayers()
+            ... )
+            >>> [round(float(h), 1) for h in model.at_rest().thickness[:, 5, 7]]
+            [16.8, 2.1, 1.1]
+        """
+        grid, depths = self.grid, self.strat.H
+        if self.seabed is not None and self.thin_layers is not None:
+            thickness = resting_thickness(
+                self.thin_layers, self.seabed, depths, self.strat.g_prime
+            )
+        else:
+            thickness = einx.id("layer -> layer y x", depths, y=grid.Ny, x=grid.Nx)
+            if self.seabed is not None:
+                # h_K = H_K − b, in the lowest layer
+                thickness = thickness.at[-1].add(-self.seabed)
+        still = jnp.zeros_like(thickness)
+        return MultilayerSW2DState(
+            thickness=thickness, zonal_velocity=still, meridional_velocity=still
+        )
+
     def _mass_tendency(self, h: Any, u: Any, v: Any) -> Any:
         """−∇·(h u), with the boundary condition of h at the edge faces."""
-        seabed = self.seabed
-        if seabed is not None:
-            seabed = under_the_lowest(seabed, values(h))
         return thickness_tendency(
             self.ops,
             h,
             u,
             v,
-            seabed,
+            self.standing_height(values(h)),
             scheme=self.scheme,
             bc=BCS[self.bc_type]["thickness"],
         )
@@ -380,6 +439,8 @@ class MultilayerShallowWater2D(SumOfTerms):
     @property
     def terms(self) -> Term:
         """The right-hand side as a sum: dynamics + wind + viscosity + drag.
+
+        With ``thin_layers`` the friction of the thin layers is added.
 
         Each piece is a property that reads the model's leaves, so a subclass
         replaces one law by overriding one property; ``vector_field`` holds the
@@ -392,13 +453,18 @@ class MultilayerShallowWater2D(SumOfTerms):
         (``priors(model)``, ``jax.grad`` with respect to ``model``), not through
         ``terms``, whose leaves repeat the model's.
         """
-        return TermFn(self.dynamics) + self.wind + self.viscosity + self.drag
+        terms = TermFn(self.dynamics) + self.wind + self.viscosity + self.drag
+        if self.thin_layers is None:
+            return terms
+        return terms + TermFn(self._film_friction)
 
     def dynamics(
         self, t: float, state: PyTree, args: PyTree | None = None
     ) -> MultilayerSW2DState:
         """Mass, PV flux and pressure: the resolved dynamics of every layer."""
         zonal, meridional = state.zonal_velocity, state.meridional_velocity
+        # Kₖ = ½ (uₖ² + vₖ²), at T
+        kinetic = kinetic_energy(zonal, meridional, self.grid)
         # The PV qₖ = (ζₖ + f)/hₖ below is singular as hₖ → 0⁺, so a
         # non-positive thickness makes the rest of the tendency meaningless:
         # halt in the trace at this step rather than integrate a blow-up to the
@@ -407,19 +473,24 @@ class MultilayerShallowWater2D(SumOfTerms):
             partial(guard_positive, where="layer thickness h_k"), state.thickness
         )
 
+        # The velocity that carries water: uₖ, less where a face is all but shut
+        through_x, through_y = zonal, meridional
+        if self.thin_layers is not None:
+            through_x, through_y = self._through_faces(thickness, zonal, meridional)
+
         # --- mass ---
         # ∂ₜhₖ = −∇·(hₖ uₖ)
-        thickness_tendency = self._mass_tendency(thickness, zonal, meridional)
+        thickness_tendency = self._mass_tendency(thickness, through_x, through_y)
 
         # --- potential vorticity flux ---
         # qₖ = (ζₖ + f)/hₖ, at X
         potential_vorticity = self._potential_vorticity(zonal, meridional, thickness)
         # h̄ₖ uₖ, at U
         thickness_at_u = self.ops.interpolate(thickness, src="T", dst="U")
-        zonal_flux = each(operator.mul, thickness_at_u, zonal)
+        zonal_flux = each(operator.mul, thickness_at_u, through_x)
         # h̄ₖ vₖ, at V
         thickness_at_v = self.ops.interpolate(thickness, src="T", dst="V")
-        meridional_flux = each(operator.mul, thickness_at_v, meridional)
+        meridional_flux = each(operator.mul, thickness_at_v, through_y)
         # The next averages read the ghosts of these, which the operators leave
         # at zero.
         zonal_flux = self._wrap(zonal_flux, "U")
@@ -448,11 +519,12 @@ class MultilayerShallowWater2D(SumOfTerms):
             # the top. einx has no cumulative sum, and a sum in another order moves
             # the reference numbers.
             pressure = jnp.cumsum(weighted, axis=0)
+            if self.thin_layers is not None:
+                # pₖ + ψₖ(hₖ), which holds a layer open
+                pressure += self.thin_layers.pressure(depth, reduced_gravity)
             # Pₖ = Kₖ + pₖ
             return kinetic + pressure
 
-        # Kₖ = ½ (uₖ² + vₖ²), at T
-        kinetic = kinetic_energy(zonal, meridional, self.grid)
         potential = each(bernoulli, kinetic, thickness)
         potential = self._wrap(potential, "T")
 
@@ -472,8 +544,13 @@ class MultilayerShallowWater2D(SumOfTerms):
         )
 
     @property
-    def wind(self) -> ForcingTerm:
-        """The wind stress on the top layer, τ₀ (τˣ, τʸ) / H₁."""
+    def wind(self) -> Term:
+        """The wind stress on the top layer, τ₀ (τˣ, τʸ) / H₁.
+
+        With ``thin_layers`` it is spread over the water it touches.
+        """
+        if self.thin_layers is not None:
+            return TermFn(self._spread_wind)
         amplitude, depth = self.params.wind_amplitude, self.strat.H[0]
         # τ₀ τˣ / H₁
         zonal_stress = amplitude * self.wind_stress_x / depth
@@ -503,6 +580,83 @@ class MultilayerShallowWater2D(SumOfTerms):
             fields=("zonal_velocity", "meridional_velocity"),
             layer=-1,
         )
+
+    def _at_faces(self, thickness: Any) -> dict[str, tuple[Array, str]]:
+        """h̄ₖ at the points of each velocity, one where no water is beside them."""
+        faces = {}
+        for name, point in (("zonal_velocity", "U"), ("meridional_velocity", "V")):
+            beside = self.ops.interpolate(values(thickness), src="T", dst=point)
+            faces[name] = (jnp.where(beside > 0.0, beside, 1.0), point)
+        return faces
+
+    def _openings(self, thickness: Any) -> tuple[Array, Array]:
+        """φₖ at U and at V, the part of each face that is open to a layer."""
+        openings = []
+        for axis, (beside, point) in zip(
+            ("x", "y"), self._at_faces(thickness).values(), strict=True
+        ):
+            slope = self.ops.difference(
+                values(thickness), axis=axis, src="T", dst=point
+            )
+            # δh = Δx ∂ₓh
+            jump = self.grid.spacing(axis) * slope
+            openings.append(self.thin_layers.face_opening(beside, jump))
+        at_u, at_v = openings
+        return at_u, at_v
+
+    def _through_faces(
+        self, thickness: Any, zonal: Any, meridional: Any
+    ) -> tuple[Any, Any]:
+        """φₖ uₖ and φₖ vₖ, the velocities that carry water through the faces.
+
+        The flux of mass and the one that turns the flow both take them, so the
+        pressure works on the flux that moves the water.
+        """
+        at_u, at_v = self._openings(thickness)
+        through_x = each(lambda u: at_u * u, zonal)
+        through_y = each(lambda v: at_v * v, meridional)
+        return self._wrap(through_x, "U"), self._wrap(through_y, "V")
+
+    def _film_friction(
+        self, t: float, state: PyTree, args: PyTree | None = None
+    ) -> MultilayerSW2DState:
+        """The friction of a thin layer on what it touches, (τₖ₋₁ − τₖ) / (φₖ h̄ₖ)."""
+        tendencies = {}
+        for opening, (name, (beside, _)) in zip(
+            self._openings(state.thickness),
+            self._at_faces(state.thickness).items(),
+            strict=True,
+        ):
+            # φₖ h̄ₖ, the height of the water that moves at the face
+            moving = jnp.where(opening > 0.0, opening * beside, 1.0)
+            tendencies[name] = each(
+                lambda velocity, moving=moving: (
+                    self.thin_layers.friction_force(velocity, moving) / moving
+                ),
+                getattr(state, name),
+            )
+        return tendency_of(state, tendencies)
+
+    def _spread_wind(
+        self, t: float, state: PyTree, args: PyTree | None = None
+    ) -> MultilayerSW2DState:
+        """The wind stress over the layers it touches, each by its own thickness."""
+        patterns = {
+            "zonal_velocity": self.wind_stress_x,
+            "meridional_velocity": self.wind_stress_y,
+        }
+        tendencies = {}
+        for name, (beside, point) in self._at_faces(state.thickness).items():
+            # τ₀ τ
+            stress = self.params.wind_amplitude * patterns[name]
+            # ∂ₜuₖ = τ₀ τ wₖ / h̄ₖ, with Σₖ wₖ = 1
+            pushed = einx.multiply(
+                "y x, layer y x -> layer y x",
+                stress,
+                self.thin_layers.wind_share(beside) / beside,
+            )
+            tendencies[name] = placed(pushed, getattr(state, name), point)
+        return tendency_of(state, tendencies)
 
     def vector_field(
         self, t: float, state: PyTree, args: PyTree | None = None
@@ -564,8 +718,26 @@ class MultilayerShallowWater2D(SumOfTerms):
         potential = einx.multiply(
             "layer, layer y x -> layer y x", 0.5 * self.strat.g_prime, squares
         )
+        if self.thin_layers is not None:
+            # + Vₖ(hₖ)
+            potential += self.thin_layers.energy(thickness, self.strat.g_prime)
         # ∫ (hₖ Kₖ + ½ g′ₖ (ηₖ² − b²)) dA
-        energy = area_sum(thickness * kinetic + potential, grid)
+        moving = thickness * kinetic
+        if self.thin_layers is not None:
+            # ½ φₖ h̄ₖ (uₖ² + vₖ²), of the water that goes through the faces
+            carried = [
+                0.5 * opening * beside * velocity**2
+                for opening, (beside, _), velocity in zip(
+                    self._openings(thickness),
+                    self._at_faces(thickness).values(),
+                    (zonal, meridional),
+                    strict=True,
+                )
+            ]
+            moving = self.ops.interpolate(
+                self._wrap(carried[0], "U"), src="U", dst="T"
+            ) + self.ops.interpolate(self._wrap(carried[1], "V"), src="V", dst="T")
+        energy = area_sum(moving + potential, grid)
         # ∫ ½ qₖ² hₖ dA, with hₖ at X
         enstrophy = area_sum(0.5 * potential_vorticity**2 * thickness_at_x, grid)
         # Mₖ = ∫ hₖ dA, the flux-form invariant
@@ -728,6 +900,7 @@ class MultilayerShallowWater2D(SumOfTerms):
         scheme: Scheme = UPWIND,
         mask: Mask2D | None = None,
         seabed: Float[Array, "y x"] | None = None,
+        thin_layers: ThinLayers | None = None,
     ) -> MultilayerShallowWater2D:
         """Convenience factory for the multilayer shallow water model.
 
@@ -764,9 +937,14 @@ class MultilayerShallowWater2D(SumOfTerms):
                 it (``None`` = flat). With one the rotation takes the scheme
                 of Arakawa and Lamb (1981), so a seabed of zero is not ``None``
                 to the last digit. The lowest layer at rest is then
-                H_K − b thick. The seabed has to stay inside it, which is not
-                checked here (a run stops at a layer with no thickness), and
-                the deepest water sets the stable step.
+                H_K − b thick. The seabed has to stay inside it unless
+                ``thin_layers`` is given, which is not checked here (a run
+                stops at a layer with no thickness), and the deepest water
+                sets the stable step.
+            thin_layers: What a layer does where it has no room, as over a
+                shelf shallower than the layers above it
+                (:class:`ThinLayers`; ``None`` = a layer cannot thin out). It
+                starts from :meth:`at_rest`.
 
         Returns:
             A ``MultilayerShallowWater2D`` model instance.
@@ -861,6 +1039,7 @@ class MultilayerShallowWater2D(SumOfTerms):
             seabed=filled_seabed(
                 "MultilayerShallowWater2D.create", seabed, grid, BCS[bc]["thickness"]
             ),
+            thin_layers=thin_layers,
             bc_type=bc,
             scheme=scheme,
         )

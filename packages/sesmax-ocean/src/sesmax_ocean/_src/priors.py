@@ -23,7 +23,6 @@ from sesmax_ocean._src.qg.barotropic import BarotropicQG
 from sesmax_ocean._src.qg.reparameterized import ReparameterizedQG
 from sesmax_ocean._src.spherical.qg import SphericalQG
 from sesmax_ocean._src.spherical.swm import SphericalSWM
-from sesmax_ocean._src.swm._shared import under_the_lowest
 from sesmax_ocean._src.swm.multilayer import MultilayerShallowWater2D
 from sesmax_ocean._src.swm.nonlinear_2d import NonlinearShallowWater2D
 from sesmax_param import Gaussian
@@ -166,7 +165,8 @@ def ocean_priors(
         raise PriorError(f"scales names {unknown}, not fields of {names}.")
     mask = model.mask
     # A prior on the seabed wraps it.
-    seabed = getattr(paramax.unwrap(model), "seabed", None)
+    unwrapped = paramax.unwrap(model)
+    seabed = getattr(unwrapped, "seabed", None)
     spreads = {}
     for name in names:
         field = getattr(background, name)
@@ -177,7 +177,10 @@ def ocean_priors(
         else:
             if name == "thickness" and seabed is not None:
                 # the spread of h + b: that of h alone is the relief of the seabed
-                field = each(lambda h, b=seabed: h + under_the_lowest(b, h), field)
+                standing = seabed
+                if isinstance(unwrapped, MultilayerShallowWater2D):
+                    standing = unwrapped.standing_height(values(field))
+                field = each(lambda h, b=standing: h + b, field)
             spread = _spread(field, mask, _POINT.get(name))
             _check_spread(name, spread)
         spreads[name] = spread
