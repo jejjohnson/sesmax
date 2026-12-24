@@ -4,7 +4,8 @@
 covariance, whose scales :func:`fit_covariance` finds from the points of several
 windows, and :func:`blend_windows` joins windows that overlap into one series.
 :func:`back_and_forth` runs a model over a window both ways while the
-:func:`gridded_pulls` of the tracks draw it to them. :func:`dynamic_interpolation`
+:func:`gridded_pulls` of the tracks draw it to them, or the :func:`pass_pulls` of a
+:class:`CovariancePull`. :func:`dynamic_interpolation`
 fits the map at one time that a model carries to the points before and after it, with
 an :func:`unresolved_covariance` for what the model leaves out, and
 :func:`blend_places` joins such maps around several centres.
@@ -16,6 +17,11 @@ from sesmax_experiment._src.covariance_fit import (
     CovarianceFit,
     fit_covariance,
     log_evidence,
+)
+from sesmax_experiment._src.covariance_pull import (
+    CovariancePull,
+    PassPulls,
+    pass_pulls,
 )
 from sesmax_experiment._src.mapping import (
     GriddedPulls,
@@ -34,8 +40,10 @@ from sesmax_experiment._src.mapping import (
 
 __all__ = [
     "CovarianceFit",
+    "CovariancePull",
     "GriddedPulls",
     "Nudgeable",
+    "PassPulls",
     "Reversible",
     "back_and_forth",
     "blend_places",
@@ -46,5 +54,6 @@ __all__ = [
     "gridded_pulls",
     "log_evidence",
     "optimal_interpolation",
+    "pass_pulls",
     "unresolved_covariance",
 ]

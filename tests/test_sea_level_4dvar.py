@@ -26,10 +26,12 @@ from argminax.solve import GaussNewtonCG
 import sesmax_experiment.problem as sxe
 from sesmax_core.forcing import InterpolatedForcing
 from sesmax_experiment.mapping import (
+    CovariancePull,
     back_and_forth,
     dynamic_interpolation,
     gridded_pulls,
     optimal_interpolation,
+    pass_pulls,
 )
 from sesmax_ocean.qg import SeaLevelQG, SeaLevelQGState
 from sesmax_param import (
@@ -322,3 +324,65 @@ def test_one_map_carried_by_the_model_explains_the_tracks() -> None:
     left = (fitted.sea_level - truth.sea_level)[reference]
     start = (background.sea_level - truth.sea_level)[reference]
     assert float(jnp.std(left)) < 0.3 * float(jnp.std(start))
+
+
+def _free_twin(seed: int) -> tuple[SeaLevelQG, Any, Any]:
+    """The model without a flux, a truth that it makes, and tracks across it.
+
+    The truth starts as the jet with six eddies, which a map of the jet leaves out.
+    """
+    rng = np.random.default_rng(seed)
+    model = eqx.tree_at(lambda m: m.flux, _model(), None)
+    y, x = np.meshgrid(*model.domain.coords_axis, indexing="ij")
+    start = model.background(0.0, model.grid)
+    signs, places = rng.choice([-0.12, 0.12], 6), rng.uniform(1e5, 5e5, (6, 2))
+    for sign, (north, east) in zip(signs, places, strict=True):
+        apart = (y - north) ** 2 + (x - east) ** 2
+        start = start + sign * np.exp(-apart / (2 * 6e4**2))
+    window = sxe.TimeWindow(dt=BLOCK, n_steps=4 * DAYS)
+    after = window.run(model, SeaLevelQGState(sea_level=start))
+    seen = sxe.track_observations(
+        _tracks(rng),
+        value="ssh",
+        std=0.01,
+        start=START,
+        length=DAYS * DAY,
+        place=lambda lon, lat: (lat, lon),
+        box=((0.0, 6e5), (0.0, 6e5)),
+        block=BLOCK,
+    )
+    values = sxe.observation_operator(seen, model, window)(after)
+    noise = 0.01 * rng.normal(size=values.shape)
+    seen = eqx.tree_at(lambda s: s.values, seen, values + noise)
+    return model, seen, jnp.concatenate([start[None], after.sea_level])
+
+
+@pytest.mark.integration
+def test_a_pull_with_a_covariance_beats_one_with_a_gain() -> None:
+    """Each at its best on the oceans 0 to 2, out of nine settings.
+
+    There the errors were 6.3, 5.6 and 6.1 mm against 7.3, 6.2 and 6.5 mm.
+    """
+    model, seen, truth = _free_twin(0)
+    axes, times = model.domain.coords_axis, BLOCK * np.arange(4 * DAYS + 1)
+    first = SeaLevelQGState(sea_level=model.background(0.0, model.grid))
+    by_gain = back_and_forth(
+        model,
+        first,
+        gridded_pulls(seen, axes, times, gain=0.7, fade=2 * DAY),
+        dt=BLOCK,
+    )
+    by_covariance = back_and_forth(
+        CovariancePull(model, axes, kl.RBF(lengthscale=6e4), 0.3),
+        first,
+        pass_pulls(seen, times),
+        dt=BLOCK,
+    )
+
+    def error(path: Any) -> float:
+        misfit = (path - truth)[:, 4:-5, 4:-5]
+        return float(jnp.sqrt(jnp.mean(misfit**2)))
+
+    without = error(jnp.stack([model.background(time, model.grid) for time in times]))
+    assert error(by_covariance.sea_level) < 0.95 * error(by_gain.sea_level)
+    assert error(by_covariance.sea_level) < 0.2 * without

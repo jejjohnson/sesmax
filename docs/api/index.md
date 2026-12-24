@@ -43,7 +43,7 @@ The [capability index](capabilities.md) lists every public name on one page, wit
 | [Checkpointing](experiment_checkpoint.md) (`[checkpoint]`) | `SimulationCheckpointer` |
 | [Run specs](experiment_sim.md) (`[sim]`) | `RunSpec` and its blocks, `load_yaml`, `dump_yaml`; `simulate`, `spinup`, `restart`, `open_run`, `SimulationResult`, `IntegrationDivergedError`; `build_run`, `timeline_of`; `Checkpointing`, `CheckpointStore`; `MetricWriter`, `TrackerWriter`; `check_cfl`, `check_bounded_metric`; `model_op`; the command `sesmax-experiment` |
 | [Components](experiment_components.md) | `components`, `find_model` |
-| [Maps from tracks](experiment_mapping.md) | `optimal_interpolation`, `blend_windows`; `gridded_pulls`, `back_and_forth`, `Nudgeable`; `dynamic_interpolation`, `unresolved_covariance`, `blend_places` |
+| [Maps from tracks](experiment_mapping.md) | `optimal_interpolation`, `fit_covariance`, `log_evidence`, `blend_windows`; `gridded_pulls`, `back_and_forth`, `Nudgeable`, `CovariancePull`, `pass_pulls`; `dynamic_interpolation`, `unresolved_covariance`, `drift_covariance`, `blend_places` |
 | [Problems](experiment_problem.md) | `Window`, `Observations`, `Problem`, `Result`, `Method`, `Minimise`, `simulate`, `estimate`, `priors`, `Gaussian`, `OperatorGaussian`; `bilevel`, `BilevelResult`, `with_prior_std`, `misfit` |
 
 ### sesmax-param
