@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 import equinox as eqx
 import jax
@@ -12,6 +12,7 @@ import pytest
 from gridax import Mask2D
 from gridax.schemes import WENO
 
+from sesmax_ocean._src.qg.coast import through_the_coasts
 from sesmax_ocean.qg import BaroclinicQG, BaroclinicQGState
 
 
@@ -97,30 +98,120 @@ def test_a_box_behind_a_wall_of_land_is_a_smaller_box() -> None:
     assert not np.asarray(wide_end)[:, :, 9:-1].any()
 
 
-def test_weno_beside_a_coast() -> None:
-    """The flux form of the smaller box, but for the stencils that reach land."""
-    scheme = {"scheme": WENO(5, variant="z")}
-    small = BaroclinicQG.create(**SIZE | {"nx": 9, "Lx": 9 * SIDE}, **scheme)
-    wide = BaroclinicQG.create(
-        **SIZE, **scheme, mask=_mask((slice(None), slice(9, NX)))
+@pytest.mark.parametrize("across", ["x", "y"])
+@pytest.mark.parametrize("order", [5, 9])
+def test_weno_beside_a_coast(order: int, across: str) -> None:
+    """The flux form beside a straight coast is that of a box with a wall there."""
+    physics = {"scheme": WENO(order, variant="z"), "coriolis_gradient": 1.8e-11}
+    if across == "x":
+        cells, land = {"nx": 9, "Lx": 9 * SIDE}, (slice(None), slice(9, NX))
+    else:
+        cells, land = {"ny": 9, "Ly": 9 * SIDE}, (slice(9, NY), slice(None))
+    small = BaroclinicQG.create(**SIZE | cells, **physics)
+    wide = BaroclinicQG.create(**SIZE, **physics, mask=_mask(land))
+    # β is measured from the middle of each box
+    wide = eqx.tree_at(
+        lambda model: model.y_offset,
+        wide,
+        wide.y_offset + small.y_offset[1, 1] - wide.y_offset[1, 1],
     )
     start = _random(small).potential_vorticity
-    q = jnp.zeros((3, *wide.grid.shape)).at[..., :11].set(start)
+    north, east = (size - 1 for size in start.shape[-2:])
+    q = jnp.zeros((3, *wide.grid.shape)).at[:, :north, :east].set(start[:, :-1, :-1])
     rate, wide_rate = (
         np.asarray(
             eqx.filter_jit(model.dynamics)(
                 0.0, BaroclinicQGState(potential_vorticity=pv)
             ).potential_vorticity
         )
-        for model, pv in ((small, start), (wide, q.at[..., 9:].set(0.0)))
+        for model, pv in ((small, start), (wide, q))
     )
-    # a face reads three nodes to each side, and the coast is the node 9
-    clear = (slice(None), slice(1, NY), slice(1, 7))
-    np.testing.assert_allclose(wide_rate[clear], rate[clear], rtol=1e-7)
-    inside = (slice(None), slice(1, NY), slice(1, 9))
-    gap = np.abs(wide_rate - np.pad(rate, ((0, 0), (0, 0), (0, NX - 9))))[inside]
-    assert gap.max() < 0.5 * np.abs(rate[inside]).max()
-    assert not wide_rate[:, 1:NY, 10:-1].any()
+    inside = (slice(None), slice(1, north - 1), slice(1, east - 1))
+    # the two boxes invert the PV with different solvers
+    np.testing.assert_allclose(
+        wide_rate[inside], rate[inside], rtol=1e-7, atol=1e-9 * np.abs(rate).max()
+    )
+
+
+@pytest.mark.parametrize("axis", ["x", "y"])
+def test_the_continuation_through_the_coasts(axis: Literal["x", "y"]) -> None:
+    """NumPy's odd reflection of each stretch about its coast nodes."""
+    rng = np.random.default_rng(0)
+    field, wet = rng.normal(size=(2, 1, 24)), np.zeros((1, 24), dtype=bool)
+    # the coast nodes of a strait, of thin land and of a wide basin
+    stretches = [(3, 5), (6, 11), (15, 19)]
+    for low, high in stretches:
+        wet[0, low + 1 : high] = True
+
+    def turn(values: Any) -> Any:
+        return values if axis == "x" else np.swapaxes(np.asarray(values), -1, -2)
+
+    fields, is_odd = through_the_coasts(
+        jnp.asarray(turn(field)), jnp.asarray(turn(wet)), axis=axis
+    )
+    for number, (low, high) in enumerate(stretches, start=1):
+        continued = turn(fields[number % 2])[:, 0]
+        # as far as a node is not nearer to the next stretch of the same field
+        below, above = min(low, 3), min(23 - high, 3)
+        expected = np.pad(
+            field[:, 0, low : high + 1],
+            ((0, 0), (below, above)),
+            mode="reflect",
+            reflect_type="odd",
+        )
+        np.testing.assert_allclose(
+            continued[:, low - below : high + above + 1], expected, rtol=1e-12
+        )
+        assert (turn(is_odd)[0, low:high] == (number % 2 == 1)).all()
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("land", [1, 2, 4, 6])
+def test_the_water_behind_land_has_no_effect(land: int) -> None:
+    """Two basins with land between them, and what is on land is not read either."""
+    scheme = WENO(9, variant="z")
+    wide = {"nx": 24, "ny": 6, "Lx": 24 * SIDE, "Ly": 6 * SIDE}
+    cells = np.ones((6, 24), dtype=bool)
+    cells[:, 9 : 9 + land] = False
+    mask = Mask2D.from_mask(np.pad(cells, 1))
+    model = BaroclinicQG.create(**wide, scheme=scheme, mask=mask)
+    alone = BaroclinicQG.create(
+        **wide | {"nx": 9, "Lx": 9 * SIDE}, scheme=scheme, coriolis_gradient=0.0
+    )
+    q = _random(model).potential_vorticity
+    psi = model._invert_pv(q)
+    changed = q.at[..., 10:].multiply(-3.0).at[..., 10 : 9 + land].set(1.0)
+    flux_form = eqx.filter_jit(model._flux_form)
+    west = (slice(None), slice(1, 6), slice(1, 9))
+    rate = np.asarray(flux_form(psi, q, scheme))[west]
+    walled = alone._flux_form(psi[..., :11], q[..., :11], scheme)
+    # round-off: the arrays differ in size, not in what the faces read
+    atol = 1e-12 * np.abs(rate).max()
+    np.testing.assert_allclose(flux_form(psi, changed, scheme)[west], rate, atol=atol)
+    np.testing.assert_allclose(walled[west], rate, rtol=1e-9, atol=atol)
+
+
+@pytest.mark.slow
+def test_grad_of_the_flux_form_beside_a_coast() -> None:
+    """Against a central difference, batched over layers and through the mirror."""
+    model = BaroclinicQG.create(**SIZE, mask=_island())
+    q = _random(model).potential_vorticity
+    towards = _random(model).potential_vorticity[:, ::-1, ::-1]
+    towards = model.apply_boundary_conditions(
+        BaroclinicQGState(potential_vorticity=towards)
+    ).potential_vorticity
+
+    @eqx.filter_jit
+    def loss(q: Any) -> Any:
+        rate = model.dynamics(0.0, BaroclinicQGState(potential_vorticity=q))
+        return jnp.sum((1e10 * rate.potential_vorticity) ** 2)
+
+    step = 1e-5
+    by_hand = (loss(q + step * towards) - loss(q - step * towards)) / (2.0 * step)
+    grad = jax.grad(loss)(q)
+    # gridax holds the scale of the WENO weights fixed in the gradient, which leaves
+    # 3e-5 here, whatever the step
+    assert float(jnp.sum(grad * towards)) == pytest.approx(float(by_hand), rel=1e-4)
 
 
 def test_the_dynamics_do_no_work_beside_a_coast() -> None:
