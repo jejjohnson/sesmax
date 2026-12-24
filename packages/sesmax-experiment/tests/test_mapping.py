@@ -18,7 +18,9 @@ from sesmax_experiment.mapping import (
     blend_windows,
     drift_covariance,
     dynamic_interpolation,
+    explained_by,
     gridded_pulls,
+    mean_correction,
     optimal_interpolation,
     unresolved_covariance,
 )
@@ -445,3 +447,37 @@ def test_local_maps_of_one_field_blend_into_it() -> None:
     np.testing.assert_allclose(blended, field)
     with pytest.raises(ValueError, match="farther"):
         blend_places(centers, np.tile(field, (4, 1)), places, 2.0)
+
+
+def test_the_increments_are_what_the_pull_adds() -> None:
+    """The pull of the last run forth; without the option, the maps alone."""
+    model, seen = _Growth(), np.zeros((5, 2, 2))
+    seen[2], seen[4] = 0.5, 0.25
+    pulls = GriddedPulls(weight=jnp.asarray(seen), target=jnp.asarray(3.0 * seen))
+    start = jnp.ones((2, 2))
+    path, increments = back_and_forth(
+        model, start, pulls, dt=1.0, return_increments=True
+    )
+    np.testing.assert_array_equal(path, back_and_forth(model, start, pulls, dt=1.0))
+    np.testing.assert_allclose(
+        increments, path[1:] - model.rate * path[:-1], atol=1e-14
+    )
+    # only the steps 2 and 4 are pulled
+    assert not increments[::2].any() and increments[1::2].all()
+
+
+def test_a_correction_is_compared_inside_the_rim() -> None:
+    draw = np.random.default_rng(0)
+    drift = jnp.asarray(draw.normal(size=(9, 8)))
+    noise = draw.normal(size=(6, 9, 8))
+    # the noise cancels over the blocks, and the rim is off
+    corrections = 2.0 * (-0.5 * drift + noise - noise.mean(axis=0))
+    mean = mean_correction(corrections.at[:, :2].add(50.0), 2.0)
+    found = explained_by(mean, drift, rim=2)
+    assert float(found.correlation) == pytest.approx(-1.0)
+    assert float(found.ratio) == pytest.approx(0.5)
+    assert float(explained_by(mean, drift).correlation) > -0.5
+    with pytest.raises(ValueError, match="rim of 4 nodes"):
+        explained_by(mean, drift, rim=4)
+    with pytest.raises(ValueError, match="shape"):
+        explained_by(mean, drift[1:])
