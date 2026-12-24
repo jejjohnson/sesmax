@@ -382,6 +382,8 @@ def wave_packet_covariance(
     the shortest lifetime, which has no value inside ``jit`` or ``grad``. The windows
     are then half of ``shortest`` apart whatever τ is, so the variance of the field
     grows as σ² τ / ``shortest``, and σ is no longer that of `wave_packet_statistics`.
+    They also reach only half of ``shortest`` past the two ends, where a longer τ has
+    too few of them: start one longest τ early, and end one late.
 
     Args:
         domain: The 2D box that the packets cover.
@@ -404,7 +406,7 @@ def wave_packet_covariance(
     Raises:
         ValueError: If there is no wavelength, or one of them or a lifetime is not
             positive.
-        EquinoxRuntimeError: If a lifetime is below ``shortest``, which would leave
+        RuntimeError: If a lifetime is below ``shortest``, which would leave
             times that no window covers well.
 
     References:

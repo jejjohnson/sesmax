@@ -252,13 +252,14 @@ def test_a_covariance_needs_positive_scales():
         )
 
 
-def _covariance_of(std, lifetime, shortest=None):
+def _covariance_of(std, lifetime, shortest=None, start=0.0, duration=6.0):
     return wave_packet_covariance(
         _box(),
         wavelengths=(150.0,),
         lifetime=lambda *_: lifetime,
         std=lambda *_: std,
-        duration=6.0,
+        start=start,
+        duration=duration,
         directions=3,
         shortest=shortest,
     )
@@ -299,6 +300,19 @@ def test_shortest_sets_the_windows_and_bounds_the_lifetimes():
         _covariance_of(1.0, 1.5, shortest=lambda wavelength: 2.0)
     with pytest.raises(ValueError, match="must be positive"):
         _covariance_of(1.0, 1.5, shortest=lambda wavelength: 0.0)
+
+
+def test_windows_that_start_a_lifetime_early_give_an_even_variance():
+    """Σ_k cos⁴ over windows a half of ``shortest`` apart is 3 τ / (2 ``shortest``)."""
+    points = jnp.array([[time, 100.0, 150.0] for time in (0.0, 3.1, 6.0)])
+
+    def variances(lifetime):
+        covariance = _covariance_of(
+            1.0, lifetime, lambda wavelength: 2.0, -lifetime, 6.0 + 2.0 * lifetime
+        )
+        return jnp.diagonal(covariance(points, points))
+
+    np.testing.assert_allclose(variances(8.0), 4.0 * variances(2.0)[1], rtol=1e-5)
 
 
 def test_the_statistics_of_drawn_maps_are_those_they_were_drawn_from():
