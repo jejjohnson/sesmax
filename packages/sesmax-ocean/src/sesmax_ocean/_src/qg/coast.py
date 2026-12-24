@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import Literal
 
 import einx
 import equinox as eqx
@@ -92,7 +93,9 @@ class CoastInversion(eqx.Module):
 
 
 def through_the_coasts(
-    field: Float[Array, "layer y x"], wet: Bool[Array, "y x"], *, axis: int
+    field: Float[Array, "layer y x"],
+    wet: Bool[Array, "y x"],
+    axis: Literal["x", "y"],
 ) -> tuple[tuple[Float[Array, "layer y x"], ...], Bool[Array, "y x"]]:
     """``field`` continued from the water through its coasts, along one axis.
 
@@ -112,7 +115,7 @@ def through_the_coasts(
         field: The field on the nodes. What it holds on land behind the coast nodes is
             not used.
         wet: The nodes that touch no dry cell. The first and the last of a line are dry.
-        axis: The axis to continue along, −1 for x or −2 for y.
+        axis: The axis to continue along, ``"x"`` or ``"y"``.
 
     Returns:
         The two fields, equal to ``field`` on their own stretches and the coast nodes
@@ -126,58 +129,65 @@ def through_the_coasts(
         >>> from sesmax_ocean._src.qg.coast import through_the_coasts
         >>> wet = jnp.array([[False, True, True, False, False, False]])
         >>> field = jnp.array([[[0.0, 5.0, 2.0, 1.0, 9.0, 9.0]]])
-        >>> (_, first), odd = through_the_coasts(field, wet, axis=-1)
+        >>> (_, first), odd = through_the_coasts(field, wet, "x")
         >>> first[0, 0].tolist()
         [0.0, 5.0, 2.0, 1.0, 0.0, -3.0]
         >>> odd[0, :3].tolist()
         [True, True, True]
     """
-    field, wet = jnp.moveaxis(field, axis, -1), jnp.moveaxis(wet, axis, -1)
-    size = wet.shape[-1]
-    here = jnp.broadcast_to(jnp.arange(size), wet.shape)
-    before = jnp.pad(wet, ((0, 0), (1, 0)))[:, :-1]
-    after = jnp.pad(wet, ((0, 0), (0, 1)))[:, 1:]
+    # a line along x is a row, and the layers come first in the field
+    line = 0 if axis == "x" else 1
+    fields, is_odd = jax.vmap(
+        _continued_line, in_axes=(line + 1, line), out_axes=(line + 1, line)
+    )(field, wet)
+    # without the barrier XLA does this again for every node a stencil reads, which
+    # makes the flux form of WENO 9 three times slower on a CPU
+    return jax.lax.optimization_barrier(fields), is_odd
+
+
+def _continued_line(
+    field: Float[Array, "layer node"], wet: Bool[Array, " node"]
+) -> tuple[tuple[Float[Array, "layer node"], ...], Bool[Array, " node"]]:
+    """`through_the_coasts` of one line of the grid."""
+    size = wet.size
+    here = jnp.arange(size)
+    is_first = wet & ~jnp.pad(wet, (1, 0))[:-1]
+    is_last = wet & ~jnp.pad(wet, (0, 1))[1:]
     # the stretches of a line are 1, 2, …
-    odd = jnp.cumsum(wet & ~before, axis=1) % 2 == 1
+    odd = jnp.cumsum(is_first) % 2 == 1
 
-    def last(marked: Bool[Array, "line node"]) -> Int[Array, "line node"]:
+    def last(marked: Bool[Array, " node"]) -> Int[Array, " node"]:
         """The last marked node up to here, or −1."""
-        return jax.lax.cummax(jnp.where(marked, here, -1), axis=1)
+        return jax.lax.cummax(jnp.where(marked, here, -1))
 
-    def following(marked: Bool[Array, "line node"]) -> Int[Array, "line node"]:
+    def following(marked: Bool[Array, " node"]) -> Int[Array, " node"]:
         """The first marked node from here on, or ``size``."""
-        return jax.lax.cummin(jnp.where(marked, here, size), axis=1, reverse=True)
+        return jax.lax.cummin(jnp.where(marked, here, size), reverse=True)
 
-    def at(index: Int[Array, "line node"]) -> Float[Array, "layer line node"]:
-        return jnp.take_along_axis(field, index[None], axis=-1)
-
-    def continued(own: Bool[Array, "line node"]) -> Float[Array, "layer y x"]:
-        # the stretch before the node, or the one it is in, and the one after it
-        start, end = last(own & ~before) - 1, last(own) + 1
-        next_start, next_end = following(own) - 1, following(own & ~after) + 1
+    def continued(own: Bool[Array, " node"]) -> Float[Array, "layer node"]:
+        # the coast nodes of the stretch before the node, or the one it is in, and of
+        # the one after it
+        start, end = last(own & is_first) - 1, last(own) + 1
+        next_start, next_end = following(own) - 1, following(own & is_last) + 1
         is_before, is_after = end > 0, next_start < size - 1
         nearer = is_before & (~is_after | (here - end <= next_start - here)) & ~own
-        low = jnp.where(nearer | own, start, next_start)
-        high = jnp.where(nearer, end, next_end)
         exists = is_before | is_after
-        low, high = jnp.where(exists, low, 0), jnp.where(exists, high, 1)
+        # the coast nodes of the nearest stretch; any two nodes if there is none
+        low = jnp.where(exists, jnp.where(nearer | own, start, next_start), 0)
+        high = jnp.where(exists, jnp.where(nearer, end, next_end), 1)
         # how many whole stretches the node is beyond the start of this one
-        length = high - low
-        folds, offset = jnp.divmod(here - low, length)
+        folds, offset = jnp.divmod(here - low, high - low)
         is_mirrored = folds % 2 == 1
-        first, final = at(low), at(high)
-        inner = at(jnp.where(is_mirrored, high - offset, low + offset))
+        first, final = field[:, low], field[:, high]
+        inner = field[:, jnp.where(is_mirrored, high - offset, low + offset)]
+        # f(b + k) = 2 f(b) − f(b − k), and f rises by 2 (f(b) − f(a)) in two stretches
         rise = (folds - is_mirrored) * (final - first)
         value = jnp.where(is_mirrored, 2.0 * final - inner, inner) + rise
-        # without the barrier XLA does this again for every node a stencil reads,
-        # which makes the flux form of WENO 9 three times slower on a CPU
-        value = jnp.where(exists, value, field)
-        return jax.lax.optimization_barrier(jnp.moveaxis(value, -1, axis))
+        return jnp.where(exists, value, field)
 
     # the face after a node is in the stretch of the one of its two nodes that is wet
-    of_the_face = jnp.where(wet, odd, jnp.pad(odd, ((0, 0), (0, 1)))[:, 1:])
-    fields = continued(wet & ~odd), continued(wet & odd)
-    return fields, jnp.moveaxis(of_the_face, -1, axis)
+    is_odd = jnp.where(wet, odd, jnp.pad(odd, (0, 1))[1:])
+    return (continued(wet & ~odd), continued(wet & odd)), is_odd
 
 
 def _each_mode(

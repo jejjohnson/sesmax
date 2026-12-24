@@ -9,8 +9,8 @@ with amplitude τ₀, κ the bottom drag and ν the lateral viscosity.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from typing import Any, ClassVar
+from collections.abc import Callable, Sequence
+from typing import Any, ClassVar, Literal
 
 import einx
 import equinox as eqx
@@ -419,22 +419,26 @@ class BaroclinicQG(SumOfTerms):
         # (uₖ, vₖ) = (−∂ᵧψₖ, ∂ₓψₖ), non-divergent on the faces of a cell
         zonal, meridional = grad_perp(extended_streamfunction, wider, at="T")
 
-        def flux(velocity: Float[Array, "layer north east"], axis: str) -> Array:
-            """uₖ (qₖ + βy) on the faces normal to an axis."""
-
-            def carried(vorticity: Float[Array, "layer north east"]) -> Array:
-                return reconstruct(vorticity, velocity, wider, axis=axis, scheme=scheme)
-
+        def flux(
+            carried: Callable[[Float[Array, "layer north east"]], Any],
+            normal: Literal["x", "y"],
+        ) -> Float[Array, "layer north east"]:
+            """The flux on the faces with a normal, of the field each of them reads."""
             if self.coast is None:
                 return carried(extended_vorticity)
             wet = jnp.pad(self.coast.wet[:-1, :-1] > 0.5, width)
-            (even, odd), is_odd = through_the_coasts(
-                extended_vorticity, wet, axis=-1 if axis == "x" else -2
-            )
+            (even, odd), is_odd = through_the_coasts(extended_vorticity, wet, normal)
             return jnp.where(is_odd, carried(odd), carried(even))
 
+        # uₖ (qₖ + βy) on the faces
+        zonal_flux = flux(
+            lambda q: reconstruct(q, zonal, wider, axis="x", scheme=scheme), "x"
+        )
+        meridional_flux = flux(
+            lambda q: reconstruct(q, meridional, wider, axis="y", scheme=scheme), "y"
+        )
         # −∇·(uₖ (qₖ + βy))
-        tendency = -divergence(flux(zonal, "x"), flux(meridional, "y"), wider)
+        tendency = -divergence(zonal_flux, meridional_flux, wider)
         inside = tendency[..., width + 1 : -width, width + 1 : -width]
         return embed(inside, self.grid)
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 import equinox as eqx
 import jax
@@ -133,8 +133,8 @@ def test_weno_beside_a_coast(order: int, across: str) -> None:
     )
 
 
-@pytest.mark.parametrize("axis", [-1, -2])
-def test_the_continuation_through_the_coasts(axis: int) -> None:
+@pytest.mark.parametrize("axis", ["x", "y"])
+def test_the_continuation_through_the_coasts(axis: Literal["x", "y"]) -> None:
     """NumPy's odd reflection of each stretch about its coast nodes."""
     rng = np.random.default_rng(0)
     field, wet = rng.normal(size=(2, 1, 24)), np.zeros((1, 24), dtype=bool)
@@ -144,7 +144,7 @@ def test_the_continuation_through_the_coasts(axis: int) -> None:
         wet[0, low + 1 : high] = True
 
     def turn(values: Any) -> Any:
-        return values if axis == -1 else np.swapaxes(np.asarray(values), -1, -2)
+        return values if axis == "x" else np.swapaxes(np.asarray(values), -1, -2)
 
     fields, is_odd = through_the_coasts(
         jnp.asarray(turn(field)), jnp.asarray(turn(wet)), axis=axis
@@ -165,6 +165,7 @@ def test_the_continuation_through_the_coasts(axis: int) -> None:
         assert (turn(is_odd)[0, low:high] == (number % 2 == 1)).all()
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("land", [1, 2, 4, 6])
 def test_the_water_behind_land_has_no_effect(land: int) -> None:
     """Two basins with land between them, and what is on land is not read either."""
