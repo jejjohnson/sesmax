@@ -10,11 +10,12 @@ followed by one contraction::
 where ``Phi`` is the spatial dictionary (columns are basis functions sampled on
 the grid), ``w`` the coefficients, and ``b(t)`` the per-atom temporal weights.
 
-This module is deliberately **dependency-free**: the spatial dictionary is a
-plain precomputed array (in production it comes from evaluating a functax basis
-on a :class:`~sesmax_core.domain.Domain`, but that is the caller's
-concern), and the temporal bases here (:class:`ConstantInTime`,
-:class:`FourierInTime`) are implemented directly in ``jax.numpy``. See
+This module takes the hats in time from functax and is otherwise
+**dependency-free**: the spatial dictionary is a plain precomputed array (in
+production it comes from evaluating a functax basis on a
+:class:`~sesmax_core.domain.Domain`, but that is the caller's concern), and the
+other temporal bases (:class:`ConstantInTime`, :class:`FourierInTime`) are
+implemented directly in ``jax.numpy``. See
 ``content/notes/forcing_basis.md`` for the full design.
 
 The seam that lets any :class:`~sesmax_core.forcing.ForcingProtocol` enter
@@ -37,6 +38,7 @@ import jax.core
 import jax.numpy as jnp
 import jax.tree_util as jtu
 import numpy as np
+from functax.basis.features import hat_features
 from jaxtyping import Array, Float
 
 from sesmax_core.forcing import ForcingProtocol
@@ -203,9 +205,8 @@ class HatInTime(TemporalBasis):
             )
 
     def weights(self, t: float) -> Float[Array, " m"]:
-        unit_values = jnp.eye(self.knots.size, dtype=self.knots.dtype)
-        # b_k(t) is the interpolant of the values that are 1 at t_k and 0 elsewhere.
-        return jax.vmap(lambda values: jnp.interp(t, self.knots, values))(unit_values)
+        # b_k(t) for every knot, on a sample of one time
+        return hat_features(jnp.asarray(t)[None], self.knots)[0]
 
 
 class PiecewiseConstantInTime(TemporalBasis):

@@ -168,16 +168,16 @@ A check is generic: it takes a function and a vector, and it knows nothing of a 
 | Check | Built on | On `main` |
 | --- | --- | --- |
 | adjoint | `pipekit_array.testing.assert_adjoint`, on `jax.jvp` and `jax.vjp` of the flattened step | exists |
-| gradient | `pipekit_array.testing.assert_grad_matches_fd` | exists, with one column per input |
+| gradient | `pipekit_array.testing.assert_grad_matches_fd` | exists, with one column per input; along one direction, `assert_taylor`, released in 0.3.3 |
 | reference | `pipekit_array.testing.assert_matches_oracle` | exists |
 | contract | `pipekit_jax.testing.check_jax_operator`, gridax's `pipekit.testing.check_operator` | exists |
 | sampling | `pipekit_array.testing.assert_mean`, `assert_variance` | exists |
-| conservation | gridax's `area_sum` and `area_weights` give $\mathcal{C}$ | the ratio $\rho$ is missing |
-| boundary | `gridax.fill_ghosts` and its `BC` atoms give $B$ | idempotence is not tested |
-| translation, convergence | nothing | missing |
-| horizon | the Taylor test, over windows | missing with it |
+| conservation | gridax's `area_sum` and `area_weights` give $\mathcal{C}$ | the ratio $\rho$, `pipekit_array.testing.assert_invariant`, released in 0.3.2 |
+| boundary | `gridax.fill_ghosts` and its `BC` atoms give $B$ | idempotence, `assert_idempotent`, released in 0.3.2 |
+| translation, convergence | `pipekit_array.testing.assert_equivariant`, `assert_order` | released in 0.3.2 and 0.3.3 |
+| horizon | the Taylor test, over windows | released in 0.3.3 |
 
-What is missing goes upstream, before the step here that needs it.
+What was missing went upstream, before the step here that needed it, and is released in pipekit-array 0.3.2 and 0.3.3 (pipekit#299 to pipekit#302, under geostack#327). The list says what each one asked for.
 
 - **A directional Taylor test**, in `pipekit_array.testing`. `assert_grad_matches_fd` forms a column of the Jacobian per input, which is a thousand forward runs for a state of a thousand values. The Taylor test needs one direction and a sweep of $\epsilon$, and it reports the slope.
 - **An invariant test**, the ratio $\rho$ of the numerics below, in `pipekit_array.testing`. It needs a functional and a vector field, and no grid.
@@ -185,7 +185,7 @@ What is missing goes upstream, before the step here that needs it.
 - **An observed order of convergence**, $p = \log_ 2 (e(\Delta) / e(\Delta / 2))$ over a sequence of refinements, in `pipekit_array.testing`.
 - **A measurement next to each assertion**, in `pipekit_array.testing`. Every check there raises, so a notebook has nothing to print. A twin that returns the value and the tolerance, called by the assertion, settles ST-1 upstream.
 
-One candidate was not a gap. `hold_walls` of `sesmax-ocean`, which the toys need too (sesmax#202), is what `gridax.fill_ghosts(tendency, grid, BC.wall_normal(), stagger="U")` already does: the same wall faces are zero and the interior is identical (measured with gridax 0.3.2). So sesmax#202 tries gridax first.
+One candidate was not a gap. `hold_walls` of `sesmax-ocean`, which the toys need too (sesmax#202), is what `gridax.fill_ghosts(tendency, grid, BC.wall_normal(), stagger="U")` already does: the same wall faces are zero and the interior is identical (measured with gridax 0.3.2). So sesmax#202 tries gridax first. The ghost beyond the wall differs: `BC.wall_normal()` puts the mirrored flow there, and `BC.wall_tendency()`, released in gridax 0.4.9, zero, which is what `sesmax-ocean` uses.
 
 What stays here is small: the toys; `Case`, which says how to flatten a model's state, where its ghosts are and what its invariants are; `Report`; and one function per check that turns a `Case` into the arguments of the check upstream.
 

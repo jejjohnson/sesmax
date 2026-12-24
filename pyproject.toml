@@ -16,8 +16,10 @@ members = ["packages/*"]
 
 [tool.uv]
 # filterax pins gaussx to a commit, vardax asks for a bare ``gaussx``, gridax
-# needs gaussx >= 0.8.1 and argminax v0.1.0 pins v0.8.3: force one tag,
-# gaussx-v0.10.0, across the graph. vardax v0.5.0 pins pipekit at pipekit-train-v0.3.3, and
+# needs gaussx >= 0.8.1 and argminax v0.1.3 pins gaussx-v0.10.0: force that one
+# tag across the graph. filterax v0.0.9 still imports the distances that
+# gaussx-infer 0.11.0 removed, and vardax v0.5.2 needs gaussx-infer >= 0.11.1,
+# so gaussx and vardax wait for a filterax on 0.11. vardax v0.5.0 pins pipekit at pipekit-train-v0.3.3, and
 # geophysix 0.0.12 and diagnostix 0.0.12 at pipekit-evaluate-v0.4.1, an
 # ancestor of sesmax-core's tag that lacks the order checks sesmax-testing
 # imports: force sesmax-core's one tag, pipekit-ops-v0.4.2, everywhere (bump
@@ -32,22 +34,22 @@ override-dependencies = [
     "gaussx @ git+https://github.com/jejjohnson/gaussx@gaussx-v0.10.0#subdirectory=packages/gaussx",
     # diagnostix 0.0.12 sources gridax at gridax-v0.4.3; hold sesmax's tag.
     "gridax[jax,pipekit] @ git+https://github.com/jejjohnson/gridax@gridax-v0.4.9#subdirectory=packages/gridax",
-    # vardax v0.5.0 sources argminax at v0.0.4; sesmax-experiment's v0.1.0 is
-    # the same API less argminax.solve.Reparametrised, which vardax never uses.
-    "argminax @ git+https://github.com/jejjohnson/argminax@v0.1.0",
+    # vardax v0.5.0 sources argminax at v0.0.4; hold sesmax-experiment's v0.1.3.
+    "argminax @ git+https://github.com/jejjohnson/argminax@v0.1.3",
     # vardax v0.5.0 sources diagnostix at v0.0.11; hold sesmax's v0.0.12.
     "diagnostix @ git+https://github.com/jejjohnson/diagnostix@v0.0.12",
     # gridax needs spectraldiffx 0.1.2; hold one URL form across the graph.
     "spectraldiffx @ git+https://github.com/jejjohnson/spectraldiffx.git@0.1.2",
     # gridax sources integrix by `tag =`, which uv reads as a different URL
     # from sesmax-core's; hold one. gridax needs integrix >= 0.0.9.
-    "integrix @ git+https://github.com/jejjohnson/integrix@v0.0.11",
+    "integrix @ git+https://github.com/jejjohnson/integrix@v0.0.19",
     # spectraldiffx 0.1.2 pins functax v0.0.6, geonnax v0.1.0 v0.0.10 and
-    # integrix 0.0.11 v0.0.13, and meshax 0.1.0 (sesmax-ocean's [mesh]) needs
+    # integrix 0.0.19 v0.0.15, and meshax 0.1.0 (sesmax-ocean's [mesh]) needs
     # v0.0.18 and geophysix v0.0.14, where gridax 0.4.9 sources v0.0.13. The wave
-    # packets of sesmax-param came with functax v0.0.19.
+    # packets of sesmax-param came with functax v0.0.19, and the hats in time
+    # with v0.0.21.
     "geophysix @ git+https://github.com/jejjohnson/geophysix@v0.0.14",
-    "functax[jax] @ git+https://github.com/jejjohnson/functax@v0.0.19",
+    "functax[jax] @ git+https://github.com/jejjohnson/functax@v0.0.21",
     # vardax (the core's [da] extra) needs geonnax and sources it by tag;
     # v0.5.0 needs v0.1.0, the first with ConvLSTMCell and ConvGRUCell. Hold
     # one URL form across the graph.

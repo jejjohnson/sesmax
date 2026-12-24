@@ -127,8 +127,8 @@ class BiharmonicDiffusion(Parameterization):
     with a unit diffusivity, so the walls and the coast are no-flux for
     ``q`` and for ``∇²q``. It damps a wave of wavenumber ``k`` at the rate
     ``κ₄ k⁴``. Forward Euler on a uniform grid of spacing ``Δ`` is stable for
-    ``Δt ≤ Δ⁴ / (32 κ₄)``, a bound integrix's ``stable_step`` does not have
-    yet (jejjohnson/integrix#113).
+    ``Δt ≤ Δ⁴ / (32 κ₄)``, the bound that `sesmax_core.solvers.stable_step`
+    gives for ``hyperdiffusivity=κ₄``.
 
     Attributes:
         coefficient: The biharmonic diffusivity ``κ₄`` [m⁴/s], a leaf
