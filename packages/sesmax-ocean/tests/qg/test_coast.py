@@ -106,7 +106,8 @@ def test_a_box_behind_a_wall_of_land_is_a_smaller_box() -> None:
 
 
 @pytest.mark.parametrize("across", ["x", "y"])
-@pytest.mark.parametrize("order", [5, 9])
+# order 9 takes most of its time to compile
+@pytest.mark.parametrize("order", [5, pytest.param(9, marks=pytest.mark.slow)])
 def test_weno_beside_a_coast(order: int, across: str) -> None:
     """The flux form beside a straight coast is that of a box with a wall there."""
     physics = {"scheme": WENO(order, variant="z"), "coriolis_gradient": 1.8e-11}
