@@ -367,7 +367,7 @@ class MultilayerShallowWater2D(SumOfTerms):
 
     def _hold_walls(self, tendency: Any, at: str) -> Any:
         """The tendency of a velocity, zero on the walls."""
-        return hold_walls(tendency, WALLS[self.bc_type], at)
+        return hold_walls(tendency, self.grid, self.bc_type, at)
 
     def standing_height(
         self, thickness: Float[Array, "layer y x"]
