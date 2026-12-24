@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from itertools import batched
 from pathlib import Path
 
 import equinox as eqx
@@ -106,8 +107,13 @@ def main() -> None:
         )
         return out.assign(misfit_first_guess=before, misfit=after)
 
-    with ThreadPoolExecutor(args.threads) as pool:
-        runs = xr.concat(pool.map(run, range(data.sizes["start"])), dim="start")
+    done = []
+    for batch in batched(range(data.sizes["start"]), args.threads):
+        with ThreadPoolExecutor(args.threads) as pool:
+            done += pool.map(run, batch)
+        # every start compiles its own fit, and twelve of them fill the memory map
+        jax.clear_caches()
+    runs = xr.concat(done, dim="start")
     ahead = data.sel(day=slice(0, None))
     out = runs.assign_coords(ahead.coords)
     out["observed"] = centred(ahead["ssh"], scored)
