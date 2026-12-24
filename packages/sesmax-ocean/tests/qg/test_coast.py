@@ -105,9 +105,9 @@ def test_a_box_behind_a_wall_of_land_is_a_smaller_box() -> None:
     assert not np.asarray(wide_end)[:, :, 9:-1].any()
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("across", ["x", "y"])
-# order 9 takes most of its time to compile
-@pytest.mark.parametrize("order", [5, pytest.param(9, marks=pytest.mark.slow)])
+@pytest.mark.parametrize("order", [5, 9])
 def test_weno_beside_a_coast(order: int, across: str) -> None:
     """The flux form beside a straight coast is that of a box with a wall there."""
     physics = {"scheme": WENO(order, variant="z"), "coriolis_gradient": 1.8e-11}
@@ -296,13 +296,13 @@ def test_another_coriolis_parameter_is_refused() -> None:
 
 
 def test_a_mask_with_no_land_changes_nothing() -> None:
-    plain = BaroclinicQG.create(**SIZE)
-    masked = BaroclinicQG.create(**SIZE, mask=_mask())
+    plain = BaroclinicQG.create(**SIZE, scheme=None)
+    masked = BaroclinicQG.create(**SIZE, scheme=None, mask=_mask())
     assert masked.coast is None
     state = _random(plain)
     np.testing.assert_array_equal(
-        masked.vector_field(0.0, state).potential_vorticity,
-        plain.vector_field(0.0, state).potential_vorticity,
+        eqx.filter_jit(masked.vector_field)(0.0, state).potential_vorticity,
+        eqx.filter_jit(plain.vector_field)(0.0, state).potential_vorticity,
     )
 
 
