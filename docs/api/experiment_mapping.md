@@ -87,6 +87,8 @@ path = dynamic_interpolation(
 )
 ```
 
+The error of a model that starts from a good map grows about linearly with the time from it, with opposite signs before and after. `drift_covariance` says so, where `unresolved_covariance` has the same sign on both sides: measure its two rates from runs of the model against a reference. `first_guess` starts the fit at given amplitudes, so that one iteration, whose cost is a run of the linearised model per mode, may be enough.
+
 With one fit per centre, `blend_places` joins their maps into one.
 
 ::: sesmax_experiment.mapping
