@@ -18,6 +18,8 @@ topography, 0.125°), and the streamfunction of the three layers of the model fr
 temperature, salinity and sea level of the GLORYS12 reanalysis (0.083°) on that day.
 With them, the streamfunction of the 1993-2016 mean of the reanalysis and the mean sea
 level of DUACS. All are on the nodes of a Mercator box, 80° to 45°W and 30° to 47°N.
+With ``--before 10`` the maps begin ten days earlier, and the streamfunction of that day
+is there too, which ``gulf_stream_fit.py`` needs.
 
 Both are analyses made after the fact: the maps of a day use the satellite passes of the
 days around it, those that follow included, and the reanalysis was fitted to them. A
@@ -63,6 +65,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--starts", nargs="+", required=True, help="YYYY-MM-DD")
     parser.add_argument("--days", type=int, default=60)
+    parser.add_argument("--before", type=int, default=0, help="days before a start")
     parser.add_argument("--cell", type=float, default=20.0, help="km, at 38.5°N")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
@@ -70,23 +73,29 @@ def main() -> None:
     box = nodes(args.cell * 1e3)
     f0 = box.attrs["coriolis_parameter"]
     with ThreadPoolExecutor(4) as pool:
-        sea_levels = list(pool.map(lambda day: sea_level(day, args.days), args.starts))
+        firsts = [shifted(day, -args.before) for day in args.starts]
+        length = args.before + args.days
+        sea_levels = list(pool.map(lambda day: sea_level(day, length), firsts))
         oceans = list(pool.map(reanalysis, args.starts))
+        earlier = list(pool.map(reanalysis, firsts)) if args.before else oceans
     mean = climatology()
 
     starts = []
-    for observed, ocean in zip(sea_levels, oceans, strict=True):
+    for observed, ocean, past in zip(sea_levels, oceans, earlier, strict=True):
         maps = np.stack([on_nodes(day, box) for day in observed["adt"]])
         starts.append(
             {
                 "ssh": (("day", "y", "x"), maps),
                 "psi": (("layer", "y", "x"), layer_pressure(ocean, box) / f0),
+                "psi_before": (("layer", "y", "x"), layer_pressure(past, box) / f0),
                 "zos": (("y", "x"), on_nodes(ocean["zos"], box)),
             }
         )
     out = xr.concat([xr.Dataset(start) for start in starts], dim="start")
     out = out.assign_coords(
-        start=np.array(args.starts, dtype="datetime64[ns]"), **box.coords
+        start=np.array(args.starts, dtype="datetime64[ns]"),
+        day=np.arange(-args.before, args.days + 1),
+        **box.coords,
     )
     out["mean_psi"] = (("layer", "y", "x"), layer_pressure(mean, box) / f0)
     # the mean of DUACS is its topography less its anomaly, the same every day
@@ -125,14 +134,17 @@ def nodes(side: float) -> xr.Dataset:
 
 
 def sea_level(start: str, days: int) -> xr.Dataset:
-    end = np.datetime64(start) + np.timedelta64(days, "D")
     return copernicusmarine.open_dataset(
         dataset_id=SEA_LEVEL,
         variables=["adt", "sla"],
         start_datetime=start,
-        end_datetime=str(end),
+        end_datetime=shifted(start, days),
         **REGION,
     ).load()
+
+
+def shifted(day: str, days: int) -> str:
+    return str(np.datetime64(day) + np.timedelta64(days, "D"))
 
 
 def reanalysis(day: str) -> xr.Dataset:

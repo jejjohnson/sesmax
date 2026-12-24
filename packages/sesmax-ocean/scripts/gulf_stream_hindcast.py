@@ -7,7 +7,8 @@ Each start of ``gulf_stream_data.py`` runs in the three-layer QG model, in a box
 edges stay open to the flow of that day. The forecast of the sea level is the observed
 map of the start plus the change of the model's. Its error is set beside those of
 persistence (the first map, unchanged) and of a fade (the first map, relaxing to the
-long-term mean), and of the forecast with the same fade.
+long-term mean), and of the forecast with the same fade. The states of the model are
+kept beside the forecasts, a day apart, for a later run to start from.
 
 The start is smoothed: the maps of DUACS resolve about 150 km, so the model cannot be
 right about finer eddies, and their motion only adds error. The width of the smoothing
@@ -53,15 +54,15 @@ def main() -> None:
     jax.config.update("jax_enable_x64", True)
 
     data = xr.open_zarr(args.data, consolidated=False).load().astype(float)
-    days = args.days or data.sizes["day"] - 1
-    data = data.isel(day=slice(0, days + 1))
+    data = data.sel(day=slice(0, args.days))
     closed = box(data.attrs, data["wet"].values > 0)
     scored = away_from_the_edges(closed, data.attrs["side"])
 
     def run(start: int) -> xr.Dataset:
-        return forecast(
-            closed, data.isel(start=start), scored, args.smooth * 1e3, args.step
-        )
+        one = data.isel(start=start)
+        model, surface = opened(closed, one, scored, args.smooth * 1e3)
+        rest = jnp.zeros((len(H), *model.grid.shape))
+        return forecast(model, surface, rest, one["ssh"], scored, args.step)
 
     with ThreadPoolExecutor(args.threads) as pool:
         runs = xr.concat(pool.map(run, range(data.sizes["start"])), dim="start")
@@ -106,66 +107,67 @@ def away_from_the_edges(model: BaroclinicQG, side: float) -> xr.DataArray:
     return xr.DataArray(wet & inside, dims=("y", "x"))
 
 
-def forecast(
-    closed: BaroclinicQG,
-    data: xr.Dataset,
-    scored: xr.DataArray,
-    width: float,
-    dt: float,
-) -> xr.Dataset:
-    """The sea level of each day (m), and the streamfunction of the bottom layer."""
-    sigma = width / data.attrs["side"] / np.sqrt(8 * np.log(2))
+def opened(
+    closed: BaroclinicQG, data: xr.Dataset, scored: xr.DataArray, width: float
+) -> tuple[OpenBaroclinicQG, float]:
+    """The model around the flow of the start, and its sea level per unit of ψ (s/m).
 
-    def smooth(psi: xr.DataArray) -> np.ndarray:
-        layers = centred(psi, scored).values
-        return np.stack(
-            [gaussian_filter(layer, sigma, mode="nearest") for layer in layers]
-        )
-
-    start = smooth(data["psi"])
+    The top layer is 400 m deep, so its flow is weaker than that of the surface; the
+    second number makes up for it.
+    """
     model = OpenBaroclinicQG.around(
         closed,
-        start,
-        balanced=smooth(data["mean_psi"]),
+        smoothed(data["psi"], scored, width / data.attrs["side"]),
+        balanced=smoothed(data["mean_psi"], scored, width / data.attrs["side"]),
         edge_rate=1.0 / DAY,
         edge_cells=round(1.6e5 / data.attrs["side"]),
     )
-    state = BaroclinicQGState(
-        potential_vorticity=jnp.zeros((len(H), *model.grid.shape))
-    )
+    top = centred(data["psi"].isel(layer=0), scored).where(scored)
+    surface = centred(data["zos"], scored).where(scored)
+    return model, float((surface**2).sum() / (top * surface).sum())
+
+
+def forecast(
+    model: OpenBaroclinicQG,
+    surface: float,
+    vorticity: jax.Array,
+    ssh: xr.DataArray,
+    scored: xr.DataArray,
+    dt: float,
+) -> xr.Dataset:
+    """The sea level (m) of each day of ``ssh`` from its first, and the states.
+
+    ``vorticity`` is the PV of the start less that of the reference flow of ``model``.
+    """
     steps = round(DAY / dt)
     states = rollout(
         model,
-        state,
+        BaroclinicQGState(potential_vorticity=vorticity),
         dt=dt,
-        n_steps=steps * (data.sizes["day"] - 1),
+        n_steps=steps * (ssh.sizes["day"] - 1),
         save_every=steps,
         include_initial=True,
     )
     psi = np.asarray(
         jax.lax.map(lambda state: model.diagnose(state).streamfunction, states)
     )
-
-    # The top layer is 400 m deep, so its flow is weaker than that of the surface.
-    top = centred(data["psi"].isel(layer=0), scored).where(scored)
-    surface = centred(data["zos"], scored).where(scored)
-    f0_over_g = data.attrs["coriolis_parameter"] / G_PRIME[0]
-    ratio = float((top * surface).sum() / (surface**2).sum()) * f0_over_g
-    change = f0_over_g * (psi[:, 0] - start[0]) / ratio
-    ssh = centred(data["ssh"].isel(day=0), scored) + xr.DataArray(
-        change, dims=("day", "y", "x")
-    )
+    change = xr.DataArray(surface * (psi[:, 0] - psi[0, 0]), dims=("day", "y", "x"))
+    sea_level = centred(ssh.isel(day=0, drop=True), scored) + change
     return xr.Dataset(
         {
-            "forecast": centred(ssh, scored),
-            "deep_psi": (("day", "y", "x"), psi[:, -1]),
+            "forecast": centred(sea_level, scored).transpose("day", "y", "x"),
+            "psi": (("day", "layer", "y", "x"), psi),
+            "potential_vorticity": (
+                ("day", "layer", "y_cell", "x_cell"),
+                np.asarray(states.potential_vorticity),
+            ),
         }
-    ).transpose("day", "y", "x")
+    )
 
 
 def errors(runs: xr.Dataset, fade: float) -> xr.Dataset:
     """The RMS error over the scored water (m) of each forecast, per start and day."""
-    first = runs["observed"].isel(day=0)
+    first = runs["observed"].isel(day=0, drop=True)
     kept = np.exp(-xr.DataArray(np.arange(runs.sizes["day"]), dims="day") / fade)
     forecasts = {
         "persistence": first,
@@ -200,6 +202,13 @@ def report(runs: xr.Dataset) -> None:
             row = "  ".join(f"{float(pooled[name][day]):11.1f}" for name in names)
             wins = f"{int(model_wins[day])}, {int(fade_wins[day])}"
             print(f"{day:3d}  {row}  {wins} of {runs.sizes['start']}")
+
+
+def smoothed(psi: xr.DataArray, scored: xr.DataArray, cells: float) -> np.ndarray:
+    """Every map of ``psi`` under a Gaussian whose FWHM is ``cells`` wide."""
+    sigma = cells / np.sqrt(8 * np.log(2))
+    maps = centred(psi, scored).transpose(..., "y", "x").values
+    return gaussian_filter(maps, sigma, mode="nearest", axes=(-2, -1))
 
 
 def centred(field: xr.DataArray, scored: xr.DataArray) -> xr.DataArray:
