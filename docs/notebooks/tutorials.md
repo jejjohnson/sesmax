@@ -1140,6 +1140,8 @@ The tsunami notebooks, 5.1 and 18.1, also need a seabed, and they write it by ha
 (pib-written)=
 ## Where the written pages go
 
+The sidebar follows these contents: every notebook of the series sits under the part and chapter it covers, with the number of its row, and a chapter without a notebook yet is only listed here. The steps to Navier–Stokes stay together as a course, because each one builds on the one before, and the notebooks that belong to no chapter are under "Examples outside the series". A notebook that covers several rows is in the sidebar once.
+
 The guides and the design pages stay where they are, because they hold the derivations. The series takes over the notebooks below, and those of gridax and spectraldiffx that show the same idea.
 
 | Written page | Goes into |

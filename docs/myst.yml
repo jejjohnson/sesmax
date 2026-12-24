@@ -27,54 +27,115 @@ project:
     - references.bib
   toc:
     - file: index.md
-    - file: notebooks/tutorials.md
-    - title: Foundations
+    # Follows the parts, chapters and numbers of `notebooks/tutorials.md`. A new page goes
+    # under its chapter there; a chapter without a page yet is only on that page.
+    - title: "Tutorials: A planet in boxes"
       children:
-        - file: notebooks/cgrid_and_boundaries.ipynb
-    - file: guide/steps_to_navier_stokes.md
-      children:
-        - file: notebooks/step01_linear_convection_1d.ipynb
-        - file: notebooks/step02_nonlinear_convection_1d.ipynb
-        - file: notebooks/step03_diffusion_1d.ipynb
-        - file: notebooks/step04_burgers_1d.ipynb
-        - file: notebooks/step05_linear_convection_2d.ipynb
-        - file: notebooks/step06_nonlinear_convection_2d.ipynb
-        - file: notebooks/step07_diffusion_2d.ipynb
-        - file: notebooks/step08_burgers_2d.ipynb
-        - file: notebooks/step09_laplace_2d.ipynb
-        - file: notebooks/step10_poisson_2d.ipynb
-        - file: notebooks/step11_helmholtz_2d.ipynb
-        - file: notebooks/step12_cavity_flow.ipynb
-        - file: notebooks/step13_channel_flow.ipynb
-    - file: guide/chaos_and_predictability.md
-      children:
-        - file: notebooks/lorenz63_simulation.ipynb
-        - file: notebooks/lorenz96_simulation.ipynb
-        - file: notebooks/lorenz96t_simulation.ipynb
-    - file: guide/choosing_a_window.md
-      children:
-        - file: notebooks/window_horizon_table.ipynb
-    - file: guide/elliptic_inversions.md
-      children:
-        - file: notebooks/inversion_methods.ipynb
-        - file: notebooks/streamfunction_inversion.ipynb
-        - file: notebooks/pressure_poisson.ipynb
-        - file: notebooks/helmholtz_screening.ipynb
-        - file: notebooks/inhomogeneous_bcs_tutorial.ipynb
-    - file: guide/rotating_flows.md
-      children:
-        - file: notebooks/step14_gravity_waves_1d.ipynb
-        - file: notebooks/step15_shallow_water_1d.ipynb
-        - file: notebooks/step16_geostrophic_adjustment.ipynb
-        - file: notebooks/step17_shallow_water_2d.ipynb
-        - file: notebooks/step18_barotropic_qg.ipynb
-    - title: Composing models
-      children:
-        - file: notebooks/composable_models.ipynb
-    - title: Data assimilation
-      children:
-        - file: notebooks/data_assimilation_etkf.ipynb
-        - file: notebooks/data_assimilation_4dvar.ipynb
+        - file: notebooks/tutorials.md
+          title: "Contents: the whole plan"
+        - title: I · The anatomy of a PDE
+          children:
+            - title: "2 · The start and the edge"
+              children:
+                - file: notebooks/cgrid_and_boundaries.ipynb
+                  title: "2.2 The C-grid and boundary conditions"
+        - title: II · Where the numbers live
+          children:
+            - title: "4 · Just enough grid"
+              children:
+                - file: guide/elliptic_inversions.md
+                  title: "Overview: elliptic inversions"
+                - file: notebooks/streamfunction_inversion.ipynb
+                  title: "4.3 Streamfunction inversion"
+                - file: notebooks/helmholtz_screening.ipynb
+                  title: "4.3 Helmholtz screening"
+        - title: III · Water on a turning planet
+          children:
+            - file: guide/rotating_flows.md
+              title: "Overview: rotating flows"
+            - title: "5 · Shallow water"
+              children:
+                - file: notebooks/step14_gravity_waves_1d.ipynb
+                  title: "5.1 Gravity waves (step 14)"
+                - file: notebooks/step15_shallow_water_1d.ipynb
+                  title: "5.1 Shallow water in 1-D (step 15)"
+                - file: notebooks/step16_geostrophic_adjustment.ipynb
+                  title: "5.2 Geostrophic adjustment (step 16)"
+                - file: notebooks/step17_shallow_water_2d.ipynb
+                  title: "5.3 Shallow water in 2-D (step 17)"
+            - title: "6 · Quasi-geostrophy"
+              children:
+                - file: notebooks/step18_barotropic_qg.ipynb
+                  title: "6.3 The double gyre (step 18)"
+        - title: IV · A model you can take apart
+          children:
+            - title: "9 · Small parts that add up"
+              children:
+                - file: notebooks/composable_models.ipynb
+                  title: "9.1 Composable models"
+        - title: VI · What the model leaves out
+          children:
+            - title: "14 · Learn it"
+              children:
+                - file: guide/choosing_a_window.md
+                  title: "14.1 Choosing a window length"
+                - file: notebooks/window_horizon_table.ipynb
+                  title: "14.1 The horizon of the gradient"
+        - title: "Course: steps to Navier–Stokes"
+          children:
+            - file: guide/steps_to_navier_stokes.md
+              title: Overview
+            - file: notebooks/step01_linear_convection_1d.ipynb
+              title: "Step 1: linear convection in 1-D"
+            - file: notebooks/step02_nonlinear_convection_1d.ipynb
+              title: "Step 2: nonlinear convection in 1-D"
+            - file: notebooks/step03_diffusion_1d.ipynb
+              title: "Step 3: diffusion in 1-D"
+            - file: notebooks/step04_burgers_1d.ipynb
+              title: "Step 4: Burgers in 1-D"
+            - file: notebooks/step05_linear_convection_2d.ipynb
+              title: "Step 5: linear convection in 2-D"
+            - file: notebooks/step06_nonlinear_convection_2d.ipynb
+              title: "Step 6: nonlinear convection in 2-D"
+            - file: notebooks/step07_diffusion_2d.ipynb
+              title: "Step 7: diffusion in 2-D"
+            - file: notebooks/step08_burgers_2d.ipynb
+              title: "Step 8: Burgers in 2-D"
+            - file: notebooks/step09_laplace_2d.ipynb
+              title: "Step 9: Laplace"
+            - file: notebooks/step10_poisson_2d.ipynb
+              title: "Step 10: Poisson"
+            - file: notebooks/step11_helmholtz_2d.ipynb
+              title: "Step 11: Helmholtz"
+            - file: notebooks/step12_cavity_flow.ipynb
+              title: "Step 12: cavity flow"
+            - file: notebooks/step13_channel_flow.ipynb
+              title: "Step 13: channel flow"
+        - title: Examples outside the series
+          children:
+            - title: Elliptic solves
+              children:
+                - file: notebooks/inversion_methods.ipynb
+                  title: Inversion methods compared
+                - file: notebooks/pressure_poisson.ipynb
+                  title: Pressure Poisson
+                - file: notebooks/inhomogeneous_bcs_tutorial.ipynb
+                  title: Known boundary values
+            - file: guide/chaos_and_predictability.md
+              title: Chaos and predictability
+              children:
+                - file: notebooks/lorenz63_simulation.ipynb
+                  title: Lorenz-63
+                - file: notebooks/lorenz96_simulation.ipynb
+                  title: Lorenz-96
+                - file: notebooks/lorenz96t_simulation.ipynb
+                  title: Two-tier Lorenz-96
+            - title: Data assimilation
+              children:
+                - file: notebooks/data_assimilation_etkf.ipynb
+                  title: Ensemble Kalman filter with filterax
+                - file: notebooks/data_assimilation_4dvar.ipynb
+                  title: "4D-Var with vardax"
     - title: Design
       children:
         - file: design/sesmax_workspace.md
