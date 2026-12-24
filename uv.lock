@@ -3026,6 +3026,7 @@ dependencies = [
     { name = "jaxtyping" },
     { name = "optimistix" },
     { name = "paramax" },
+    { name = "scipy" },
     { name = "sesmax-core" },
     { name = "sesmax-param" },
 ]
@@ -3058,6 +3059,7 @@ requires-dist = [
     { name = "meshax", extras = ["jax", "scipy"], marker = "extra == 'mesh'", git = "https://github.com/jejjohnson/meshax?rev=v0.1.0" },
     { name = "optimistix", specifier = ">=0.1" },
     { name = "paramax", specifier = ">=0.0.5" },
+    { name = "scipy", specifier = ">=1.14" },
     { name = "sesmax-core", editable = "packages/sesmax-core" },
     { name = "sesmax-param", editable = "packages/sesmax-param" },
     { name = "xarray", marker = "extra == 'data'", specifier = ">=2026.4.0" },

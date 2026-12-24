@@ -25,6 +25,7 @@ model:
   params:
     lateral_viscosity: 15.0
     bottom_drag: 1.0e-07
+    keep_volume: false  # the stored result was made without it; the default is true
 discretization:
   kind: grid
   nx: 128

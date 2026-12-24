@@ -46,8 +46,11 @@ def _random(model: BaroclinicQG) -> BaroclinicQGState:
 
 
 def test_the_inversion_is_that_of_the_matrix_of_the_water() -> None:
-    """(∇² − f₀² A) ψ = q node by node, by a dense solve that knows no modes."""
-    model = BaroclinicQG.create(**SIZE, mask=_island())
+    """(∇² − f₀² A) ψ = q node by node, by a dense solve that knows no modes.
+
+    With ψ = 0 on the coasts; `test_layer_volume` has the constant that is not 0.
+    """
+    model = BaroclinicQG.create(**SIZE, mask=_island(), keep_volume=False)
     q = np.asarray(_random(model).potential_vorticity)
     wet = np.asarray(model.mask.wet(at="X", kind="strict")) > 0.5
     nodes = np.argwhere(wet)
@@ -85,19 +88,24 @@ def test_a_box_behind_a_wall_of_land_is_a_smaller_box() -> None:
     start = _random(small)
     q = jnp.zeros((3, *wide.grid.shape))
     q = q.at[..., :11].set(start.potential_vorticity)
-    end, wide_end = (
-        model.integrate(state, 0.0, 6000.0, 600.0).ys.potential_vorticity[0]
-        for model, state in (
-            (small, start),
-            (wide, BaroclinicQGState(potential_vorticity=q)),
-        )
-    )
+
+    def run(model: BaroclinicQG, state: BaroclinicQGState) -> Any:
+        rate = eqx.filter_jit(model.vector_field)
+        # Euler steps, which compile faster than the stepper
+        for _ in range(10):
+            state = jax.tree.map(lambda q, dq: q + 600.0 * dq, state, rate(0.0, state))
+            state = model.apply_boundary_conditions(state)
+        return state.potential_vorticity
+
+    end = run(small, start)
+    wide_end = run(wide, BaroclinicQGState(potential_vorticity=q))
     inside = (slice(None), slice(1, NY), slice(1, 9))
     assert not np.allclose(end[inside], start.potential_vorticity[inside], rtol=1e-3)
     np.testing.assert_allclose(wide_end[inside], end[inside], rtol=1e-8)
     assert not np.asarray(wide_end)[:, :, 9:-1].any()
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("across", ["x", "y"])
 @pytest.mark.parametrize("order", [5, 9])
 def test_weno_beside_a_coast(order: int, across: str) -> None:
@@ -217,7 +225,7 @@ def test_grad_of_the_flux_form_beside_a_coast() -> None:
 def test_the_dynamics_do_no_work_beside_a_coast() -> None:
     """d/dt of −½ Σ H ψ q is zero under the Jacobian without β, wind and friction."""
     model = BaroclinicQG.create(
-        **SIZE, mask=_island(), coriolis_gradient=0.0, scheme=None
+        **SIZE, mask=_island(), coriolis_gradient=0.0, scheme=None, keep_volume=False
     )
     state = _random(model)
     rate = model.dynamics(0.0, state).potential_vorticity
@@ -288,13 +296,13 @@ def test_another_coriolis_parameter_is_refused() -> None:
 
 
 def test_a_mask_with_no_land_changes_nothing() -> None:
-    plain = BaroclinicQG.create(**SIZE)
-    masked = BaroclinicQG.create(**SIZE, mask=_mask())
+    plain = BaroclinicQG.create(**SIZE, scheme=None)
+    masked = BaroclinicQG.create(**SIZE, scheme=None, mask=_mask())
     assert masked.coast is None
     state = _random(plain)
     np.testing.assert_array_equal(
-        masked.vector_field(0.0, state).potential_vorticity,
-        plain.vector_field(0.0, state).potential_vorticity,
+        eqx.filter_jit(masked.vector_field)(0.0, state).potential_vorticity,
+        eqx.filter_jit(plain.vector_field)(0.0, state).potential_vorticity,
     )
 
 

@@ -1,9 +1,9 @@
-"""The PV inversion of a layered model in a basin with coasts."""
+"""The PV inversion of a layered model in a basin with coasts, and its waters."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Literal
+from typing import Any, Literal
 
 import einx
 import equinox as eqx
@@ -13,6 +13,160 @@ import numpy as np
 from gridax import CartesianCGrid2D, Mask2D
 from gridax.solvers import CapacitanceSolver, build_capacitance_solver
 from jaxtyping import Array, Bool, Float, Int
+from scipy import ndimage
+
+
+class Waters(eqx.Module):
+    """The pieces of water that land cuts apart, each of which keeps its own volume.
+
+    Two wet cells that share an edge or a corner are in one piece, so a node touches the
+    water of one piece at most.
+
+    Attributes:
+        area: The share of the four cells around each node that is water. It is one on
+            the free nodes, and the weight of the trapezoidal rule everywhere.
+        piece: The piece that each node touches, and any piece for a node that touches
+            none.
+        shore: The row and the column of one node on the walls or coasts of each piece.
+
+    Examples:
+        A strip of land across a basin of 6 x 4 cells:
+
+        >>> import numpy as np
+        >>> from sesmax_ocean._src.qg.coast import Waters
+        >>> cells = np.pad(np.ones((4, 6), bool), 1)
+        >>> cells[:, 3] = False
+        >>> waters = Waters.of(cells)
+        >>> waters.piece[1].tolist(), waters.area[1].tolist()
+        ([0, 0, 0, 1, 1, 1, 1, 1], [0.5, 1.0, 0.5, 0.5, 1.0, 1.0, 0.5, 0.0])
+    """
+
+    area: Float[Array, "y x"]
+    piece: Int[Array, "y x"]
+    shore: Int[Array, "piece 2"]
+
+    @classmethod
+    def of(cls, wet: np.ndarray) -> Waters:
+        """The waters of the wet cells of a grid, whose ring of ghosts is land."""
+        # the ring of ghosts lies outside the walls
+        wet = np.pad(np.asarray(wet, dtype=bool)[1:-1, 1:-1], 1)
+        labels, count = ndimage.label(wet, structure=np.ones((3, 3)))
+        # node (j, i) is the north-eastern corner of cell (j, i)
+        around = np.pad(labels, ((0, 1), (0, 1)))
+        corners = [around[:-1, :-1], around[1:, :-1], around[:-1, 1:], around[1:, 1:]]
+        piece = np.maximum.reduce(corners)
+        area = sum(corner > 0 for corner in corners) / 4.0
+        on_shore = (area > 0.0) & (area < 1.0)
+        shore = [
+            np.argwhere(on_shore & (piece == label))[:1]
+            for label in range(1, count + 1)
+        ]
+        # the ghosts behind the northern and eastern walls go with the walls
+        piece = np.pad(piece[:-1, :-1], ((0, 1), (0, 1)), mode="edge")
+        return cls(
+            area=jnp.asarray(area, dtype=float),
+            piece=jnp.asarray(np.maximum(piece - 1, 0)),
+            shore=jnp.asarray(np.concatenate(shore), dtype=int),
+        )
+
+    def integral(self, field: Float[Array, "mode y x"]) -> Float[Array, "mode piece"]:
+        """∫ dA of a field over each piece, in cells."""
+        totals = jnp.zeros((field.shape[0], self.shore.shape[0]), dtype=field.dtype)
+        return totals.at[:, self.piece].add(field * self.area.astype(field.dtype))
+
+    def everywhere(
+        self, numbers: Float[Array, "mode piece"]
+    ) -> Float[Array, "mode y x"]:
+        """The number of its piece at each node."""
+        return numbers[:, self.piece]
+
+    def on_the_shore(self, field: Float[Array, "mode y x"]) -> Float[Array, "mode y x"]:
+        """At each node, the value of ``field`` on the walls and coasts of its piece."""
+        return self.everywhere(field[:, self.shore[:, 0], self.shore[:, 1]])
+
+
+class WallSolution(eqx.Module):
+    """hₘ of each vertical mode: (∇² − f₀² λₘ) hₘ = 0, with hₘ = 1 on the walls.
+
+    It changes with f₀² λₘ alone, so the model keeps the one it was created with and
+    solves again only if those change.
+
+    Attributes:
+        values: hₘ.
+        lambdas: The f₀² λₘ it is for (1/m²).
+
+    Examples:
+        It is one on the walls, and falls to zero over a deformation radius:
+
+        >>> from sesmax_ocean.qg import BaroclinicQG
+        >>> walls = BaroclinicQG.create(nx=64, ny=64).walls
+        >>> float(walls.values[-1, 0, 32]), bool(walls.values[-1, 32, 32] < 1e-3)
+        (1.0, True)
+    """
+
+    values: Float[Array, "mode ..."]
+    lambdas: Float[Array, " mode"]
+
+
+def solve_walls(model: Any, lambdas: Float[Array, " mode"]) -> Float[Array, "mode ..."]:
+    """hₘ for ``lambdas``, from the solve of ``model`` with zero on the walls.
+
+    Examples:
+        The solve that a model does when it is created:
+
+        >>> from sesmax_ocean._src.qg.coast import solve_walls
+        >>> from sesmax_ocean.qg import BaroclinicQG
+        >>> model = BaroclinicQG.create(nx=16, ny=16)
+        >>> values = solve_walls(model, model.walls.lambdas)
+        >>> bool(abs(values - model.walls.values).max() < 1e-5)
+        True
+    """
+    # hₘ − 1 is zero on the walls, and (∇² − f₀² λₘ) (hₘ − 1) = f₀² λₘ
+    source = einx.multiply(
+        "mode, ... -> mode ...", lambdas, jnp.ones_like(model.y_offset)
+    )
+    return 1.0 + model._solve_modes(source, lambdas)
+
+
+@eqx.filter_custom_jvp
+def wall_solution(
+    model: Any, lambdas: Float[Array, " mode"]
+) -> Float[Array, "mode ..."]:
+    """hₘ for ``lambdas``: the one that ``model`` keeps, if it is for them.
+
+    Examples:
+        A shorter deformation radius holds the solution closer to the walls:
+
+        >>> from sesmax_ocean._src.qg.coast import wall_solution
+        >>> from sesmax_ocean.qg import BaroclinicQG
+        >>> model = BaroclinicQG.create(nx=16, ny=16)
+        >>> closer = wall_solution(model, 4.0 * model.walls.lambdas)
+        >>> bool(closer[-1, 1, 8] < model.walls.values[-1, 1, 8])
+        True
+    """
+    walls = model.walls
+    return jax.lax.cond(
+        jnp.all(lambdas == walls.lambdas),
+        lambda: walls.values.astype(lambdas.dtype),
+        lambda: solve_walls(model, lambdas).astype(lambdas.dtype),
+    )
+
+
+@wall_solution.def_jvp
+def _wall_solution_jvp(primals: tuple, tangents: tuple) -> tuple:
+    (model, lambdas), (_, dlambdas) = primals, tangents
+    homogeneous = wall_solution(model, lambdas)
+    if dlambdas is None:
+        return homogeneous, jnp.zeros_like(homogeneous)
+    # (∇² − λ) dh = h dλ, zero on the walls
+    source = einx.multiply("mode, mode ... -> mode ...", dlambdas, homogeneous)
+
+    def solve(source: Float[Array, "mode ..."]) -> Float[Array, "mode ..."]:
+        return model._solve_modes(source, lambdas)
+
+    # the jvp of a linear map, which JAX can transpose where it cannot the map
+    zero = jnp.zeros_like(source)
+    return homogeneous, jax.jvp(solve, (zero,), (source,))[1]
 
 
 class CoastInversion(eqx.Module):

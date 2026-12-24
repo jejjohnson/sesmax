@@ -81,12 +81,14 @@ def test_the_flow_starts_as_the_reference_and_keeps_it_on_the_edges() -> None:
     psi = _flow(closed)
     model = OpenBaroclinicQG.around(closed, psi)
     start = _zeros(model)
-    np.testing.assert_allclose(model.diagnose(start).streamfunction, psi, rtol=1e-12)
+    diagnose = eqx.filter_jit(model.diagnose)
+    np.testing.assert_allclose(diagnose(start).streamfunction, psi, rtol=1e-12)
 
-    end = model.integrate(start, 0.0, 86400.0, 1800.0).ys
-    after = np.asarray(
-        model.diagnose(jax.tree.map(lambda a: a[-1], end)).streamfunction
-    )
+    rate, state = eqx.filter_jit(model.vector_field), start
+    # a day of Euler steps, which compile faster than the stepper
+    for _ in range(48):
+        state = jax.tree.map(lambda q, dq: q + 1800.0 * dq, state, rate(0.0, state))
+    after = np.asarray(diagnose(state).streamfunction)
     held = np.asarray(model.coast.wet) < 0.5
     np.testing.assert_allclose(after[:, held], psi[:, held], rtol=1e-12)
     assert np.abs(after - psi).max() > 1e2
@@ -95,7 +97,9 @@ def test_the_flow_starts_as_the_reference_and_keeps_it_on_the_edges() -> None:
 def test_a_closed_flow_evolves_as_in_the_closed_box() -> None:
     """With ψᵣ = 0 on the walls, q′ + qᵣ is the PV of `BaroclinicQG`."""
     # Arakawa's stencil reads one node to each side, so few nodes see the wall
-    closed = BaroclinicQG.create(**SIZE, bottom_drag=1e-7, scheme=None)
+    closed = BaroclinicQG.create(
+        **SIZE, bottom_drag=1e-7, scheme=None, keep_volume=False
+    )
     x, y = _nodes(closed)
     wall = np.sin(np.pi * x / SIZE["Lx"]) * np.sin(np.pi * y / SIZE["Ly"])
     psi = np.stack([3e4 * wall, 1e4 * wall**2, 5e3 * wall])

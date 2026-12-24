@@ -87,7 +87,8 @@ class OpenBaroclinicQG(BaroclinicQG):
         """``model`` with its edges open to the flow of ``streamfunction``.
 
         Args:
-            model: The model in the closed box, with its coast, wind and friction.
+            model: The model in the closed box, with its coast, wind and friction. Its
+                ``keep_volume`` is left out, because water crosses the edges.
             streamfunction: ψᵣ of each layer (m²/s) at the nodes of ψ, the corners
                 x = i Δx and y = j Δy, on the whole array and on land too. Only its
                 differences matter to the flow within a layer, but the difference
@@ -119,8 +120,11 @@ class OpenBaroclinicQG(BaroclinicQG):
         def build(
             psi: Float[Array, "layer y x"], forcing: Float[Array, "layer y x"]
         ) -> OpenBaroclinicQG:
+            closed = {item.name: getattr(model, item.name) for item in fields(model)}
+            # water crosses the edges, so no layer keeps its volume
+            closed["walls"] = None
             return cls(
-                **{item.name: getattr(model, item.name) for item in fields(model)},
+                **closed,
                 reference_streamfunction=psi,
                 steady_forcing=forcing,
                 edge_damping=damping,

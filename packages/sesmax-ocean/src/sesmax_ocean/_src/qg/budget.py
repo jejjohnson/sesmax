@@ -76,9 +76,10 @@ def spectral_energy_budget(model: BaroclinicQG, state: PyTree) -> EnergyBudget:
     """The spectral energy budget of a layered QG state, with its residual.
 
     With q = ∇²ψ − f₀² A ψ and diag(H) A symmetric, the energy
-    E = −½ Σₖ (Hₖ/H) ∫ ψₖ qₖ dA has the rate ∂ₜE = −Σₖ (Hₖ/H) ∫ ψₖ ∂ₜqₖ dA, with
-    k the layer, Hₖ its depth and H the total depth. Each term of ∂ₜq is projected on
-    the sine modes of the basin, which vanish on the walls as ψ does (the
+    E = −½ Σₖ (Hₖ/H) ∫ ψ′ₖ qₖ dA has the rate ∂ₜE = −Σₖ (Hₖ/H) ∫ ψ′ₖ ∂ₜqₖ dA, with
+    k the layer, Hₖ its depth, H the total depth and ψ′ₖ = ψₖ − ψₖ(wall); the value on
+    the walls drops out because the volume of each layer is kept. Each term of ∂ₜq is
+    projected on the sine modes of the basin, which vanish on the walls as ψ′ does (the
     orthonormal DST-I (``gridax.solvers.dstn``) on the unknowns of the inversion), and
     the products are summed over rings of |κ|. The terms are those of
     ``BaroclinicQG.vector_field``, with its advection split in three by the
@@ -153,6 +154,9 @@ def spectral_energy_budget(model: BaroclinicQG, state: PyTree) -> EnergyBudget:
     potential_vorticity = values(state.potential_vorticity)
     # ψ from q, by the inversion of the PV
     streamfunction = model._invert_pv(potential_vorticity)
+    if model.keep_volume:
+        # with the PV of the walls, as the tendency has it
+        potential_vorticity = model._with_walls(potential_vorticity, streamfunction)
     # ζ = ∇²ψ
     relative_vorticity = model.ops.laplacian(streamfunction, at="T")
     planetary_vorticity = jnp.broadcast_to(model.beta_y, potential_vorticity.shape)
@@ -187,9 +191,11 @@ def spectral_energy_budget(model: BaroclinicQG, state: PyTree) -> EnergyBudget:
     weights = model.strat.H / einx.sum("[layer]", model.strat.H)
     # dA = Δx Δy
     area = model.grid.spacing("x") * model.grid.spacing("y")
-    # ψ̂, the DST-I of ψ on the unknowns of the inversion
+    # ψ′ = ψ − ψ(wall), zero on the walls
+    from_the_wall = streamfunction - model.waters.on_the_shore(streamfunction)
+    # ψ̂′, its DST-I on the unknowns of the inversion
     streamfunction_hat = dstn(
-        streamfunction[_INTERIOR], type=1, axes=(-2, -1), norm="ortho"
+        from_the_wall[_INTERIOR], type=1, axes=(-2, -1), norm="ortho"
     )
     wavenumber, ring = _rings(model, streamfunction_hat.shape[-2:])
 
@@ -197,20 +203,20 @@ def spectral_energy_budget(model: BaroclinicQG, state: PyTree) -> EnergyBudget:
         field: Float[Array, "layer y x"], factor: float
     ) -> Float[Array, " ring"]:
         field_hat = dstn(field[_INTERIOR], type=1, axes=(-2, -1), norm="ortho")
-        # (Hₖ/H) ψ̂ₖ
+        # (Hₖ/H) ψ̂′ₖ
         weighted = einx.multiply(
             "layer, layer y x -> layer y x", weights, streamfunction_hat
         )
-        # Σₖ (Hₖ/H) ψ̂ₖ f̂ₖ
+        # Σₖ (Hₖ/H) ψ̂′ₖ f̂ₖ
         product = einx.dot("layer y x, layer y x -> y x", weighted, field_hat)
         density = factor * area * product
         # the sum over the modes of each ring
         return jnp.zeros(wavenumber.shape).at[ring].add(density)
 
-    # ∂ₜE = −Σₖ (Hₖ/H) ∫ ψₖ ∂ₜqₖ dA, term by term
+    # ∂ₜE = −Σₖ (Hₖ/H) ∫ ψ′ₖ ∂ₜqₖ dA, term by term
     rates = {name: per_ring(term, -1.0) for name, term in terms.items()}
     rate = per_ring(tendency, -1.0)
-    # E = −½ Σₖ (Hₖ/H) ∫ ψₖ qₖ dA
+    # E = −½ Σₖ (Hₖ/H) ∫ ψ′ₖ qₖ dA
     energy = per_ring(potential_vorticity, -0.5)
     residual = rate - sum(rates.values())
     return EnergyBudget(

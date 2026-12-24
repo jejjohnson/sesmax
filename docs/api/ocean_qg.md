@@ -10,6 +10,14 @@ They differ from somax's beside land: no operation of gridax reads a dry cell, s
 
 `BaroclinicQG` advects q + βy in flux form with the face values of a `scheme`, by default `gridax.schemes.WENO(9, variant="z")`. In a run spec it is `scheme` in the `discretization`: `wenoz9` unless given, or `arakawa` for the Jacobian. The manifest records `"jacobian": "flux_form"` and the scheme. Behind a wall the scheme reads the odd reflection of ψ and q, so it keeps its order up to the walls. A flux with an upwinded scheme conserves neither energy nor enstrophy: it damps the PV at the grid scale, which Arakawa's Jacobian leaves to the viscosity. On cells of 31 km, with a viscosity of 15 m²/s, the three-layer double gyre fills with noise under the Jacobian and stays smooth under WENO, with about half the kinetic energy. On the same states WENO-Z of order 9 removes about 40 % less energy than order 5, and a step takes about a third longer; order 7 removes as much as order 5. Behind a coast inside the grid the scheme reads the total PV reflected the same way, along the normal of each face, so a straight coast gives the fluxes of a wall, and what lies behind the land has no effect. The exception is two lands with a strait between them that are together narrower than about twice the stencil.
 
+## The volume of the layers
+
+`BaroclinicQG` and `BaroclinicMeshQG` keep the volume of every layer. An interface lies $f_0 (\psi_{k+1} - \psi_k) / g'_{k+1}$ above its depth at rest, so the volumes hold only if the integral of each $\psi_{k+1} - \psi_k$ does. The inversion therefore lets ψ take one value per layer on all the walls, coasts and islands of a connected piece of water, which changes in time, as MQGeometry does ([Thiry et al., 2024](https://doi.org/10.5194/gmd-17-1749-2024)); no water crosses them. With ψ = 0 there instead, a wind whose curl has one sign fills or drains the top layer: in a single cyclonic gyre of 4000 km on cells of 31 km the upper interface rises by 43 m on average in two years, and the kinetic energy is about a ninth of what it is with the volumes kept. The two halves of a symmetric double gyre cancel, and it changes little.
+
+`create(keep_volume=False)`, or `keep_volume: false` in the `model.params` of a run spec, has ψ = 0 on the walls. It is to repeat an older run. A model with [open edges](#open-edges) never keeps the volumes, because water crosses its edges.
+
+ψ has the same value on an island as on the mainland, so no water flows on balance between the two. A circulation condition for each island is not there yet.
+
 ## Open edges
 
 `OpenBaroclinicQG.around(model, streamfunction)` opens the box of a `BaroclinicQG` to a flow that crosses its edges, such as the ocean of one real day. It writes $\psi = \psi_r + \psi'$ and $q = q_r + q'$ around that reference flow and steps $q'$ with the full advection. $\psi'$ is zero on the edges and the coasts, so the inversion of the closed box serves unchanged, and the current enters and leaves where it did in the reference for the whole run. `balanced` adds a steady tendency that holds a mean flow in place, and `edge_rate` damps $q'$ in a rim along the edges.
@@ -28,7 +36,7 @@ Persistence is the first map unchanged, and the fade relaxes it to the mean of m
 
 ## The spectral energy budget
 
-`spectral_energy_budget(model, state)` splits the energy of a layered QG state, `E = -(1/2) Σₖ (Hₖ/H) ∫ ψₖ qₖ dA`, over rings of wavenumber, and says how fast each term of the tendency changes each ring: the kinetic and potential energy carried across scales by the Jacobian, the Rossby waves, the wind, the bottom drag and the lateral viscosity. With a `scheme` there is one more term, what that scheme does beyond Arakawa's Jacobian. The basin has walls, so the transform is the sine transform on which the PV inversion works (DST-I, `gridax.solvers.dstn`), not the periodic Fourier transform of pyqg or of diagnostix's spectra.
+`spectral_energy_budget(model, state)` splits the energy of a layered QG state, `E = -(1/2) Σₖ (Hₖ/H) ∫ (ψₖ - ψₖ(wall)) qₖ dA`, over rings of wavenumber, and says how fast each term of the tendency changes each ring: the kinetic and potential energy carried across scales by the Jacobian, the Rossby waves, the wind, the bottom drag and the lateral viscosity. With a `scheme` there is one more term, what that scheme does beyond Arakawa's Jacobian. The basin has walls, so the transform is the sine transform on which the PV inversion works (DST-I, `gridax.solvers.dstn`), not the periodic Fourier transform of pyqg or of diagnostix's spectra.
 
 `residual` is the rate from the model's whole tendency minus the sum of the named terms. It is round-off, measured at 5e-16 of the largest term of a ring on a random two-layer state, and the tests bound it at 1e-14. `imbalance` is the net rate over the sum of the terms' magnitudes; how small it must be for a run to count as equilibrated has not been measured yet, so no threshold is set.
 
@@ -40,7 +48,7 @@ Persistence is the first map unchanged, and the fade relaxes it to the mean of m
 |---|---|---|
 | Inversion, per vertical mode | a sine transform | a sparse LU, factorised once |
 | Advection | Arakawa's Jacobian, which keeps the energy and the enstrophy, or for `BaroclinicQG` a WENO flux by default | the centred flux of q + βy through the median dual, which keeps the total PV and its square; the energy only as the mesh is refined |
-| Coast | ψ = 0, q = 0 on the four walls | ψ = 0, q = 0 along the coastline and the islands |
+| Coast | free slip on the four walls | free slip along the coastline and the islands |
 
 A one-layer double gyre in a square basin of 1000 km, spun up from rest for 360 days with a step of 30 minutes, gives this kinetic energy against a grid of 128²:
 
