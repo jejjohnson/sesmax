@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, Literal
 
 import einx
 import equinox as eqx
@@ -12,7 +12,7 @@ import jax.numpy as jnp
 import numpy as np
 from gridax import CartesianCGrid2D, Mask2D
 from gridax.solvers import CapacitanceSolver, build_capacitance_solver
-from jaxtyping import Array, Float, Int
+from jaxtyping import Array, Bool, Float, Int
 from scipy import ndimage
 
 
@@ -244,6 +244,104 @@ class CoastInversion(eqx.Module):
             "the stratification the model was created with; create it again",
         )
         return _solve(frozen.solvers, q, lambdas)
+
+
+def through_the_coasts(
+    field: Float[Array, "layer y x"],
+    wet: Bool[Array, "y x"],
+    axis: Literal["x", "y"],
+) -> tuple[tuple[Float[Array, "layer y x"], ...], Bool[Array, "y x"]]:
+    """``field`` continued from the water through its coasts, along one axis.
+
+    Along a line of the grid the water comes in stretches, each between two coast
+    nodes a and b. A field is odd about a free-slip coast, about its own value there:
+    f(b + k) = 2 f(b) − f(b − k), and the same at a, as often as it takes. A flux
+    should read the continuation of the stretch it is in, whatever lies behind the
+    land, and the continuations of neighbours overlap. So there are two fields, for
+    the even and for the odd stretches of each line, and a node outside the stretches
+    of a field takes the continuation of the nearest one. The two axes differ behind
+    a corner of the coast, so a flux takes the one it is normal to.
+
+    A stencil in one stretch still reads another of the same field if the land and
+    water between the two is narrower than twice what the stencil reads over a coast.
+
+    Args:
+        field: The field on the nodes. What it holds on land behind the coast nodes is
+            not used.
+        wet: The nodes that touch no dry cell. The first and the last of a line are dry.
+        axis: The axis to continue along, ``"x"`` or ``"y"``.
+
+    Returns:
+        The two fields, equal to ``field`` on their own stretches and the coast nodes
+        of those, and whether the face between a node and the next one along the axis
+        is in an odd stretch.
+
+    Examples:
+        Water on the nodes 1 and 2, with the coast on the nodes 0 and 3:
+
+        >>> import jax.numpy as jnp
+        >>> from sesmax_ocean._src.qg.coast import through_the_coasts
+        >>> wet = jnp.array([[False, True, True, False, False, False]])
+        >>> field = jnp.array([[[0.0, 5.0, 2.0, 1.0, 9.0, 9.0]]])
+        >>> (_, first), odd = through_the_coasts(field, wet, "x")
+        >>> first[0, 0].tolist()
+        [0.0, 5.0, 2.0, 1.0, 0.0, -3.0]
+        >>> odd[0, :3].tolist()
+        [True, True, True]
+    """
+    # a line along x is a row, and the layers come first in the field
+    line = 0 if axis == "x" else 1
+    fields, is_odd = jax.vmap(
+        _continued_line, in_axes=(line + 1, line), out_axes=(line + 1, line)
+    )(field, wet)
+    # without the barrier XLA does this again for every node a stencil reads, which
+    # makes the flux form of WENO 9 three times slower on a CPU
+    return jax.lax.optimization_barrier(fields), is_odd
+
+
+def _continued_line(
+    field: Float[Array, "layer node"], wet: Bool[Array, " node"]
+) -> tuple[tuple[Float[Array, "layer node"], ...], Bool[Array, " node"]]:
+    """`through_the_coasts` of one line of the grid."""
+    size = wet.size
+    here = jnp.arange(size)
+    is_first = wet & ~jnp.pad(wet, (1, 0))[:-1]
+    is_last = wet & ~jnp.pad(wet, (0, 1))[1:]
+    # the stretches of a line are 1, 2, …
+    odd = jnp.cumsum(is_first) % 2 == 1
+
+    def last(marked: Bool[Array, " node"]) -> Int[Array, " node"]:
+        """The last marked node up to here, or −1."""
+        return jax.lax.cummax(jnp.where(marked, here, -1))
+
+    def following(marked: Bool[Array, " node"]) -> Int[Array, " node"]:
+        """The first marked node from here on, or ``size``."""
+        return jax.lax.cummin(jnp.where(marked, here, size), reverse=True)
+
+    def continued(own: Bool[Array, " node"]) -> Float[Array, "layer node"]:
+        # the coast nodes of the stretch before the node, or the one it is in, and of
+        # the one after it
+        start, end = last(own & is_first) - 1, last(own) + 1
+        next_start, next_end = following(own) - 1, following(own & is_last) + 1
+        is_before, is_after = end > 0, next_start < size - 1
+        nearer = is_before & (~is_after | (here - end <= next_start - here)) & ~own
+        exists = is_before | is_after
+        # the coast nodes of the nearest stretch; any two nodes if there is none
+        low = jnp.where(exists, jnp.where(nearer | own, start, next_start), 0)
+        high = jnp.where(exists, jnp.where(nearer, end, next_end), 1)
+        # how many whole stretches the node is beyond the start of this one
+        folds, offset = jnp.divmod(here - low, high - low)
+        is_mirrored = folds % 2 == 1
+        first, final = field[:, low], field[:, high]
+        inner = field[:, jnp.where(is_mirrored, high - offset, low + offset)]
+        # f(b + k) = 2 f(b) − f(b − k), and f rises by 2 (f(b) − f(a)) in two stretches
+        rise = (folds - is_mirrored) * (final - first)
+        value = jnp.where(is_mirrored, 2.0 * final - inner, inner) + rise
+        return jnp.where(exists, value, field)
+
+    # the face after a node is in the stretch of the one of its two nodes that is wet
+    is_odd = jnp.where(wet, odd, jnp.pad(odd, (0, 1))[1:])
+    return (continued(wet & ~odd), continued(wet & odd)), is_odd
 
 
 def _each_mode(
