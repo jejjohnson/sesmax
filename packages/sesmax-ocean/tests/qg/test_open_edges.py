@@ -94,6 +94,23 @@ def test_the_flow_starts_as_the_reference_and_keeps_it_on_the_edges() -> None:
     assert np.abs(after - psi).max() > 1e2
 
 
+@pytest.mark.parametrize("coast", [False, True])
+def test_the_state_of_a_flow_has_that_flow(coast: bool) -> None:
+    """The inversion of ``state_of`` gives ψ back, and ψᵣ on the edges and the land."""
+    closed = BaroclinicQG.create(**SIZE, mask=_coast() if coast else None)
+    model = OpenBaroclinicQG.around(closed, _flow(closed))
+    wanted = 1.3 * _flow(closed) + 500.0
+    psi = np.asarray(model.diagnose(model.state_of(wanted)).streamfunction)
+    ny, nx = NY + 1, NX + 1
+    held = np.zeros(closed.grid.shape, dtype=bool)
+    held[0], held[ny - 1], held[:, 0], held[:, nx - 1] = True, True, True, True
+    if coast:
+        held |= np.asarray(closed.coast.wet) < 0.5
+    expected = np.where(held, _flow(closed), wanted)
+    # round-off, against a streamfunction of 4e4 m²/s
+    np.testing.assert_allclose(psi[:, :ny, :nx], expected[:, :ny, :nx], atol=1e-6)
+
+
 def test_a_closed_flow_evolves_as_in_the_closed_box() -> None:
     """With ψᵣ = 0 on the walls, q′ + qᵣ is the PV of `BaroclinicQG`."""
     # Arakawa's stencil reads one node to each side, so few nodes see the wall

@@ -36,9 +36,10 @@ class OpenBaroclinicQG(BaroclinicQG):
     viscosity acts on q′ alone.
 
     The potential vorticity of a state is the departure q′, so zeros start the model
-    from the reference flow. On the edges and the coasts ψ and q stay those of the
-    reference for the whole run, so a current that crosses an edge keeps the place and
-    the strength it had there: a run is good for as long as the edges are far away.
+    from the reference flow, and `state_of` gives the state of another one. On the edges
+    and the coasts ψ and q stay those of the reference for the whole run, so a current
+    that crosses an edge keeps the place and the strength it had there: a run is good
+    for as long as the edges are far away.
     ``diagnose`` gives the ψ and the velocities of the whole flow, and the
     enstrophy of q′.
 
@@ -143,12 +144,42 @@ class OpenBaroclinicQG(BaroclinicQG):
 
     @property
     def reference_vorticity(self) -> Float[Array, "layer y x"]:
-        """qᵣ = (∇² − f₀² A) ψᵣ (1/s), that of the nearest node inside on the edges.
+        """qᵣ = (∇² − f₀² A) ψᵣ (1/s), that of the nearest node inside on the edges."""
+        return self._vorticity_of(self.reference_streamfunction)
+
+    def state_of(
+        self, streamfunction: Float[ArrayLike, "layer y x"]
+    ) -> BaroclinicQGState:
+        """The state whose flow is ``streamfunction``, to start from another flow.
+
+        q′ = (∇² − f₀² A) (ψ − ψᵣ), the inverse of the inversion. ψ is that of the
+        reference on the edges and the coasts, whatever ``streamfunction`` is there: if
+        the two differ one node inside, even by a constant, the flow has a jet there.
+
+        Args:
+            streamfunction: ψ of each layer (m²/s), as for `around`.
+
+        Raises:
+            ConfigurationError: If it has another shape than a layered field of the
+                model.
+        """
+        shape = self.reference_streamfunction.shape
+        psi = _layered("streamfunction", streamfunction, shape)
+        departure = self.apply_boundary_conditions(
+            BaroclinicQGState(potential_vorticity=psi - self.reference_streamfunction)
+        ).potential_vorticity
+        return self.apply_boundary_conditions(
+            BaroclinicQGState(potential_vorticity=self._vorticity_of(departure))
+        )
+
+    def _vorticity_of(
+        self, psi: Float[Array, "layer y x"]
+    ) -> Float[Array, "layer y x"]:
+        """(∇² − f₀² A) ψ, that of the nearest node inside on the edges.
 
         The inverse of the inversion of `BaroclinicQG`, with its modes and its
         Laplacian. The Laplacian needs a node on each side, which an edge does not have.
         """
-        psi = self.reference_streamfunction
         # f₀² A ψ = f₀² C_ml Λ C_lm ψ
         amplitudes = einx.multiply(
             "mode, mode y x -> mode y x",
