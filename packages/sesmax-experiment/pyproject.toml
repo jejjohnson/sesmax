@@ -72,6 +72,11 @@ sim = [
     "xarray>=2026.4.0",
     "zarr>=3.1.6",
 ]
+# The pictures of a stored run, ``sesmax_experiment.sim.draw_run``, with [sim].
+figures = [
+    "matplotlib>=3.11.2",
+    "pillow>=12.0",
+]
 
 [project.scripts]
 sesmax-experiment = "sesmax_experiment._src.sim.launch:main"
