@@ -83,6 +83,15 @@ On the four satellites of the 2020a challenge, in float64 on four cores, a daily
 
 `back_and_forth` is the back-and-forth nudging of Auroux and Blum: the model runs over a window forth, back and forth again, and after each step `gridded_pulls` draw it to the passes of the satellites within `fade` of that time. The model is any `Nudgeable`, such as [`SeaLevelQG`](ocean_qg.md), whose edges follow the maps of an optimal interpolation. The taper of the pulls is $\cos^2$ by default; filterax's `localization_matrix` holds the one of Gaspari and Cohn.
 
+`CovariancePull` replaces the gain by a covariance. It takes the misfit of all the points of a step as the data of a small optimal interpolation, $\delta x = K_{*S} (K_{SS} + \rho^2 I)^{-1} r$, so its two numbers have a meaning: the width of the errors of the model, and the variance of the noise over that of those errors.
+
+```python
+nudged = CovariancePull(model, model.domain.coords_axis, kl.RBF(lengthscale=60e3), noise=0.3)
+path = back_and_forth(nudged, start, pass_pulls(tracks, times), dt=dt)
+```
+
+Use it when you can say how wide the errors of the model are, or can tune the width on a made-up ocean: it reaches the nodes beside a track, and it gave the smaller error on the three made-up oceans that we tried (6.0 against 6.7 mm on average, each at its best of nine settings on those same oceans). `gridded_pulls` need no covariance, cost less where a step has thousands of points, and leave the spread away from a track to the `nudged` of the model.
+
 `dynamic_interpolation` is DYMOST (Ubelmann et al.): one map, at the middle of a few weeks, that the model run both ways carries to every point. The model is trusted less and less away from that time, and `unresolved_covariance` is the covariance of what it leaves out. The formula of the paper for it, as we read it, is not a covariance at the paper's own 15 and 14 days; this one has the same variance and always is.
 
 ```python

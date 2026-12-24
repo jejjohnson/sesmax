@@ -30,7 +30,7 @@ from gaussx_infer import (
 )
 from gaussx_linalg import masked_obs_covariance
 from jax.flatten_util import ravel_pytree
-from jaxtyping import Array, ArrayLike, Bool, Float, PyTree, ScalarLike
+from jaxtyping import Array, ArrayLike, Bool, Float, Int, PyTree, ScalarLike
 
 from sesmax_experiment._src.problem.observations import PointObservations
 
@@ -141,7 +141,7 @@ def optimal_interpolation(
         for each in sets
     ]
     # every solve has the size of the largest, so it compiles once
-    size = max(1, *(len(rows) for rows in near)) if near else 1
+    padded, held = padded_rows(near)
 
     points = jnp.concatenate([observations.times[:, None], observations.coords], axis=1)
     variance = jnp.broadcast_to(observations.std, observations.values.shape) ** 2
@@ -157,22 +157,33 @@ def optimal_interpolation(
         )
     maps = np.zeros((len(days), len(targets)), dtype=points.dtype)
     row = 0
-    for each, rows in zip(sets, near, strict=True):
-        if len(rows) > 0:
-            held = np.arange(size) < len(rows)
-            padded = np.where(held, np.resize(rows, size), 0)
-            sources = points[padded]
-            solved = _solved(
+    for each, rows, some in zip(sets, padded, held, strict=True):
+        if some.any():
+            sources = points[rows]
+            solution = solved(
                 kernel,
                 sources,
-                observations.values[padded],
-                variance[padded],
-                jnp.asarray(held),
+                observations.values[rows],
+                variance[rows],
+                jnp.asarray(some),
+                "optimal_interpolation",
             )
             for offset, time in enumerate(clock[row : row + len(each)]):
-                maps[row + offset] = _read(kernel, targets, time, sources, solved)
+                maps[row + offset] = _read(kernel, targets, time, sources, solution)
         row += len(each)
     return maps
+
+
+def padded_rows(
+    rows: Sequence[Int[np.ndarray, " _"]],
+) -> tuple[Int[np.ndarray, "set row"], Bool[np.ndarray, "set row"]]:
+    """Sets of row numbers as one array, padded with the row 0, and which are held."""
+    size = max((1, *(len(each) for each in rows)))
+    held = np.arange(size) < np.array([len(each) for each in rows], dtype=int)[:, None]
+    index = np.zeros(held.shape, dtype=int)
+    if held.any():
+        index[held] = np.concatenate(rows)
+    return index, held
 
 
 def observed_covariance(
@@ -189,23 +200,24 @@ def observed_covariance(
 
 
 @eqx.filter_jit
-def _solved(
+def solved(
     kernel: kl.AbstractKernel,
     sources: Float[Array, "source coord"],
     values: Float[Array, " source"],
     variance: Float[Array, " source"],
     held: Bool[Array, " source"],
+    name: str,
 ) -> PredictionCache:
-    """The solution of (K + σ_ε² I) c = y, zero on the rows that only pad."""
+    """The solution of (K + σ_ε² I) c = y for ``name``, zero on the rows that pad."""
     cache = build_prediction_cache(
         observed_covariance(kernel, sources, variance, held),
         jnp.where(held, values, 0.0),
     )
     # without the N × N matrix and its factor, which the mean does not need
-    return PredictionCache(alpha=_finite(cache.alpha, "optimal_interpolation"))
+    return PredictionCache(alpha=finite(cache.alpha, name))
 
 
-def _finite(solution: Array, name: str) -> Array:
+def finite(solution: Array, name: str) -> Array:
     """The solution, or an error if the covariance had no Cholesky factor."""
     return eqx.error_if(
         solution,
@@ -409,10 +421,13 @@ class Reversible(Protocol):
 class Nudgeable(Reversible, Protocol):
     """A model that runs both ways and takes a pull, such as `SeaLevelQG`."""
 
-    def nudged(
-        self, state: PyTree, weight: Float[Array, "y x"], target: Float[Array, "y x"]
-    ) -> PyTree:
-        """The state after the pull ``target − weight · x`` on its map x."""
+    def nudged(self, state: PyTree, *pull: Any) -> PyTree:
+        """The state after the pull of one step.
+
+        ``pull`` is what the pulls hold at the step, in the order of their fields:
+        ``weight`` and ``target`` for `GriddedPulls`, where the pull on the map x is
+        ``target − weight · x``.
+        """
         ...
 
 
@@ -420,7 +435,7 @@ class Nudgeable(Reversible, Protocol):
 def back_and_forth(
     model: Nudgeable,
     start: PyTree,
-    pulls: GriddedPulls,
+    pulls: PyTree,
     *,
     dt: float,
     t0: float = 0.0,
@@ -440,7 +455,9 @@ def back_and_forth(
     Args:
         model: The model, `Nudgeable`.
         start: The first guess of the state at ``t0``.
-        pulls: The pulls at the steps t₀, t₀ + Δt, …, K + 1 of them.
+        pulls: The pulls at the steps t₀, t₀ + Δt, …, K + 1 of them: `gridded_pulls`, or
+            `pass_pulls` where the model is a `CovariancePull`. Any tree of arrays with
+            the steps on their leading axes will do that ``model.nudged`` takes.
         dt: Δt, the length of a step.
         t0: The start of the window.
         sweeps: How many forward runs.
@@ -458,10 +475,11 @@ def back_and_forth(
     """
     if sweeps < 1:
         raise ValueError(f"back_and_forth: sweeps must be positive, not {sweeps}")
-    steps = jnp.arange(1, len(pulls.weight))
+    fields = jax.tree.leaves(pulls)
+    steps = jnp.arange(1, len(fields[0]))
 
     def pulled(state: PyTree, step: Any) -> PyTree:
-        return model.nudged(state, pulls.weight[step], pulls.target[step])
+        return model.nudged(state, *(field[step] for field in fields))
 
     def forth(state: PyTree, step: Any) -> tuple[PyTree, PyTree]:
         moved = model.step(state, dt, t0=t0 + (step - 1) * dt)
@@ -706,7 +724,7 @@ def dynamic_interpolation(
             # y − h(w_g) + J w_g
             (observed - predicted + push(guess)).astype(noise.dtype),
         )
-        mean = _finite(fitted.mean, "dynamic_interpolation")
+        mean = finite(fitted.mean, "dynamic_interpolation")
         return mean.astype(guess.dtype), None
 
     fitted, _ = jax.lax.scan(solved, guess.astype(std.dtype), length=iterations)
