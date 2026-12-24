@@ -440,6 +440,7 @@ def back_and_forth(
     dt: float,
     t0: float = 0.0,
     sweeps: int = 2,
+    return_increments: bool = False,
 ) -> PyTree:
     """Run a window forth and back under a pull to the tracks, and return the maps.
 
@@ -461,10 +462,13 @@ def back_and_forth(
         dt: Δt, the length of a step.
         t0: The start of the window.
         sweeps: How many forward runs.
+        return_increments: Whether to return the pulls of the last forward run too.
 
     Returns:
         The K + 1 states of the last forward run, on a new leading axis. The first is
-        where the last backward run ended.
+        where the last backward run ended. With ``return_increments``, a pair: those
+        states, and what the pull added to the state after each of the K steps, whose
+        `mean_correction` shows what the model leaves out.
 
     Raises:
         ValueError: If ``sweeps`` is not positive.
@@ -484,19 +488,20 @@ def back_and_forth(
     def forth(state: PyTree, step: Any) -> tuple[PyTree, PyTree]:
         moved = model.step(state, dt, t0=t0 + (step - 1) * dt)
         state = pulled(moved, step)
-        return state, state
+        return state, (state, jax.tree.map(jnp.subtract, state, moved))
 
     def back(state: PyTree, step: Any) -> tuple[PyTree, None]:
         moved = model.step_back(state, dt, t0=t0 + step * dt)
         return pulled(moved, step - 1), None
 
     for sweep in range(sweeps):
-        end, path = jax.lax.scan(forth, start, steps)
+        end, (path, increments) = jax.lax.scan(forth, start, steps)
         if sweep + 1 < sweeps:
             start, _ = jax.lax.scan(back, end, steps, reverse=True)
-    return jax.tree.map(
+    path = jax.tree.map(
         lambda first, rest: jnp.concatenate([first[None], rest]), start, path
     )
+    return (path, increments) if return_increments else path
 
 
 # --- dynamic interpolation ---

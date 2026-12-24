@@ -29,7 +29,9 @@ from sesmax_experiment.mapping import (
     CovariancePull,
     back_and_forth,
     dynamic_interpolation,
+    explained_by,
     gridded_pulls,
+    mean_correction,
     optimal_interpolation,
     pass_pulls,
 )
@@ -326,13 +328,17 @@ def test_one_map_carried_by_the_model_explains_the_tracks() -> None:
     assert float(jnp.std(left)) < 0.3 * float(jnp.std(start))
 
 
-def _free_twin(seed: int) -> tuple[SeaLevelQG, Any, Any]:
+def _with_beta(model: SeaLevelQG, beta: float) -> SeaLevelQG:
+    return eqx.tree_at(lambda m: m.box.consts.coriolis_gradient, model, beta)
+
+
+def _free_twin(seed: int, beta: float = 0.0) -> tuple[SeaLevelQG, Any, Any]:
     """The model without a flux, a truth that it makes, and tracks across it.
 
     The truth starts as the jet with six eddies, which a map of the jet leaves out.
     """
     rng = np.random.default_rng(seed)
-    model = eqx.tree_at(lambda m: m.flux, _model(), None)
+    model = _with_beta(eqx.tree_at(lambda m: m.flux, _model(), None), beta)
     y, x = np.meshgrid(*model.domain.coords_axis, indexing="ij")
     start = model.background(0.0, model.grid)
     signs, places = rng.choice([-0.12, 0.12], 6), rng.uniform(1e5, 5e5, (6, 2))
@@ -386,3 +392,48 @@ def test_a_pull_with_a_covariance_beats_one_with_a_gain() -> None:
     without = error(jnp.stack([model.background(time, model.grid) for time in times]))
     assert error(by_covariance.sea_level) < 0.95 * error(by_gain.sea_level)
     assert error(by_covariance.sea_level) < 0.2 * without
+
+
+@pytest.mark.integration
+def test_the_mean_correction_shows_a_beta_that_the_model_lacks() -> None:
+    """Nudging, on three oceans of five days, with a β five times that of 40° N.
+
+    With the β of 40° N the correlations were 0.68, 0.58 and -0.01, against 0.50, 0.14
+    and -0.26 for the right model: five days of six eddies are then too short to tell.
+    """
+    beta = 1e-10
+    times = BLOCK * np.arange(4 * DAYS + 1)
+
+    axes = _model().domain.coords_axis
+
+    @eqx.filter_jit
+    def explained(model: SeaLevelQG, seen: Any, start: Any) -> Any:
+        path, increments = back_and_forth(
+            CovariancePull(model, axes, kl.RBF(lengthscale=6e4), 0.3),
+            SeaLevelQGState(sea_level=start),
+            seen,
+            dt=BLOCK,
+            return_increments=True,
+        )
+        with_it, without = _with_beta(model, beta), _with_beta(model, 0.0)
+
+        def drift(state: Any, time: Any) -> Any:
+            """What β adds to the sea level in a block, per second."""
+            ends = [m.step(state, BLOCK, t0=time).sea_level for m in (with_it, without)]
+            return (ends[0] - ends[1]) / BLOCK
+
+        starts = jax.tree.map(lambda leaf: leaf[:-1], path)
+        process = jnp.mean(jax.vmap(drift)(starts, jnp.asarray(times[:-1])), axis=0)
+        mean = mean_correction(increments.sea_level, BLOCK)
+        return explained_by(mean, process, rim=5).correlation
+
+    found = {"without": [], "right": []}
+    for seed in range(3):
+        model, seen, truth = _free_twin(seed, beta)
+        pulls = pass_pulls(seen, times)
+        for name, each in (("without", _with_beta(model, 0.0)), ("right", model)):
+            each = _with_beta(each, jnp.asarray(each.box.consts.coriolis_gradient))
+            found[name].append(float(explained(each, pulls, truth[0])))
+    # 0.87, 0.92 and 0.62 against 0.49, 0.07 and -0.23
+    assert np.mean(found["without"]) > 0.7, found
+    assert abs(np.mean(found["right"])) < 0.3, found
