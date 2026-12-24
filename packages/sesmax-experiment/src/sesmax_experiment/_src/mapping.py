@@ -20,7 +20,7 @@ import kernellib as kl
 import lineax as lx
 import numpy as np
 from functax.basis.local import raised_cosine
-from functax.geometry import Axis, Points, RectilinearGrid
+from functax.geometry import Axis, Points, RectilinearGrid, pairwise_distance
 from functax.interp import Binning
 from gaussx_infer import (
     PredictionCache,
@@ -74,7 +74,8 @@ def optimal_interpolation(
 
     The matrix and its factor are N × N, so ``reach`` sets the memory: 8000 points take
     1 GB in double precision, which this solve needs when σ_ε is small beside the
-    field.
+    field. In single precision, put the origin of the points near the map if the kernel
+    is not stationary, because kernellib takes distances from products of coordinates.
 
     Args:
         observations: The points. Their ``observable`` is what is mapped, and the rows
@@ -95,6 +96,8 @@ def optimal_interpolation(
 
     Raises:
         ValueError: If ``group`` is not positive or the times do not increase.
+        EquinoxRuntimeError: If a solve fails, as with two points at one place and
+            time and no error.
 
     Examples:
         A field that forgets over 100 km and 7 days, seen once at the origin on day 3:
@@ -142,6 +145,15 @@ def optimal_interpolation(
     points = jnp.concatenate([observations.times[:, None], observations.coords], axis=1)
     variance = jnp.broadcast_to(observations.std, observations.values.shape) ** 2
     targets = jnp.asarray(places, points.dtype)
+    clock = np.asarray(days, points.dtype)
+    if kernel.is_stationary and valid.any():
+        # near the origin, where products of coordinates keep the digits of a lag
+        centre = np.asarray(points)[valid].mean(axis=0)
+        points, targets, clock = (
+            points - centre,
+            targets - centre[1:],
+            clock - centre[0],
+        )
     maps = np.zeros((len(days), len(targets)), dtype=points.dtype)
     row = 0
     for each, rows in zip(sets, near, strict=True):
@@ -156,7 +168,7 @@ def optimal_interpolation(
                 variance[padded],
                 jnp.asarray(held),
             )
-            for offset, time in enumerate(each):
+            for offset, time in enumerate(clock[row : row + len(each)]):
                 maps[row + offset] = _read(kernel, targets, time, sources, solved)
         row += len(each)
     return maps
@@ -178,7 +190,17 @@ def _solved(
         masked_obs_covariance(noisy, held), jnp.where(held, values, 0.0)
     )
     # without the N × N matrix and its factor, which the mean does not need
-    return PredictionCache(alpha=cache.alpha)
+    return PredictionCache(alpha=_finite(cache.alpha, "optimal_interpolation"))
+
+
+def _finite(solution: Array, name: str) -> Array:
+    """The solution, or an error if the covariance had no Cholesky factor."""
+    return eqx.error_if(
+        solution,
+        ~jnp.all(jnp.isfinite(solution)),
+        f"{name}: the solve failed. The covariance of the points is singular at this "
+        "precision, or a value is not finite; larger errors or double precision help.",
+    )
 
 
 @eqx.filter_jit
@@ -549,6 +571,8 @@ def dynamic_interpolation(
     Raises:
         ValueError: If ``iterations`` is not positive, or ``reference`` is not one of
             the times.
+        EquinoxRuntimeError: If a solve fails, as with more points than modes and no
+            error.
 
     References:
         Ubelmann, C., Cornuelle, B. and Fu, L.-L. (2016). Dynamic mapping of along-track
@@ -574,6 +598,8 @@ def dynamic_interpolation(
     lags = dt * (jnp.arange(count) - reference) / fade
     trust = jnp.exp(-(lags**2))
 
+    # not sesmax_core's rollout, whose clock turns a state in single precision into
+    # double where the points are in double
     def later(state: PyTree, step: Any) -> tuple[PyTree, PyTree]:
         moved = model.step(state, dt, t0=t0 + step * dt)
         return moved, moved
@@ -614,7 +640,8 @@ def dynamic_interpolation(
             # y − h(w_g) + J w_g
             (observed - predicted + push(guess)).astype(noise.dtype),
         )
-        return fitted.mean.astype(guess.dtype), None
+        mean = _finite(fitted.mean, "dynamic_interpolation")
+        return mean.astype(guess.dtype), None
 
     fitted, _ = jax.lax.scan(solved, jnp.zeros_like(std), length=iterations)
     return states(fitted)
@@ -654,12 +681,8 @@ def blend_places(
         >>> print(blend_places(centers, maps, places, 2.0).round(6))
         [1. 2. 3.]
     """
-    middles, points = np.asarray(centers), np.asarray(places)
-    square = sum(
-        np.subtract.outer(middles[:, dim], points[:, dim]) ** 2
-        for dim in range(points.shape[1])
-    )
-    weights = np.asarray(raised_cosine(np.sqrt(square) / radius))
+    apart = pairwise_distance(Points(jnp.asarray(centers)), Points(jnp.asarray(places)))
+    weights = np.asarray(raised_cosine(apart / radius))
     total = weights.sum(axis=0)
     if not np.all(total > 0.0):
         raise ValueError(

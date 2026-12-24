@@ -241,6 +241,10 @@ def test_a_covariance_needs_positive_scales():
         wave_packet_covariance(
             _box(), wavelengths=(0.0,), lifetime=lambda *_: 1.0, **settings
         )
+    with pytest.raises(ValueError, match="must not be empty"):
+        wave_packet_covariance(
+            _box(), wavelengths=(), lifetime=lambda *_: 1.0, **settings
+        )
     with pytest.raises(ValueError, match="lifetime at the wavelength"):
         wave_packet_covariance(
             _box(), wavelengths=(150.0,), lifetime=lambda *_: 0.0, **settings

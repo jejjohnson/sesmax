@@ -23,6 +23,7 @@ import jax
 import jax.numpy as jnp
 import kernellib as kl
 import numpy as np
+from functax.basis.features import rff_forward
 from functax.basis.local import raised_cosine, wave_packets
 from jaxtyping import Array, ArrayLike, Float
 from scipy.optimize import nnls
@@ -309,8 +310,10 @@ class _Waves(eqx.Module):
 
     def __call__(self, point: Float[Array, " 3"]) -> Float[Array, " wave"]:
         """The waves at one point (t, y, x)."""
-        phase = einx.dot("direction dim, dim -> direction", self.wavevectors, point[1:])
-        return jnp.sqrt(2.0) * jnp.concatenate([jnp.cos(phase), jnp.sin(phase)])
+        count = len(self.wavevectors)
+        # functax divides the features by √count
+        scale = jnp.sqrt(2.0 * count)
+        return scale * rff_forward(self.wavevectors.T, 1.0, count, point[1:])
 
 
 class _Envelopes(eqx.Module):
@@ -391,7 +394,8 @@ def wave_packet_covariance(
         k, a kernel on points (t, y, x).
 
     Raises:
-        ValueError: If a wavelength or a lifetime is not positive.
+        ValueError: If there is no wavelength, or one of them or a lifetime is not
+            positive.
 
     References:
         Ubelmann, C., Dibarboure, G., Gaultier, L., Ponte, A., Ardhuin, F., Ballarotta,
@@ -443,6 +447,8 @@ def wave_packet_covariance(
         )
         return kl.FeatureKernel(waves) * kl.FeatureKernel(envelopes)
 
+    if not wavelengths:
+        raise ValueError("wave_packet_covariance: wavelengths must not be empty")
     return kl.Sum(*(of_one(float(each)) for each in wavelengths))
 
 

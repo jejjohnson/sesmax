@@ -101,6 +101,47 @@ def test_a_kernel_that_moves_takes_the_time_as_its_last_column() -> None:
     assert float(maps[0, 0]) == pytest.approx(float(seen.values[0]), abs=1e-5)
 
 
+def test_points_far_from_the_origin_keep_their_lags_in_single_precision() -> None:
+    """Longitudes near 300, where a product of coordinates drops the lags."""
+    draw = np.random.default_rng(0)
+    far = np.array([300.0, 38.0, 300.0])
+    points = far + draw.uniform(-5.0, 5.0, (400, 3))
+    places = far[1:] + draw.uniform(-4.0, 4.0, (50, 2))
+    values = 0.3 * np.sin(points.sum(axis=1))
+
+    def maps(dtype: Any) -> np.ndarray:
+        seen = _observations(
+            values=jnp.asarray(values, dtype),
+            coords=jnp.asarray(points[:, 1:], dtype),
+            times=jnp.asarray(points[:, 0], dtype),
+            valid=jnp.ones(400, bool),
+        )
+        kernel = kl.RBF(lengthscale=jnp.asarray(SCALES / np.sqrt(2.0), dtype))
+        return optimal_interpolation(seen, kernel, places, [300.0], reach=7.0)
+
+    # 2.5e-4 apart; with the lags taken at 300 the solve fails
+    np.testing.assert_allclose(maps(jnp.float32), maps(jnp.float64), atol=1e-3)
+
+
+def test_a_solve_that_fails_is_an_error() -> None:
+    twice = _observations(count=2, std=0.0, coords=jnp.ones((2, 2)), times=jnp.zeros(2))
+    with pytest.raises(Exception, match="the solve failed"):
+        optimal_interpolation(twice, _gaussian(), np.ones((1, 2)), [0.0], reach=1.0)
+    with pytest.raises(Exception, match="the solve failed"):
+        dynamic_interpolation(
+            _Growth(rate=1.0),
+            jnp.ones((3, 1, 1)),
+            jnp.ones((1, 1)),
+            jnp.ones(1),
+            lambda x: x[:, 0, 0],
+            jnp.zeros(3),
+            jnp.zeros((3, 3)),
+            reference=1,
+            dt=1.0,
+            fade=1.0,
+        )
+
+
 def test_a_group_of_maps_shares_the_points_of_all_of_them() -> None:
     seen = _observations()
     places = np.array([[1.0, 2.0], [4.0, 3.0]])
