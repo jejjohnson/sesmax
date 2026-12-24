@@ -1,0 +1,224 @@
+"""Optimal interpolation, blended windows and back-and-forth nudging."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import equinox as eqx
+import jax
+import jax.numpy as jnp
+import numpy as np
+import pytest
+
+from sesmax_experiment.mapping import (
+    GriddedPulls,
+    back_and_forth,
+    blend_windows,
+    gridded_pulls,
+    optimal_interpolation,
+)
+from sesmax_experiment.problem import PointObservations
+
+
+SCALES = np.array([7.0, 1.0, 1.0])
+
+
+@pytest.fixture(autouse=True)
+def _float64() -> Any:
+    with jax.enable_x64(True):
+        yield
+
+
+def _gaussian(a: Any, b: Any) -> Any:
+    lags = (a[:, None] - b[None]) / SCALES
+    return jnp.exp(-jnp.sum(lags**2, axis=-1))
+
+
+def _observations(count: int = 60, **changes: Any) -> PointObservations:
+    draw = np.random.default_rng(0)
+    settings = {
+        "values": jnp.asarray(draw.normal(0.0, 0.1, count)),
+        "std": 0.05,
+        "coords": jnp.asarray(draw.uniform(0.0, 5.0, (count, 2))),
+        "times": jnp.asarray(draw.uniform(0.0, 30.0, count)),
+        "valid": jnp.ones(count, dtype=bool),
+        "observable": "ssh",
+    }
+    return PointObservations(**{**settings, **changes})
+
+
+def _by_hand(seen: PointObservations, places: np.ndarray, day: float) -> np.ndarray:
+    """The map of one day as the code of the data challenge writes it."""
+    times, coords = np.asarray(seen.times), np.asarray(seen.coords)
+    near = np.asarray(seen.valid) & (np.abs(times - day) < SCALES[0])
+    points = np.column_stack([times, coords])[near]
+    nodes = np.insert(places, 0, day, axis=1)
+
+    def covariance(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+        return np.exp(-(((a[:, None] - b[None]) / SCALES) ** 2).sum(-1))
+
+    error = np.broadcast_to(np.asarray(seen.std), times.shape)[near] ** 2
+    gram = covariance(points, points) + np.diag(error)
+    return covariance(nodes, points) @ np.linalg.solve(
+        gram, np.asarray(seen.values)[near]
+    )
+
+
+def test_each_map_is_the_estimate_from_the_points_near_it() -> None:
+    valid = np.ones(60, dtype=bool)
+    valid[::7] = False
+    std = jnp.asarray(np.linspace(0.02, 0.1, 60))
+    seen = _observations(valid=jnp.asarray(valid), std=std)
+    places = np.random.default_rng(1).uniform(0.0, 5.0, (9, 2))
+    days = [3.0, 12.0, 25.0]
+    maps = optimal_interpolation(seen, _gaussian, places, days, reach=7.0)
+    expected = np.stack([_by_hand(seen, places, day) for day in days])
+    np.testing.assert_allclose(maps, expected, rtol=1e-9, atol=1e-12)
+
+
+def test_a_group_of_maps_shares_the_points_of_all_of_them() -> None:
+    seen = _observations()
+    places = np.array([[1.0, 2.0], [4.0, 3.0]])
+    days = np.array([5.0, 6.0, 7.0])
+    together = optimal_interpolation(seen, _gaussian, places, days, reach=30.0, group=3)
+    alone = optimal_interpolation(seen, _gaussian, places, days, reach=30.0)
+    np.testing.assert_allclose(together, alone, rtol=1e-9)
+    # the points of days (−1, 13), not those within 6 days of each map
+    near = np.asarray(seen.times) < 13.0
+    kept = _observations(valid=jnp.asarray(near))
+    np.testing.assert_allclose(
+        optimal_interpolation(seen, _gaussian, places, days, reach=6.0, group=3),
+        optimal_interpolation(kept, _gaussian, places, days, reach=30.0),
+        rtol=1e-9,
+    )
+
+
+def test_interpolation_refuses_bad_times_and_groups() -> None:
+    places = np.zeros((1, 2))
+    with pytest.raises(ValueError, match="group must be positive"):
+        optimal_interpolation(
+            _observations(), _gaussian, places, [1.0], reach=1.0, group=0
+        )
+    with pytest.raises(ValueError, match="times must increase"):
+        optimal_interpolation(_observations(), _gaussian, places, [2.0, 1.0], reach=1.0)
+
+
+def test_windows_of_one_series_blend_back_into_it() -> None:
+    days = np.arange(0.0, 31.0)
+    series = np.sin(days)[:, None, None] * np.ones((1, 2, 3))
+    windows = [slice(0, 16), slice(8, 24), slice(16, 31)]
+    every, blended = blend_windows(
+        [days[each] for each in windows], [series[each] for each in windows]
+    )
+    np.testing.assert_array_equal(every, days)
+    np.testing.assert_allclose(blended, series, atol=1e-15)
+
+
+def test_windows_that_touch_or_leave_a_gap_keep_their_maps() -> None:
+    touching = [np.array([0.0, 1.0]), np.array([1.0, 2.0]), np.array([5.0])]
+    _, blended = blend_windows(touching, [np.zeros(2), np.ones(2), np.full(1, 7.0)])
+    assert blended.tolist() == [0.0, 0.5, 1.0, 7.0]
+
+
+def test_windows_out_of_order_are_refused() -> None:
+    first, second = np.array([0.0, 4.0]), np.array([1.0, 5.0])
+    with pytest.raises(ValueError, match="in order"):
+        blend_windows([second, first], [first, second])
+    with pytest.raises(ValueError, match="three windows"):
+        blend_windows([first, second, 2.0 + first], [first] * 3)
+    with pytest.raises(ValueError, match="different times"):
+        blend_windows([np.arange(4.0), np.array([1.5, 2.5, 3.5])], [first, second])
+
+
+def test_whole_numbers_blend_without_rounding() -> None:
+    windows = [np.arange(4), np.arange(1, 5)]
+    _, blended = blend_windows(windows, [np.ones(4, int), np.ones(4, int)])
+    np.testing.assert_allclose(blended, 1.0)
+
+
+def test_a_point_between_two_distant_maps_reaches_neither() -> None:
+    seen = _observations(count=1, times=jnp.array([50.0]))
+    maps = optimal_interpolation(
+        seen, _gaussian, seen.coords, [0.0, 100.0], reach=1.0, group=2
+    )
+    assert not maps.any()
+
+
+def test_the_gains_of_many_passes_add_up_to_one_at_most() -> None:
+    days = np.arange(41.0)
+    seen = _observations(
+        count=41,
+        values=jnp.asarray(np.sin(days)),
+        coords=jnp.ones((41, 2)),
+        times=jnp.asarray(days),
+    )
+    nodes = np.arange(3.0)
+    pulls = gridded_pulls(seen, (nodes, nodes), days, gain=0.7, fade=4.0)
+    assert float(pulls.weight.max()) == pytest.approx(1.0)
+    path = back_and_forth(_Growth(rate=1.0), jnp.full((3, 3), 5.0), pulls, dt=1.0)
+    assert float(jnp.abs(path[1:, 1, 1]).max()) < 1.0
+
+
+def test_pulls_add_up_over_the_passes_and_skip_points_off_the_grid() -> None:
+    nodes = np.arange(5.0)
+    seen = _observations(
+        count=4,
+        values=jnp.array([1.0, 3.0, 5.0, 9.0]),
+        coords=jnp.array([[1.0, 2.0], [1.0, 2.0], [1.0, 2.0], [7.0, 2.0]]),
+        times=jnp.array([1.0, 1.0, 3.0, 1.0]),
+    )
+    pulls = gridded_pulls(
+        seen, (nodes, nodes), nodes, gain=0.5, fade=2.0, taper=lambda r: 1.0 * (r < 1.0)
+    )
+    # day 2 is within two days of both passes, whose means are 2 and 5
+    assert float(pulls.weight[2, 1, 2]) == pytest.approx(1.0)
+    assert float(pulls.target[2, 1, 2]) == pytest.approx(0.5 * 2.0 + 0.5 * 5.0)
+    assert float(pulls.weight.sum()) == pytest.approx(0.5 * (3 + 3))
+
+
+class _Growth(eqx.Module):
+    """x ← a x forward and x ← x / a back, and a pull added to the map."""
+
+    rate: float = 1.1
+
+    def step(self, state: Any, dt: Any, *, t0: Any = 0.0, adjoint: Any = None) -> Any:
+        return state * self.rate + 0.0 * (dt + t0)
+
+    def step_back(self, state: Any, dt: Any, *, t0: Any = 0.0) -> Any:
+        return state / self.rate + 0.0 * (dt + t0)
+
+    def nudged(self, state: Any, weight: Any, target: Any) -> Any:
+        return state + target - weight * state
+
+
+def test_nudging_finds_the_start_that_the_model_carries_to_the_observations() -> None:
+    model, steps = _Growth(), 8
+    truth = (
+        2.0 * model.rate ** jnp.arange(steps + 1.0)[:, None, None] * jnp.ones((1, 2, 2))
+    )
+    seen = jnp.zeros(steps + 1).at[jnp.array([3, 7])].set(0.6)[:, None, None]
+    weight = seen * jnp.ones((1, 2, 2))
+    pulls = GriddedPulls(weight=weight, target=weight * truth)
+    first = jnp.zeros((2, 2))
+    errors = [
+        float(
+            jnp.abs(back_and_forth(model, first, pulls, dt=1.0, sweeps=n) - truth)[
+                0
+            ].max()
+        )
+        for n in (1, 2, 4)
+    ]
+    # the first guess is off by 2, and a sweep back pulls twice, a sweep forth twice
+    np.testing.assert_allclose(errors, [2.0, 2.0 * 0.4**4, 2.0 * 0.4**12], rtol=1e-6)
+
+
+def test_no_pull_and_one_sweep_is_the_model_alone() -> None:
+    zeros = jnp.zeros((4, 2, 2))
+    path = back_and_forth(
+        _Growth(), jnp.ones((2, 2)), GriddedPulls(zeros, zeros), dt=1.0, sweeps=1
+    )
+    np.testing.assert_allclose(path[:, 0, 0], 1.1 ** np.arange(4), rtol=1e-12)
+    with pytest.raises(ValueError, match="sweeps must be positive"):
+        back_and_forth(
+            _Growth(), jnp.ones((2, 2)), GriddedPulls(zeros, zeros), dt=1.0, sweeps=0
+        )

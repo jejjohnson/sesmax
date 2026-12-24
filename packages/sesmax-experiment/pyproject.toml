@@ -37,6 +37,8 @@ dependencies = [
     "sesmax-param",
     # The minimisers of Minimise.
     "optimistix>=0.1",
+    # The solve of an optimal interpolation (sesmax_experiment.mapping).
+    "lineax>=0.1.1",
     # The Gauss-Newton posterior and the degrees of freedom of a Result; the
     # root pyproject.toml holds this tag over the one vardax sources.
     "argminax @ git+https://github.com/jejjohnson/argminax@v0.1.0",

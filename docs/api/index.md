@@ -43,13 +43,14 @@ The [capability index](capabilities.md) lists every public name on one page, wit
 | [Checkpointing](experiment_checkpoint.md) (`[checkpoint]`) | `SimulationCheckpointer` |
 | [Run specs](experiment_sim.md) (`[sim]`) | `RunSpec` and its blocks, `load_yaml`, `dump_yaml`; `simulate`, `spinup`, `restart`, `open_run`, `SimulationResult`, `IntegrationDivergedError`; `build_run`, `timeline_of`; `Checkpointing`, `CheckpointStore`; `MetricWriter`, `TrackerWriter`; `check_cfl`, `check_bounded_metric`; `model_op`; the command `sesmax-experiment` |
 | [Components](experiment_components.md) | `components`, `find_model` |
+| [Maps from tracks](experiment_mapping.md) | `optimal_interpolation`, `blend_windows`; `gridded_pulls`, `back_and_forth`, `Nudgeable` |
 | [Problems](experiment_problem.md) | `Window`, `Observations`, `Problem`, `Result`, `Method`, `Minimise`, `simulate`, `estimate`, `priors`, `Gaussian`, `OperatorGaussian`; `bilevel`, `BilevelResult`, `with_prior_std`, `misfit` |
 
 ### sesmax-param
 
 | Page | Contents |
 |---|---|
-| [Bases](param_basis.md) | `SpatialBasis`, `TemporalBasis`, `BasisForcing`, `TransformedForcing`, `control_filter`, the vector versions; `ConstantInTime`, `FourierInTime`, `HatInTime`, `PiecewiseConstantInTime`, `GaussianWindowsInTime`, `CosineWindowsInTime`; `SumForcing`, `wave_packet_forcing`, `packet_centers`; the `spatial_from_*` constructors, `tile_in_time`, `matern_spectral_density` |
+| [Bases](param_basis.md) | `SpatialBasis`, `TemporalBasis`, `BasisForcing`, `TransformedForcing`, `control_filter`, the vector versions; `ConstantInTime`, `FourierInTime`, `HatInTime`, `PiecewiseConstantInTime`, `GaussianWindowsInTime`, `CosineWindowsInTime`; `SumForcing`, `wave_packet_forcing`, `wave_packet_covariance`, `packet_centers`; the `spatial_from_*` constructors, `tile_in_time`, `matern_spectral_density` |
 | [Forcing](param_forcing.md) | `WindStress2D`, `WindStress3D`, `WindCurl2D`, `wind_stress_tendency`, `SeasonalWindForcing` |
 | [Model error](param_error.md) | `ModelError`, `bias` |
 | [Model error in vardax](param_da.md) | `to_vardax`, `coloured` (needs vardax) |

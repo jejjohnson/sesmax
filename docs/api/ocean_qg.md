@@ -68,6 +68,8 @@ model = eqx.tree_at(lambda m: m.flux, model, flux, is_leaf=lambda leaf: leaf is 
 
 The model goes to a [`Problem`](experiment_problem.md) with a window of blocks, `TimeWindow(dt=21600.0, n_steps=300)`, `unknowns=priors(model)` and the tracks from `track_observations`. A gradient costs about five times a run, and holds one sea level per block. On this box, in float64 on four cores, a run took 0.02 s a block and a gradient 0.1 s.
 
+`step_back` runs a block backward, and `nudged` pulls the sea level to observations through the PV, so that a pull on the thin line under a satellite spreads over about one deformation radius. [`back_and_forth`](experiment_mapping.md) needs the two. The backward block is a forward one of $-\psi$ with $-\beta$, not a negative $\Delta t$: an upwind scheme damps the small scales forward in time, and with a negative step it would amplify them until the run blows up.
+
 ## The spectral energy budget
 
 `spectral_energy_budget(model, state)` splits the energy of a layered QG state, `E = -(1/2) Σₖ (Hₖ/H) ∫ (ψₖ - ψₖ(wall)) qₖ dA`, over rings of wavenumber, and says how fast each term of the tendency changes each ring: the kinetic and potential energy carried across scales by the Jacobian, the Rossby waves, the wind, the bottom drag and the lateral viscosity. With a `scheme` there is one more term, what that scheme does beyond Arakawa's Jacobian. The basin has walls, so the transform is the sine transform on which the PV inversion works (DST-I, `gridax.solvers.dstn`), not the periodic Fourier transform of pyqg or of diagnostix's spectra.

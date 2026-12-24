@@ -42,8 +42,10 @@ from sesmax_param._src.forcing_bank import (
 )
 from sesmax_param._src.wave_packets import (
     CosineWindowsInTime,
+    WavePacketCovariance,
     packet_centers,
     spatial_from_wave_packets,
+    wave_packet_covariance,
     wave_packet_forcing,
 )
 
@@ -62,6 +64,7 @@ __all__ = [
     "TransformedForcing",
     "VectorBasisForcing",
     "VectorSpatialBasis",
+    "WavePacketCovariance",
     "control_filter",
     "matern_spectral_density",
     "packet_centers",
@@ -75,5 +78,6 @@ __all__ = [
     "spatial_from_wave_packets",
     "spatial_from_wavelet",
     "tile_in_time",
+    "wave_packet_covariance",
     "wave_packet_forcing",
 ]

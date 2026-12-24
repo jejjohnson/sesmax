@@ -187,3 +187,90 @@ def test_rejects_a_box_of_several_layers_and_no_steps() -> None:
         SeaLevelQG(BaroclinicQG.create(**BOX), rest)
     with pytest.raises(ConfigurationError, match="substeps"):
         _model(_jet(), substeps=0)
+
+
+def _there_and_back(model: SeaLevelQG, start: np.ndarray) -> tuple[float, float]:
+    """How far four days move the sea level, and what is left after four days back."""
+
+    def forth(state: Any, block: Any) -> tuple[Any, None]:
+        return model.step(state, BLOCK, t0=block * BLOCK), None
+
+    def back(state: Any, block: Any) -> tuple[Any, None]:
+        return model.step_back(state, BLOCK, t0=(block + 1.0) * BLOCK), None
+
+    blocks, first = jnp.arange(16.0), SeaLevelQGState(sea_level=jnp.asarray(start))
+    later, _ = jax.lax.scan(forth, first, blocks)
+    again, _ = jax.lax.scan(back, later, blocks, reverse=True)
+    moved, left = (
+        float(jnp.abs(state.sea_level - first.sea_level).max())
+        for state in (later, again)
+    )
+    return moved, left
+
+
+@pytest.mark.parametrize("beta", [0.0, 2e-11])
+def test_back_and_forth_returns_to_the_start(beta: float) -> None:
+    """Arakawa's Jacobian damps nothing, so what is left is the time scheme's error."""
+    jet = _jet()
+    model = _model(jet, coriolis_gradient=beta, scheme=None)
+    moved, left = _there_and_back(model, jet + _eddy())
+    assert moved > 0.03
+    assert left < 0.01 * moved
+
+
+def test_an_upwind_scheme_damps_in_both_directions() -> None:
+    """A negative time step would amplify the small scales, and blow up."""
+    jet = _jet()
+    moved, left = _there_and_back(_model(jet), jet + _eddy())
+    assert left < moved
+
+
+def test_a_step_back_undoes_the_flux_and_reads_the_map_of_its_start() -> None:
+    maps = InterpolatedForcing.from_data(
+        jnp.array([0.0, BLOCK]),
+        jnp.stack([jnp.asarray(_jet()), jnp.zeros(SHAPE)]),
+    )
+    flux = ConstantForcing(jnp.asarray(1e-7 * _eddy()))
+    model = _model(_jet(), background=maps, flux=flux, scheme=None)
+    start = SeaLevelQGState(sea_level=jnp.asarray(_jet() + _eddy()))
+    later = model.step(start, BLOCK, t0=0.0)
+    back = model.step_back(later, BLOCK, t0=BLOCK)
+    moved = np.abs(np.asarray(later.sea_level - start.sea_level)).max()
+    left = np.abs(np.asarray(back.sea_level - start.sea_level)).max()
+    assert left < 0.02 * moved
+
+
+@pytest.mark.parametrize("keep_volume", [False, True])
+def test_a_pull_is_a_source_of_vorticity(keep_volume: bool) -> None:
+    """(∇² − 1/L_d²) δη = −n/L_d² at every node that is free, and δη = 0 on the edge."""
+    box = BaroclinicQG.create(
+        **BOX,
+        coriolis_parameter=F0,
+        coriolis_gradient=0.0,
+        num_layers=1,
+        H=(SPEED**2 / GRAVITY,),
+        g_prime=(GRAVITY,),
+        keep_volume=keep_volume,
+    )
+    model = SeaLevelQG(box, ConstantForcing(jnp.zeros(SHAPE)))
+    sea_level, weight = _eddy(), np.zeros(SHAPE)
+    weight[4:16, 12] = 0.5
+    target = weight * 0.3
+    state = SeaLevelQGState(sea_level=jnp.asarray(sea_level))
+    after = model.nudged(state, jnp.asarray(weight), jnp.asarray(target))
+    change = np.asarray(after.sea_level) - sea_level
+    laplacian = (
+        change[2:, 1:-1]
+        + change[:-2, 1:-1]
+        + change[1:-1, 2:]
+        + change[1:-1, :-2]
+        - 4.0 * change[1:-1, 1:-1]
+    ) / SIDE**2
+    screening = (F0 / SPEED) ** 2
+    source = laplacian - screening * change[1:-1, 1:-1]
+    pull = (target - weight * sea_level)[1:-1, 1:-1]
+    inside = (slice(1, -2), slice(1, -2))
+    np.testing.assert_allclose(
+        source[inside], -screening * pull[inside], atol=1e-10 * screening
+    )
+    np.testing.assert_allclose(change[0], 0.0, atol=1e-15)
