@@ -124,6 +124,24 @@ start = checkpointing.latest(method.initial(problem))
 result = sxe.estimate(problem, method=dataclasses.replace(method, start=start))
 ```
 
+With a prior that is too wide a fit goes on to fit the noise: its cost falls while its estimate gets worse. `HeldOutMonitor` follows observations that the cost does not see, such as the track of one satellite, ends the fit once their misfit has risen, and `Minimise` returns the iterate where it was smallest. That satellite has then helped to choose the estimate, so score the estimate against another.
+
+```python
+from sesmax_experiment.monitor import HeldOutMonitor
+
+method = sxe.Minimise(solver, posterior=False, monitors=(HeldOutMonitor(left_out_track, patience=10),))
+result = sxe.estimate(problem, method=method)
+
+# in a twin, of the sets of observations of the problem the third is drawn and left out
+report = sxe.twin(
+    truth,
+    problem,
+    method=lambda held_out: sxe.Minimise(solver, monitors=(HeldOutMonitor(held_out),)),
+    leave_out=2,
+    key=jax.random.key(0),
+)
+```
+
 A monitor that asks to stop raises `RunStopped`, as in a run, with its reason; when every monitor that asks says the state is good, `resumable` is true and `frame.state` is the iterate to continue from. Monitors read concrete numbers on the host, so a fit monitor given a traced iterate raises `TypeError`.
 
 ## A retrieval

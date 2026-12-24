@@ -11,9 +11,9 @@ without editing the runner.
 
 Monitors run host-side *between* JIT-compiled integration chunks, so they may
 hold ordinary Python state. A fit watched by ``Minimise`` is a run whose
-chunks are iterations: :class:`CostMonitor`, :class:`ExpectedCostMonitor` and
-:class:`InnovationMonitor` watch it, with the problem as the model and a
-``sesmax_experiment.problem.Iterate`` as the state. Pair them with
+chunks are iterations: :class:`CostMonitor`, :class:`ExpectedCostMonitor`,
+:class:`InnovationMonitor` and :class:`HeldOutMonitor` watch it, with the problem as
+the model and a ``sesmax_experiment.problem.Iterate`` as the state. Pair them with
 :mod:`sesmax_core.guards` (in-JIT fail-fast tripwires) for halts that must
 happen *at* the offending step.
 
@@ -53,6 +53,7 @@ from sesmax_experiment._src.monitor import (
     CostMonitor,
     EnergyGrowthMonitor,
     ExpectedCostMonitor,
+    HeldOutMonitor,
     InnovationMonitor,
     Monitor,
     MonitorVerdict,
@@ -75,6 +76,7 @@ __all__ = [
     "CostMonitor",
     "EnergyGrowthMonitor",
     "ExpectedCostMonitor",
+    "HeldOutMonitor",
     "InnovationMonitor",
     "Monitor",
     "MonitorVerdict",

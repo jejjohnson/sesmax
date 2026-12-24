@@ -136,13 +136,30 @@ def _finite(iterate: Iterate) -> bool:
     return bool(jnp.isfinite(iterate.cost) & jnp.all(jnp.isfinite(iterate.white)))
 
 
-def _combine(verdicts: dict[str, MonitorVerdict]) -> tuple[str | None, bool]:
-    """The reason to stop, if any monitor asks, and whether the state is good."""
+def _combine(verdicts: dict[str, MonitorVerdict]) -> tuple[str | None, bool, bool]:
+    """The reason to stop, if any monitor asks, whether the state is good, and whether
+    the fit has reached what it was for."""
     asking = {name: v for name, v in verdicts.items() if v.terminate}
     if not asking:
-        return None, False
+        return None, False, False
     reason = "; ".join(f"{name}: {v.reason}" for name, v in asking.items())
-    return reason, all(v.resumable for v in asking.values())
+    return (
+        reason,
+        all(v.resumable for v in asking.values()),
+        all(v.complete for v in asking.values()),
+    )
+
+
+def best_iterate(monitors: Sequence[Any], last: Iterate) -> Iterate:
+    """The iterate that a monitor kept as the best, or the last one.
+
+    Raises:
+        ValueError: If more than one monitor kept one.
+    """
+    kept = [each for m in monitors if (each := getattr(m, "best", None)) is not None]
+    if len(kept) > 1:
+        raise ValueError("a fit takes one monitor that keeps the best iterate")
+    return kept[0] if kept else last
 
 
 def stepped_minimise(
@@ -161,7 +178,8 @@ def stepped_minimise(
     until it terminates or ``max_steps`` iterations are taken), so the control
     equals that of one compiled ``optx.minimise``. After each iteration every
     monitor is asked, the record gets a line and the checkpoint is written if
-    due; the fit stops with ``RunStopped`` if a monitor asks. As in
+    due; the fit stops with ``RunStopped`` if a monitor asks, or ends here, not
+    converged, if every monitor that asks says it is complete. As in
     optimistix's loop, a non-finite control stops the fit as failed, and so
     does a non-finite cost.
 
@@ -169,8 +187,9 @@ def stepped_minimise(
         The last iterate and whether the minimiser converged.
 
     Raises:
-        RunStopped: If a monitor asks to stop; its ``frame.state`` is the
-            iterate, which may be continued from when ``resumable``.
+        RunStopped: If a monitor asks to stop and is not complete; its
+            ``frame.state`` is the iterate, which may be continued from when
+            ``resumable``.
     """
     fn = _cost_fn(problem)
     iterate = initial_iterate(problem, solver) if start is None else start
@@ -235,7 +254,9 @@ def stepped_minimise(
             health(frame)
         if checkpointing is not None and checkpointing.due(frame):
             checkpointing.write(iterate)
-        reason, resumable = _combine(verdicts)
+        reason, resumable, complete = _combine(verdicts)
+        if complete:
+            break
         if reason is not None:
             for monitor in monitors:
                 monitor.on_run_end(problem, iterate, ok=False)

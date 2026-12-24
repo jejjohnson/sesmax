@@ -23,6 +23,7 @@ Monitor                      Severity
 ``CostMonitor``              FAIL-HARD on a non-finite cost (a fit)
 ``ExpectedCostMonitor``      MONITOR (a fit)
 ``InnovationMonitor``        MONITOR (a fit)
+``HeldOutMonitor``           ENDS EARLY, complete (a fit)
 ============================ ==================
 
 Monitors read the state and the model's diagnostics on the host, between
@@ -622,6 +623,96 @@ class InnovationMonitor(BaseMonitor):
         residual = self._misfit(state.white)
         chi2 = float(jnp.dot(self._innovation, residual)) / self._n_obs
         return MonitorVerdict(metrics={"chi2": chi2})
+
+
+class HeldOutMonitor(BaseMonitor):
+    """Ends a fit when observations that it does not see get worse.
+
+    A fit with a prior that is too wide goes on to fit the noise, and its estimate gets
+    worse while the cost still falls. With ``N_out`` values held out, this follows
+
+        c_i = ‖(y_out − h_out(w_i)) / σ_ε‖² / N_out,
+
+    keeps the iterate with the smallest one in ``best``, from the start on, and ends
+    the fit as complete once ``c_i`` has been more than a share ``rtol`` above that for
+    ``patience`` iterations in a row. A curve that has gone flat, as with a right prior,
+    does not end it, unless it wavers by more. ``Minimise`` returns ``best``,
+    whether or not the fit ended early.
+
+    The observations held out are used by the choice of the iterate, so they cannot
+    also score the estimate: keep a third set for that. A resumed fit starts to compare
+    again at the iterate it resumes from.
+
+    It runs the window once per iteration, without a gradient.
+
+    Args:
+        held_out: The observations, which are not among those of the problem, such as
+            the track of one satellite.
+        patience: How many iterations to wait. The curve is noisy, so a few are not
+            enough.
+        rtol: How far above its smallest value ``c_i`` still counts as no worse.
+
+    Severity: ENDS EARLY, complete.
+    """
+
+    name = "held_out"
+
+    def __init__(self, held_out: Any, patience: int = 10, rtol: float = 0.05) -> None:
+        if patience < 1 or rtol < 0.0:
+            raise ValueError(
+                "HeldOutMonitor: patience must be positive and rtol not negative, not "
+                f"{patience} and {rtol}"
+            )
+        self.held_out = held_out
+        self.patience = patience
+        self.rtol = rtol
+        self.best: Any = None
+
+    def on_run_start(self, model: Any, state0: Any, *, spec: Any) -> None:
+        """Read the misfit at the start, which is the best so far."""
+        _refuse_traced(self, state0)
+        if any(
+            path.split(".")[0] == "observations" for path in model.resolved_unknowns()
+        ):
+            raise ValueError(
+                "HeldOutMonitor: an unknown of the observations of the problem says "
+                "nothing about those held out"
+            )
+        unseen = dataclasses.replace(model, observations=self.held_out)
+        if unseen.count == 0:
+            raise ValueError("HeldOutMonitor: no value held out carries weight")
+        self._count = unseen.count
+        self._misfit = eqx.filter_jit(lambda white: jnp.sum(unseen.misfit(white) ** 2))
+        self.best, self._smallest = state0, self._read(state0)
+        self._good = state0.index
+
+    def on_chunk_end(self, model: Any, state: Any, info: ChunkInfo) -> MonitorVerdict:
+        """``c_i``; end the fit if it has been worse for ``patience`` iterations."""
+        _refuse_traced(self, state)
+        misfit = self._read(state)
+        if misfit < self._smallest:
+            self.best, self._smallest = state, misfit
+        if misfit <= (1.0 + self.rtol) * self._smallest:
+            self._good = state.index
+        metrics = {"misfit": misfit, "best": float(self.best.index)}
+        waited = state.index - self._good
+        if waited < self.patience:
+            return MonitorVerdict(metrics=metrics)
+        return MonitorVerdict(
+            metrics=metrics,
+            terminate=True,
+            reason=(
+                f"the misfit held out was smallest at iteration {self.best.index}, and "
+                f"larger by more than {self.rtol:.1%} in the last {waited}"
+            ),
+            resumable=True,
+            complete=True,
+        )
+
+    def _read(self, state: Any) -> float:
+        """``c_i``, infinite where it is not a number."""
+        misfit = float(self._misfit(state.white)) / self._count
+        return misfit if math.isfinite(misfit) else math.inf
 
 
 def _named_arrays(tree: Any) -> dict[str, np.ndarray]:

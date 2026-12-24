@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Callable
 from typing import Any
 
 import equinox as eqx
@@ -36,6 +37,7 @@ class TwinResult(eqx.Module):
         rmse: The RMS error of the estimate, by path.
         prior_rmse: The RMS error of the prior mean, by path.
         observations: The synthetic observations the estimate was made from.
+        held_out: Those of the set that was left out, or ``None``.
     """
 
     result: EstimateResult
@@ -43,6 +45,7 @@ class TwinResult(eqx.Module):
     rmse: dict[str, Float[Array, ""]]
     prior_rmse: dict[str, Float[Array, ""]]
     observations: Any
+    held_out: Any = None
 
 
 def _draw(
@@ -72,10 +75,11 @@ def twin(
     truth: Any,
     problem: Problem,
     *,
-    method: EstimationMethod,
+    method: EstimationMethod | Callable[[Any], EstimationMethod],
     key: PRNGKeyArray,
     start: PyTree | None = None,
     spinup: int = 0,
+    leave_out: int | None = None,
 ) -> TwinResult:
     """Truth from a model, observations from the truth, an estimate, its error.
 
@@ -103,13 +107,17 @@ def twin(
             ``None`` for a retrieval.
         problem: The problem; its observations give the operators, errors
             and masks, and their values are replaced.
-        method: How the problem is solved.
+        method: How the problem is solved. With ``leave_out``, a function from the
+            draw of the set left out to the method, such as ``lambda held_out:
+            Minimise(solver, monitors=(HeldOutMonitor(held_out),))``.
         key: The key of the noise draws.
         start: The truth's state before the spin-up; ``problem.state`` by
             default.
         spinup: Steps of ``dt`` to spin the truth up before the window. The
             spin-up starts at ``t0`` and its time is not carried, so it suits
             an autonomous model.
+        leave_out: Which set of the problem's observations, such as one satellite of
+            several, is drawn and not given to the estimate; ``None`` for no set.
 
     Returns:
         The estimate, the truth and the RMS errors of the estimate and of the
@@ -119,8 +127,10 @@ def twin(
         ValueError: If ``truth`` is the problem's model, the problem has no
             observations, a retrieval is given a truth model or a spin-up,
             the window is one time (``TimeWindow.at``) and a ``spinup`` is given,
-            or the state is an unknown and neither ``start``
-            nor a ``spinup`` is given.
+            the state is an unknown and neither ``start``
+            nor a ``spinup`` is given, or ``leave_out`` is not one of two or more
+            sets, or is given with an unknown of the observations, or ``method`` is
+            a function from the set left out without it, or the reverse.
     """
     if problem.model is None:
         if truth is not None or spinup:
@@ -143,6 +153,17 @@ def twin(
     if not sets:
         raise ValueError("twin needs a problem with observations to draw.")
     estimated = problem.resolved_unknowns()
+    if leave_out is not None:
+        if len(sets) < 2 or not 0 <= leave_out < len(sets):
+            raise ValueError(
+                f"twin: leave_out={leave_out} must be one of the sets of observations, "
+                f"of which there are {len(sets)}, and leave another"
+            )
+        if any(path.split(".")[0] == "observations" for path in estimated):
+            raise ValueError(
+                "twin takes no leave_out with an unknown of the observations, whose "
+                "path counts the sets"
+            )
     if (
         start is None
         and not spinup
@@ -164,9 +185,24 @@ def twin(
         _draw(obs, truth, problem, trajectory, k)
         for obs, k in zip(sets, keys, strict=True)
     )
+    held_out = None
+    if leave_out is not None:
+        held_out = drawn[leave_out]
+        drawn = drawn[:leave_out] + drawn[leave_out + 1 :]
+        if isinstance(method, eqx.Module):
+            raise ValueError(
+                "twin with leave_out takes method as a function from the set left out "
+                f"to the method, not the {type(method).__name__} itself"
+            )
+        method = method(held_out)
     observations = drawn[0] if len(drawn) == 1 else drawn
     observed = dataclasses.replace(problem, observations=observations)
     result = estimate(observed, method=method)
+    if not isinstance(result, EstimateResult):
+        raise ValueError(
+            f"twin: the method gave a {type(result).__name__} and not an "
+            "EstimateResult; a function from the set left out needs leave_out"
+        )
 
     true_problem = dataclasses.replace(problem, model=truth, state=x0)
     prior = problem.decode(jnp.zeros(problem.size))
@@ -183,4 +219,5 @@ def twin(
         rmse={p: _rms(result.estimate[p], v) for p, v in truth_by_path.items()},
         prior_rmse={p: _rms(prior[p], v) for p, v in truth_by_path.items()},
         observations=observations,
+        held_out=held_out,
     )
