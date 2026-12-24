@@ -47,7 +47,37 @@ times, series = blend_windows(windows, solved)
 
 The columns of the points are $(t, y, x)$, so a kernel that reads the time from the last one, such as kernellib's `Advected`, needs `.select((1, 2, 0))`.
 
-The solve is gaussx's, and the map is the mean that a `GPPrior` of pyrox-gp gives with the same kernel. pyrox-gp is the place to fit the parameters of a kernel, by its `log_marginal`, and to get a variance; the fitted kernel then goes in here.
+The solve is gaussx's, and the map is the mean that a `GPPrior` of pyrox-gp gives with the same kernel. pyrox-gp gives its variance too, and samples the parameters of a kernel, which `fit_covariance` below fits.
+
+`fit_covariance` finds the scales of a covariance from the points of several windows. It adds the evidence of each window, $\log \mathcal{N}(y_w; 0, K_w(\theta) + s^2 \Sigma_\varepsilon)$, and a prior on the scales, since two weeks of tracks say little about a field that forgets over months. The windows count as independent, so leave more than the slowest time scale between them. `log_evidence` scores a covariance on windows that the fit did not see.
+
+```python
+def two_scales(scales):  # θ, on a log scale
+    each = [
+        kl.RBF(
+            lengthscale=jnp.exp(scales["lengths"][i]),  # (t, y, x)
+            variance=jnp.exp(2 * scales["size"][i]),
+        )
+        for i in range(2)
+    ]
+    return kl.Sum(*each)
+
+
+start = {
+    "lengths": jnp.log(jnp.array([[3 * DAY, 0.7, 0.7], [15 * DAY, 1.5, 1.5]])),
+    "size": jnp.log(jnp.array([0.05, 0.1])),
+}
+fit = fit_covariance(
+    two_scales,
+    start,
+    windows_of_tracks,  # one PointObservations per window, every fourth point
+    # a factor of e either way
+    log_prior=lambda scales: -0.5 * sum(jnp.sum((scales[k] - start[k]) ** 2) for k in start),
+)
+maps = optimal_interpolation(tracks, two_scales(fit.scales), places, days, reach=15 * DAY)
+```
+
+`fit.noise` is a factor on the errors that the observations were given, here not yet applied to `tracks`.
 
 On the four satellites of the 2020a challenge, in float64 on four cores, a daily map from the 7900 points within 7 days of it took 2.5 s on a ¼° grid. One solve of MIOST with two maps, from 9000 points and packets of eight wavelengths (38 000 amplitudes), took 16 s.
 
