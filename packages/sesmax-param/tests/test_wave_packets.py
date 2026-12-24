@@ -10,11 +10,13 @@ import pytest
 
 from sesmax_core.domain import Domain
 from sesmax_param import (
+    BasisForcing,
     CosineWindowsInTime,
     SumForcing,
     packet_centers,
     priors,
     spatial_from_wave_packets,
+    wave_packet_covariance,
     wave_packet_forcing,
 )
 
@@ -181,3 +183,64 @@ def test_rejects_what_has_no_meaning():
 
 def _with_coefficients(flux: SumForcing, values: list) -> SumForcing:
     return eqx.tree_at(lambda f: [scale.coeffs for scale in f.forcings], flux, values)
+
+
+def _by_atom(scale: BasisForcing, times: np.ndarray) -> np.ndarray:
+    """σ w φ of every window and packet, on the grid at each time, one column each."""
+    gate = scale.temporal
+    # the gate without its 1/τ, one per packet
+    weights = np.stack([np.asarray(gate.weights(t) * gate.lifetimes) for t in times])
+    weights = np.broadcast_to(
+        weights.reshape(*weights.shape[:2], -1),
+        (*weights.shape[:2], scale.spatial.std.size),
+    )
+    scaled = np.asarray(scale.spatial.Phi * scale.spatial.std)
+    columns = np.einsum("tkm,xm->txkm", weights, scaled)
+    return columns.reshape(len(times) * len(scaled), -1)
+
+
+@pytest.mark.parametrize("per_centre", [False, True])
+def test_the_covariance_is_that_of_the_packets(per_centre: bool):
+    """K = G Gᵀ, with G the packets at the points, one column per amplitude."""
+
+    def lifetime(wavelength, centers):
+        shared = wavelength / 100.0
+        return shared * (1.0 + centers[:, 0] / 900.0) if per_centre else shared
+
+    def std(wavelength, centers):
+        shared = wavelength / 1000.0
+        return shared * (1.0 + centers[:, 1] / 500.0) if per_centre else shared
+
+    settings = {
+        "wavelengths": (150.0, 300.0),
+        "lifetime": lifetime,
+        "std": std,
+        "duration": 6.0,
+        "directions": 3,
+    }
+    box, times = _box(5), np.array([0.5, 4.0])
+    packets = np.concatenate(
+        [
+            _by_atom(scale, times)
+            for scale in wave_packet_forcing(box, **settings).forcings
+        ],
+        axis=1,
+    )
+    places = np.asarray(box.coords)
+    points = np.concatenate([np.insert(places, 0, time, axis=1) for time in times])
+    covariance = wave_packet_covariance(box, **settings)
+    found = covariance(jnp.asarray(points), jnp.asarray(points[:30]))
+    expected = packets @ packets[:30].T
+    np.testing.assert_allclose(found, expected, atol=1e-5 * np.abs(expected).max())
+
+
+def test_a_covariance_needs_positive_scales():
+    settings = {"std": lambda *_: 1.0, "duration": 6.0}
+    with pytest.raises(ValueError, match="wavelength must be positive"):
+        wave_packet_covariance(
+            _box(), wavelengths=(0.0,), lifetime=lambda *_: 1.0, **settings
+        )
+    with pytest.raises(ValueError, match="lifetime at the wavelength"):
+        wave_packet_covariance(
+            _box(), wavelengths=(150.0,), lifetime=lambda *_: 0.0, **settings
+        )

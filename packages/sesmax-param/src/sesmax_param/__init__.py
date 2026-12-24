@@ -45,6 +45,7 @@ from sesmax_param.basis import (
     TransformedForcing,
     VectorBasisForcing,
     VectorSpatialBasis,
+    WavePacketCovariance,
     control_filter,
     matern_spectral_density,
     packet_centers,
@@ -58,6 +59,7 @@ from sesmax_param.basis import (
     spatial_from_wave_packets,
     spatial_from_wavelet,
     tile_in_time,
+    wave_packet_covariance,
     wave_packet_forcing,
 )
 from sesmax_param.error import ModelError, bias
@@ -124,6 +126,7 @@ __all__ = [
     "TransformedForcing",
     "VectorBasisForcing",
     "VectorSpatialBasis",
+    "WavePacketCovariance",
     "WindCurl2D",
     "WindStress2D",
     "WindStress3D",
@@ -147,6 +150,7 @@ __all__ = [
     "spatial_from_wave_packets",
     "spatial_from_wavelet",
     "tile_in_time",
+    "wave_packet_covariance",
     "wave_packet_forcing",
     "wind_stress_tendency",
     "with_prior",

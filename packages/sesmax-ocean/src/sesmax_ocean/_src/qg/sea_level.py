@@ -8,6 +8,7 @@ et al., and the edges of the box take the maps of an earlier product.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, ClassVar
 
 import einx
@@ -228,7 +229,7 @@ class SeaLevelQG(eqx.Module):
             model: SeaLevelQG, sea_level: Float[Array, "y x"], t: ScalarLike
         ) -> Float[Array, "y x"]:
             if model.dynamics:
-                sea_level = model._moved(sea_level, t, dt)
+                sea_level = model._moved(sea_level, model.background(t, model.grid), dt)
             if model.flux is None:
                 return sea_level
             # η + Δt F
@@ -238,16 +239,84 @@ class SeaLevelQG(eqx.Module):
         sea_level = block(paramax.unwrap(self), values(state.sea_level), t0)
         return SeaLevelQGState(sea_level=sea_level)
 
+    def step_back(
+        self, state: PyTree, dt: ScalarLike, *, t0: ScalarLike = 0.0
+    ) -> SeaLevelQGState:
+        """The sea level one block earlier, which `step` would carry to ``state``.
+
+        The flow is not run with a negative Δt, under which an upwind scheme amplifies
+        the small scales it damps. With s = −t, ψ → −ψ and β → −β the backward equation
+        of the PV is the forward one,
+
+            ∂ₛ(−q′) = −J(−ψ, −q_b − q′ − βy),
+
+        so the scheme and the friction damp in both directions, and a run back and
+        forth returns to its start only as closely as they allow.
+
+        Args:
+            state: The sea level at ``t0``.
+            dt: The length Δt of the block (s), positive.
+            t0: Its end. The map and the flux are those of its start, ``t0 − dt``, as in
+                the `step` that it undoes.
+
+        Returns:
+            The sea level at ``t0 − dt``.
+        """
+        model, start = paramax.unwrap(self), jnp.asarray(t0) - dt
+        sea_level = values(state.sea_level)
+        if model.flux is not None:
+            sea_level = sea_level - dt * model.flux(start, model.grid)
+        if model.dynamics:
+            mirrored = eqx.tree_at(
+                lambda tree: tree.box.consts.coriolis_gradient, model, replace_fn=_minus
+            )
+            around = -model.background(start, model.grid)
+            sea_level = -mirrored._moved(-sea_level, around, dt)
+        return SeaLevelQGState(sea_level=sea_level)
+
+    def nudged(
+        self, state: PyTree, weight: Float[Array, "y x"], target: Float[Array, "y x"]
+    ) -> SeaLevelQGState:
+        """The sea level after a pull on it, applied through the PV.
+
+        The pull n = target − weight · η of `sesmax_experiment.mapping.GriddedPulls`
+        acts on the thin line under a satellite. As a source of PV it moves the sea
+        level by δη with
+
+            (∇² − 1/L_d²) δη = −n / L_d²,
+
+        which is n itself where n is wide, and spreads a line over about L_d. The rim,
+        where the map holds the flow, takes no pull.
+
+        Args:
+            state: The sea level η.
+            weight: The gain at each node, zero where nothing pulls.
+            target: The gain times the observed sea level (m).
+
+        Returns:
+            The sea level η + δη.
+        """
+        model = paramax.unwrap(self)
+        sea_level = values(state.sea_level)
+        pull = target - weight * sea_level
+        # f₀² / (g H) = 1 / L_d²
+        screening = model.box.helmholtz_lambdas[0]
+        source = -screening * _free_nodes(model.grid) * pull
+        # water crosses the edges, so nothing keeps the volume of the box
+        box = replace(model.box, walls=None)
+        increment = box._invert_pv(_one_layer(source))[0]
+        return SeaLevelQGState(sea_level=sea_level + increment)
+
     def _moved(
         self,
         sea_level: Float[Array, "y x"],
-        t: ScalarLike,
+        around: Float[Array, "y x"],
         dt: ScalarLike,
     ) -> Float[Array, "y x"]:
-        """The sea level after a block of the dynamics around the map at ``t``."""
+        """The sea level after a block of the dynamics around the map ``around``."""
         f0 = self.box.consts.coriolis_parameter
         gravity = self.box.strat.g_prime[0]
-        reference = ssh_to_streamfn(self.background(t, self.grid), f0, gravity)
+        reference = ssh_to_streamfn(around, f0, gravity)
         flow = OpenBaroclinicQG.around(self.box, _one_layer(reference))
         free = _free_nodes(self.grid)
         # q′ = (∇² − 1/L_d²) (ψ − ψ_b), zero on the coasts
@@ -257,7 +326,7 @@ class SeaLevelQG(eqx.Module):
         )
 
         def rate(q: Float[Array, "layer y x"]) -> Float[Array, "layer y x"]:
-            tendency = flow.vector_field(t, BaroclinicQGState(potential_vorticity=q))
+            tendency = flow.vector_field(0.0, BaroclinicQGState(potential_vorticity=q))
             return free * values(tendency.potential_vorticity)
 
         def advance(_: int, q: Float[Array, "layer y x"]) -> Float[Array, "layer y x"]:
@@ -266,6 +335,10 @@ class SeaLevelQG(eqx.Module):
         # a plain loop: its gradient took two thirds of the time of a diffrax solve
         end = jax.lax.fori_loop(0, self.substeps, advance, start)
         return streamfn_to_ssh(flow._invert_pv(end)[0], f0, gravity)
+
+
+def _minus(value: Float[Array, "*shape"]) -> Float[Array, "*shape"]:
+    return -value
 
 
 def _one_layer(field: Float[Array, "y x"]) -> Float[Array, "layer y x"]:

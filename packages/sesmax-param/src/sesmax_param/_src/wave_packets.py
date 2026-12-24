@@ -1,4 +1,4 @@
-"""Directional wave packets in space and time, as a forcing with a prior.
+"""Directional wave packets in space and time, as a forcing or a covariance.
 
 The control of the reduced-order 4D-Var of Le Guillou et al.: for each wavelength λ,
 plane waves of a few directions under a cos² taper that is zero past a half width of
@@ -8,7 +8,8 @@ over a lifetime τ:
     F(x, t) = ∑_λ ∑_k ∑_a W_ka w((t − t_k)/τ_a)/τ_a φ_a(x),   W_ka ~ N(0, σ_a²)
 
 `functax.basis.local.wave_packets` evaluates φ; the lattice, the lifetimes and the
-priors are here.
+priors are here. The same packets as a field, not a rate, are the basis of MIOST
+(Ubelmann et al.), and `wave_packet_covariance` is the covariance they give the field.
 """
 
 from __future__ import annotations
@@ -35,8 +36,10 @@ from sesmax_param._src.priors import Gaussian, with_prior
 
 __all__ = [
     "CosineWindowsInTime",
+    "WavePacketCovariance",
     "packet_centers",
     "spatial_from_wave_packets",
+    "wave_packet_covariance",
     "wave_packet_forcing",
 ]
 
@@ -169,9 +172,7 @@ def spatial_from_wave_packets(
         )
     points = domain.coords
     centers = jnp.asarray(centers, dtype=points.dtype)
-    angles = np.pi * np.arange(directions) / directions
-    # k = 2π/λ (sin θ, cos θ), in the (y, x) order of the coordinates
-    waves = (2.0 * np.pi / wavelength) * np.stack([np.sin(angles), np.cos(angles)], -1)
+    waves = _wavevectors(wavelength, directions)
     wavevectors = jnp.asarray(np.repeat(waves, 2, axis=0), points.dtype)
     phases = jnp.asarray(np.tile([0.0, 0.5 * np.pi], directions), points.dtype)
     half_widths = jnp.full(phases.shape, 0.5 * cycles * wavelength, points.dtype)
@@ -282,15 +283,8 @@ def wave_packet_forcing(
             std=std(wavelength, places),
         )
         lifetimes = jnp.asarray(lifetime(wavelength, places), dtype=float)
-        shortest = float(jnp.min(lifetimes))
-        if not shortest > 0.0:
-            raise ValueError(
-                f"wave_packet_forcing: the lifetime at the wavelength {wavelength} "
-                f"must be positive, not {shortest}"
-            )
-        # t_k from t₀ − τ/2, in steps of τ/2
-        step = 0.5 * shortest
-        times = start + np.arange(-step, duration + step, step)
+        shortest = _shortest(lifetimes, wavelength)
+        times = _window_centers(start, duration, shortest)
         if lifetimes.ndim == 1:
             lifetimes = _per_atom(lifetimes, len(places), 2 * directions)
         zeros = jnp.zeros((times.size, spatial.std.size), spatial.Phi.dtype)
@@ -302,6 +296,215 @@ def wave_packet_forcing(
         )
 
     return SumForcing(tuple(of_one(float(each)) for each in wavelengths))
+
+
+class WavePacketCovariance(eqx.Module):
+    """The covariance of a field that is a sum of wave packets of random size.
+
+    With independent amplitudes of standard deviation σ_a, the field
+    f(x, t) = ∑_λ ∑_k ∑_a W_ka w((t − t_k)/τ_a) φ_a(x) has the covariance
+
+        k(s, s′) = 2 ∑_λ ∑_j cos(k_j · (x − x′)) ∑_c ∑_k ψ_ck(s) ψ_ck(s′),
+        ψ_ck(s) = σ_c w((t − t_k)/τ_c) ∏_d w((x_d − c_d)/h),
+
+    because the cosine and the sine packet of a direction j and a centre c make a wave
+    that depends on x − x′ alone. So an estimate from N points solves an N × N system
+    and never holds the amplitudes, which are many times more. `wave_packet_covariance`
+    builds it.
+
+    Attributes:
+        scales: What each wavelength needs.
+
+    Examples:
+        See `wave_packet_covariance`.
+    """
+
+    scales: tuple[_PacketScale, ...]
+
+    def __call__(
+        self, targets: Float[Array, "target 3"], sources: Float[Array, "source 3"]
+    ) -> Float[Array, "target source"]:
+        """k between two sets of points (t, y, x)."""
+        total = jnp.zeros((len(targets), len(sources)), targets.dtype)
+        for scale in self.scales:
+            total = total + scale.covariance(targets, sources)
+        return total
+
+
+class _PacketScale(eqx.Module):
+    """The packets of one wavelength: σ and τ per centre, and the waves."""
+
+    centers: Float[Array, "location 2"]
+    half_width: Float[Array, ""]
+    wavevectors: Float[Array, "direction 2"]
+    std: Float[Array, " location"]
+    lifetimes: Float[Array, " location"]
+    times: Float[Array, " window"]
+
+    def envelopes(self, points: Float[Array, "obs 3"]) -> Float[Array, "obs envelope"]:
+        """ψ_ck(s) = σ_c w((t − t_k)/τ_c) ∏_d w((x_d − c_d)/h)."""
+        apart = einx.subtract(
+            "obs dim, location dim -> obs location dim", points[:, 1:], self.centers
+        )
+        across = jnp.prod(raised_cosine(apart / self.half_width), axis=-1)
+        since = einx.subtract("obs, window -> obs window", points[:, 0], self.times)
+        in_time = raised_cosine(
+            einx.divide(
+                "obs window, location -> obs window location", since, self.lifetimes
+            )
+        )
+        return einx.multiply(
+            "location, obs location, obs window location -> obs (window location)",
+            self.std,
+            across,
+            in_time,
+        )
+
+    def waves(self, points: Float[Array, "obs 3"]) -> Float[Array, "obs wave"]:
+        """√2 cos(k_j · x) and √2 sin(k_j · x)."""
+        phase = einx.dot(
+            "obs dim, direction dim -> obs direction", points[:, 1:], self.wavevectors
+        )
+        return jnp.sqrt(2.0) * jnp.concatenate([jnp.cos(phase), jnp.sin(phase)], axis=1)
+
+    def covariance(
+        self, targets: Float[Array, "target 3"], sources: Float[Array, "source 3"]
+    ) -> Float[Array, "target source"]:
+        """The covariance of this wavelength alone."""
+        gram = "target atom, source atom -> target source"
+        # 2 ∑_j cos(k_j · (x − x′))
+        carrier = einx.dot(gram, self.waves(targets), self.waves(sources))
+        return carrier * einx.dot(
+            gram, self.envelopes(targets), self.envelopes(sources)
+        )
+
+
+def wave_packet_covariance(
+    domain: Domain,
+    *,
+    wavelengths: Sequence[float],
+    lifetime: Callable[[float, Float[Array, "location 2"]], ArrayLike],
+    std: Callable[[float, Float[Array, "location 2"]], ArrayLike],
+    duration: float,
+    start: float = 0.0,
+    directions: int = 9,
+    cycles: float = 3.5,
+    centers: Callable[[float], Float[ArrayLike, "location 2"]] | None = None,
+) -> WavePacketCovariance:
+    """The covariance of a field made of the packets of `wave_packet_forcing`.
+
+    The layout is the same, but the gates in time are the taper itself, one at their
+    centre, so σ is the standard deviation of an amplitude in the units of the field.
+    Optimal interpolation under this covariance is MIOST: the map is the one that the
+    fit of the amplitudes by least squares gives.
+
+    The windows start τ/2 before the first time and stop short of τ/2 past the last, so
+    a field near the end has one window less over it and a prior variance about a sixth
+    smaller. Give a ``duration`` one lifetime longer where that matters.
+
+    The cost of a call grows with the number of windows, so build one covariance per
+    window of a long series, with its ``start`` and ``duration``.
+
+    Args:
+        domain: The 2D box that the packets cover.
+        wavelengths: The wavelengths λ, in the units of the domain.
+        lifetime: τ(λ, centres), one lifetime for the wavelength or one per centre, in
+            the unit of ``duration``.
+        std: σ(λ, centres), the standard deviation of an amplitude, one or one per
+            centre.
+        duration: The length of the window of time.
+        start: Its first time.
+        directions: How many directions over the half circle.
+        cycles: How many wavelengths the whole width of a packet holds.
+        centers: The centres for a spacing, or ``None`` for `packet_centers`.
+
+    Returns:
+        k(targets, sources) on points (t, y, x).
+
+    Raises:
+        ValueError: If a wavelength or a lifetime is not positive.
+
+    References:
+        Ubelmann, C., Dibarboure, G., Gaultier, L., Ponte, A., Ardhuin, F., Ballarotta,
+        M. and Faugère, Y. (2021). Reconstructing ocean surface current combining
+        altimetry and future spaceborne Doppler data. Journal of Geophysical Research:
+        Oceans, 126.
+
+    Examples:
+        >>> import jax.numpy as jnp
+        >>> from sesmax_core.domain import Domain
+        >>> box = Domain(
+        ...     xmin=(0.0, 0.0),
+        ...     xmax=(400.0, 400.0),
+        ...     dx=(50.0, 50.0),
+        ...     Nx=(9, 9),
+        ...     Lx=(400.0, 400.0),
+        ... )
+        >>> covariance = wave_packet_covariance(
+        ...     box,
+        ...     wavelengths=(200.0,),
+        ...     lifetime=lambda wavelength, centers: 5.0,
+        ...     std=lambda wavelength, centers: 0.05,
+        ...     duration=10.0,
+        ... )
+        >>> points = jnp.array([[5.0, 200.0, 200.0], [5.0, 200.0, 300.0]])
+        >>> k = covariance(points, points)
+        >>> bool(k[0, 1] < 0.0 < k[0, 0])  # half a wavelength apart
+        True
+    """
+    lattice = centers if centers is not None else lambda s: packet_centers(domain, s)
+
+    def of_one(wavelength: float) -> _PacketScale:
+        if not wavelength > 0.0:
+            raise ValueError(
+                f"wave_packet_covariance: the wavelength must be positive, not "
+                f"{wavelength}"
+            )
+        half_width = 0.5 * cycles * wavelength
+        places = jnp.asarray(lattice(half_width), dtype=float)
+        lifetimes = jnp.asarray(lifetime(wavelength, places), dtype=float)
+        shortest = _shortest(lifetimes, wavelength)
+        return _PacketScale(
+            centers=places,
+            half_width=jnp.asarray(half_width),
+            wavevectors=jnp.asarray(_wavevectors(wavelength, directions)),
+            std=_per_atom(std(wavelength, places), len(places), 1),
+            lifetimes=_per_atom(lifetimes, len(places), 1),
+            times=jnp.asarray(_window_centers(start, duration, shortest)),
+        )
+
+    return WavePacketCovariance(tuple(of_one(float(each)) for each in wavelengths))
+
+
+def _wavevectors(
+    wavelength: float, directions: int
+) -> Float[np.ndarray, "direction 2"]:
+    """k = 2π/λ (sin θ, cos θ), in the (y, x) order of the coordinates."""
+    angles = np.pi * np.arange(directions) / directions
+    return (2.0 * np.pi / wavelength) * np.stack([np.sin(angles), np.cos(angles)], -1)
+
+
+def _shortest(lifetimes: Float[Array, "*location"], wavelength: float) -> float:
+    """The shortest lifetime τ of a wavelength.
+
+    Raises:
+        ValueError: If it is not positive.
+    """
+    shortest = float(jnp.min(lifetimes))
+    if not shortest > 0.0:
+        raise ValueError(
+            f"the lifetime at the wavelength {wavelength} must be positive, not "
+            f"{shortest}"
+        )
+    return shortest
+
+
+def _window_centers(
+    start: float, duration: float, lifetime: float
+) -> Float[np.ndarray, " window"]:
+    """t_k from t₀ − τ/2, in steps of τ/2, up to τ/2 past the end."""
+    step = 0.5 * lifetime
+    return start + np.arange(-step, duration + step, step)
 
 
 def _per_atom(value: ArrayLike, locations: int, shapes: int) -> Float[Array, " M"]:
