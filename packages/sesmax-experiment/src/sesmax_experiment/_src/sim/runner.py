@@ -37,6 +37,7 @@ from sesmax_experiment._src.run.schedules import at_snapshots
 from sesmax_experiment._src.run.timeline import Timeline, _multiples
 from sesmax_experiment._src.sim.artifacts import (
     SnapshotStore,
+    code_provenance,
     flat_diagnostics,
     manifest,
     means_dataset,
@@ -577,6 +578,7 @@ def _run(
         f"chunks={timeline.n_chunks} snapshots={len(timeline.snapshots)}"
     )
     message = "finished cleanly"
+    code = code_provenance()
     try:
         start = time.perf_counter()
         state, stop = _integrate(
@@ -638,6 +640,7 @@ def _run(
             output_dir / "manifest.json",
             manifest(
                 spec,
+                code=code,
                 mode=mode,
                 status=status,
                 reason=None if stop is None else stop.reason,

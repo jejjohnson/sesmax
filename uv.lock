@@ -2973,6 +2973,10 @@ da = [
     { name = "sesmax-core", extra = ["da"] },
     { name = "vardax" },
 ]
+figures = [
+    { name = "matplotlib" },
+    { name = "pillow" },
+]
 sim = [
     { name = "cyclopts" },
     { name = "loguru" },
@@ -2994,10 +2998,12 @@ requires-dist = [
     { name = "jax", specifier = ">=0.10.2" },
     { name = "jaxtyping", specifier = ">=0.3.9" },
     { name = "loguru", marker = "extra == 'sim'", specifier = ">=0.7.3" },
+    { name = "matplotlib", marker = "extra == 'figures'", specifier = ">=3.11.2" },
     { name = "numpy", specifier = ">=2.0" },
     { name = "optimistix", specifier = ">=0.1" },
     { name = "orbax-checkpoint", marker = "extra == 'checkpoint'", specifier = ">=0.11.37" },
     { name = "paramax", specifier = ">=0.0.5" },
+    { name = "pillow", marker = "extra == 'figures'", specifier = ">=12.0" },
     { name = "pipekit-cycle", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-cycle&rev=pipekit-ops-v0.4.2" },
     { name = "pipekit-experiment", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-experiment&rev=pipekit-ops-v0.4.2" },
     { name = "pipekit-ops", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-ops&rev=pipekit-ops-v0.4.2" },
@@ -3009,7 +3015,7 @@ requires-dist = [
     { name = "xarray", marker = "extra == 'sim'", specifier = ">=2026.4.0" },
     { name = "zarr", marker = "extra == 'sim'", specifier = ">=3.1.6" },
 ]
-provides-extras = ["da", "checkpoint", "sim"]
+provides-extras = ["da", "checkpoint", "sim", "figures"]
 
 [[package]]
 name = "sesmax-ocean"
@@ -3154,7 +3160,7 @@ dev = [
     { name = "pytest-xdist" },
     { name = "sesmax" },
     { name = "sesmax-core", extra = ["da", "flows", "xarray"] },
-    { name = "sesmax-experiment", extra = ["checkpoint", "sim"] },
+    { name = "sesmax-experiment", extra = ["checkpoint", "figures", "sim"] },
     { name = "sesmax-ocean", extra = ["data", "mesh"] },
     { name = "sesmax-param" },
     { name = "sesmax-testing" },
@@ -3192,7 +3198,7 @@ dev = [
     { name = "pytest-xdist", specifier = ">=3.8.0" },
     { name = "sesmax", editable = "packages/sesmax" },
     { name = "sesmax-core", extras = ["da", "flows", "xarray"], editable = "packages/sesmax-core" },
-    { name = "sesmax-experiment", extras = ["checkpoint", "sim"], editable = "packages/sesmax-experiment" },
+    { name = "sesmax-experiment", extras = ["checkpoint", "figures", "sim"], editable = "packages/sesmax-experiment" },
     { name = "sesmax-ocean", extras = ["data", "mesh"], editable = "packages/sesmax-ocean" },
     { name = "sesmax-param", editable = "packages/sesmax-param" },
     { name = "sesmax-testing", editable = "packages/sesmax-testing" },

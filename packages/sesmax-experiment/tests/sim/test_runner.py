@@ -11,6 +11,7 @@ import json
 import re
 import shutil
 from pathlib import Path
+from typing import Any
 
 import equinox as eqx
 import jax
@@ -22,6 +23,7 @@ from run_specs import lorenz96, shallow_water
 
 from sesmax_core import Accumulated, Model, io
 from sesmax_core.component import AssertionFailedError, BuiltRun, Component
+from sesmax_experiment._src.sim import artifacts
 from sesmax_experiment._src.sim.artifacts import means_dataset
 from sesmax_experiment.monitor import (
     BaseMonitor,
@@ -148,6 +150,32 @@ class TestSimulate:
         assert metrics["n_steps"] == result.n_steps == 60
         assert metrics["mode"] == "simulate"
         assert (metrics["t0"], metrics["t1"]) == (0.0, 600.0)
+
+    def test_the_manifest_has_the_commit_the_run_started_at(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A commit made while a run goes on is not the code it ran."""
+        head = {"commit": "before"}
+
+        def provenance(packages: object, *, repo: object) -> dict[str, Any]:
+            return {
+                "packages": {},
+                "python": "",
+                "git_commit": head["commit"],
+                "git_dirty": False,
+            }
+
+        class Commit(BaseMonitor):
+            name = "commit"
+
+            def on_chunk_end(self, model: Any, state: Any, info: Any) -> Any:
+                head["commit"] = "after"
+                return super().on_chunk_end(model, state, info)
+
+        monkeypatch.setattr(artifacts, "provenance", provenance)
+        simulate(shallow_water(), tmp_path, monitors=[Commit()])
+        assert head["commit"] == "after"
+        assert _json(tmp_path / "manifest.json")["git_commit"] == "before"
 
     def test_the_manifest_says_how_to_repeat_the_run(self, tmp_path: Path) -> None:
         simulate(shallow_water(), tmp_path)
