@@ -1,4 +1,4 @@
-"""The layered QG model in a basin with coasts and islands."""
+"""The QG models in a basin with coasts and islands."""
 
 from __future__ import annotations
 
@@ -13,7 +13,15 @@ from gridax import Mask2D
 from gridax.schemes import WENO
 
 from sesmax_ocean._src.qg.coast import through_the_coasts
-from sesmax_ocean.qg import BaroclinicQG, BaroclinicQGState
+from sesmax_ocean.checks import check_pv_inversion
+from sesmax_ocean.qg import (
+    BaroclinicQG,
+    BaroclinicQGState,
+    BarotropicQG,
+    BarotropicQGState,
+    ReparameterizedQG,
+)
+from sesmax_ocean.swm import MultilayerSW2DState
 
 
 NX, NY = 14, 12
@@ -309,3 +317,76 @@ def test_a_mask_with_no_land_changes_nothing() -> None:
 def test_land_needs_the_dirichlet_solver() -> None:
     with pytest.raises(ValueError, match="poisson_bc='dst'"):
         BaroclinicQG.create(**SIZE, mask=_island(), poisson_bc="fft")
+
+
+def test_one_layer_is_inverted_by_the_matrix_of_the_water() -> None:
+    """∇²ψ = q node by node, with ψ = 0 on the coasts and the walls."""
+    model = BarotropicQG.create(**SIZE, mask=_island())
+    q = 1e-5 * jax.random.normal(jax.random.key(0), model.grid.shape)
+    q = np.asarray(
+        model.apply_boundary_conditions(BarotropicQGState(q)).potential_vorticity
+    )
+    wet = np.asarray(model.mask.wet(at="X", kind="strict")) > 0.5
+    psi = np.asarray(model._invert_pv(jnp.asarray(q)))
+    assert not psi[~wet].any() and not q[1:-2, 1:-2][~wet[1:-2, 1:-2]].any()
+    across = psi[1:-1, 2:] + psi[1:-1, :-2] + psi[2:, 1:-1] + psi[:-2, 1:-1]
+    laplacian = (across - 4.0 * psi[1:-1, 1:-1]) / SIDE**2
+    inside = wet[1:-1, 1:-1]
+    np.testing.assert_allclose(laplacian[inside], q[1:-1, 1:-1][inside], rtol=1e-8)
+    check_pv_inversion(None, model)
+
+
+def test_one_layer_is_a_layer_of_the_layered_model() -> None:
+    """Without a surface that moves, one layer beside a coast has the same tendency."""
+    options = {**SIZE, "mask": _island(), "lateral_viscosity": 100.0}
+    one = BarotropicQG.create(**options, bottom_drag=1e-7)
+    layered = BaroclinicQG.create(
+        **options,
+        bottom_drag=1e-7,
+        num_layers=1,
+        H=(4000.0,),
+        g_prime=(1e12,),
+        scheme=None,
+        keep_volume=False,
+        coriolis_parameter=1e-4,
+        coriolis_gradient=1.6e-11,
+    )
+    q = 1e-5 * jax.random.normal(jax.random.key(1), one.grid.shape)
+    alone = one.apply_boundary_conditions(BarotropicQGState(q))
+    among = layered.apply_boundary_conditions(BaroclinicQGState(q[None]))
+    np.testing.assert_allclose(
+        one.vector_field(0.0, alone).potential_vorticity,
+        layered.vector_field(0.0, among).potential_vorticity[0],
+        rtol=1e-6,
+        atol=1e-18,
+    )
+
+
+def test_a_projected_flow_does_not_cross_the_coast() -> None:
+    """Neither do its wind-driven steps: every face of a dry cell is still."""
+    model = ReparameterizedQG.create(**SIZE, mask=_island(), wind_amplitude=1e-4)
+    keys = jax.random.split(jax.random.key(2), 2)
+    rest = model.swm.at_rest()
+    u, v = (0.1 * jax.random.normal(key, rest.zonal_velocity.shape) for key in keys)
+    state = MultilayerSW2DState(rest.thickness, u, v)
+    state = model.step(model.apply_boundary_conditions(state), 20.0)
+    u, v = np.asarray(state.zonal_velocity), np.asarray(state.meridional_velocity)
+    dry = np.asarray(model.mask.wet(at="T")) < 0.5
+    assert np.abs(u).max() > 1e-3
+    assert not u[:, dry].any() and not u[:, :, :-1][:, dry[:, 1:]].any()
+    assert not v[:, dry].any() and not v[:, :-1][:, dry[1:]].any()
+
+
+def test_grad_through_a_run_of_one_layer() -> None:
+    model = BarotropicQG.create(**SIZE, mask=_island())
+    q = 1e-5 * jax.random.normal(jax.random.key(0), model.grid.shape)
+
+    def loss(q: Any) -> Any:
+        end = model.integrate(BarotropicQGState(q), 0.0, 6000.0, 600.0).ys
+        return jnp.sum((1e5 * end.potential_vorticity) ** 2)
+
+    along = q[::-1]
+    by_hand = (loss(q + 1e-4 * along) - loss(q - 1e-4 * along)) / 2e-4
+    np.testing.assert_allclose(
+        jnp.sum(jax.jit(jax.grad(loss))(q) * along), by_hand, rtol=1e-5
+    )

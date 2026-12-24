@@ -5,7 +5,6 @@ Moved from somax 9cb19b3: ``somax/_src/cli/models_registry/``.
 
 from __future__ import annotations
 
-import warnings
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -157,21 +156,6 @@ def _box(
             jnp.asarray(seabed_height(name, scenario, reference)), 1
         )
     return box
-
-
-def _warn_of_the_coast(name: str, scenario: Scenario) -> None:
-    """Say that a quasi-geostrophic model on a plane does not see a real coast.
-
-    Its inversion solves for ψ on the whole rectangle, with ψ = 0 on the outer walls
-    only, so ψ is not constant along the coast and the flow it carries crosses land.
-    """
-    if scenario.geometry.kind == "real_basin":
-        warnings.warn(
-            f"{name} inverts the vorticity on the whole rectangle, so its flow "
-            "crosses the land of a real basin; multilayer_qg and the shallow-water "
-            "models stop at the coast",
-            stacklevel=2,
-        )
 
 
 def _with_wind(
@@ -407,7 +391,6 @@ def _reparam_multilayer_qg(
     name = "reparam_multilayer_qg"
     H, g_prime = layers(name, spec.get("stratification", {}))
     starts_from(name, scenario, "at_rest")
-    _warn_of_the_coast(name, scenario)
     model = ReparameterizedQG.create(
         **_box(name, scenario),
         g=scenario.constants.gravity,
@@ -427,7 +410,6 @@ def _barotropic_qg(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, 
     name = "barotropic_qg"
     no_layers(name, spec)
     kind = starts_from(name, scenario, "at_rest", "random_vorticity")
-    _warn_of_the_coast(name, scenario)
     model = BarotropicQG.create(
         **_box(name, scenario), **model_params(name, spec, _FRICTION)
     )

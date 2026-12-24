@@ -46,7 +46,7 @@ import jax.numpy as jnp
 import paramax
 from diagnostix import skill
 from gridax import CartesianCGrid2D, CField, GridOps, Mask2D, SphericalCGrid2D
-from jaxtyping import Array, Float
+from jaxtyping import Array, Bool, Float
 
 from sesmax_core import State
 from sesmax_core.fields import values
@@ -338,16 +338,17 @@ def qg_balance_residual(model: Any, state: State) -> Float[Array, ""]:
         mask=Mask2D.from_center(unknowns),
     )
     # A state of rest closes its own inversion; the score is 0 / 0 there.
-    return jnp.where(jnp.all(vorticity[solved] == 0), 0.0, residual)
+    at_rest = jnp.all(jnp.where(jnp.isnan(unknowns), 0.0, vorticity) == 0)
+    return jnp.where(at_rest, 0.0, residual)
 
 
-def pv_unknowns(model: Any) -> tuple[slice, slice]:
-    """The cells the inversion of a barotropic QG model solves for.
+def pv_unknowns(model: Any) -> tuple[slice, slice] | Bool[Array, "y x"]:
+    """The points the inversion of a barotropic QG model solves for.
 
     The spectral inversions put ψ on X points: ``"dst"`` / ``"dct"`` solve on
     ``[1:-2, 1:-2]`` with the wall on node N − 2. ``"fft"``, and the iterative
-    one on the sphere, solve on ``[1:-1, 1:-1]``. Only there does
-    ∇²(∇⁻² q) = q hold.
+    one on the sphere, solve on ``[1:-1, 1:-1]``. An inversion with coasts solves on
+    the nodes that touch no land. Only there does ∇²(∇⁻² q) = q hold.
 
     Examples:
         >>> from sesmax_ocean._src.eval import pv_unknowns
@@ -355,6 +356,9 @@ def pv_unknowns(model: Any) -> tuple[slice, slice]:
         >>> pv_unknowns(BarotropicQG.create(nx=8, ny=8))
         (slice(1, -2, None), slice(1, -2, None))
     """
+    coast = getattr(model, "coast", None)
+    if coast is not None:
+        return coast.wet > 0.5
     if getattr(model, "poisson_bc", None) in ("dst", "dct"):
         return (slice(1, -2), slice(1, -2))
     return _INTERIOR

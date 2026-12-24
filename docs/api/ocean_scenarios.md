@@ -63,7 +63,7 @@ A run on a mesh starts at rest and has no dimensionless form or `scheme`. The co
 
 `scenario.grid.coast_depth` (m) moves the coast out to an isobath, for a model with no shelves: shallower water becomes land, only the largest body of water stays, and banks of fewer than four cells are left out.
 
-The shallow-water models (`nonlinear_swm`, `multilayer_nonlinear_swm`, `spherical_swm`) and `multilayer_qg` stop at the coast, and so does any model on a mesh. The other quasi-geostrophic ones do not hold the streamfunction constant along it, and warn of that on a real basin. On a grid of a plane `barotropic_qg` and `reparam_multilayer_qg` invert the vorticity on the whole rectangle, so their flow crosses land. On the sphere `spherical_qg` makes vorticity beside the coast.
+The shallow-water models (`nonlinear_swm`, `multilayer_nonlinear_swm`, `spherical_swm`) and the quasi-geostrophic models on a plane stop at the coast, on a grid and on a mesh. On the sphere `spherical_qg` does not hold the streamfunction constant along it: it makes vorticity beside the coast, and warns of that on a real basin.
 
 ## Run configs
 

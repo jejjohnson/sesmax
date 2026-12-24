@@ -41,6 +41,7 @@ from sesmax_core.forcing import ConstantForcing, ForcingTerm, add_to
 from sesmax_core.gfd import streamfunction_from_vorticity
 from sesmax_core.validation import require_non_negative, require_positive
 from sesmax_ocean._src.eval import kinetic_energy as sum_kinetic_energy
+from sesmax_ocean._src.qg.coast import CoastInversion
 from sesmax_ocean._src.qg.geostrophic import geostrophic_velocity
 from sesmax_ocean._src.resolution import check_munk_width, check_stommel_width
 from sesmax_ocean._src.terms import LateralViscosity, SumOfTerms, VorticityDrag
@@ -218,7 +219,7 @@ class BarotropicQG(SumOfTerms):
     velocity.
 
     Algorithm:
-        1. Invert the PV once: ψ = (∇²)⁻¹ q, with ψ = 0 on the walls.
+        1. Invert the PV once: ψ = (∇²)⁻¹ q, with ψ = 0 on the walls and the coasts.
         2. Sum the terms: the advection −J(ψ, q + βy), the wind τ₀ F, the drag
            −κ ∇²ψ and the viscosity ν ∇²q, the drag reading the same ψ.
 
@@ -226,11 +227,14 @@ class BarotropicQG(SumOfTerms):
         params: Differentiable parameters.
         consts: Physical constants, array leaves that ``jax.grad`` reaches.
         grid: 2D Arakawa C-grid.
-        ops: gridax's operations on the grid and the mask.
+        ops: gridax's operations on the grid, and on the mask if it has no land. With
+            land ψ and q are zero on the nodes of a coast, as they are on the walls.
         mask: Optional Arakawa C-grid mask (``None`` = all-ocean).
         y_offset: ``y - y0`` at the T-points, from the middle of the domain.
         wind_forcing: Precomputed wind stress curl pattern (normalised).
         poisson_bc: Spectral solver BC type for PV inversion.
+        coast: The inversion with ψ = 0 on the coasts of the mask, islands included,
+            or ``None`` if it has no land inside the walls.
 
     Examples:
         A double gyre spun by the wind from rest:
@@ -265,6 +269,7 @@ class BarotropicQG(SumOfTerms):
     y_offset: Float[Array, "y x"]
     wind_forcing: Float[Array, "y x"]
     poisson_bc: str = eqx.field(static=True, default="dst")
+    coast: CoastInversion | None = None
     #: The streamfunction of the state that :meth:`vector_field` is summing
     #: the terms of, so that the dynamics and the drag share one inversion
     #: (``jax.grad`` does not merge two). ``None`` everywhere else.
@@ -285,7 +290,10 @@ class BarotropicQG(SumOfTerms):
         return self.consts.coriolis_gradient * self.y_offset
 
     def _invert_pv(self, q: Float[Array, "y x"]) -> Float[Array, "y x"]:
-        """The streamfunction of a PV anomaly: ψ = (∇²)⁻¹ q, with ψ = 0 on the walls."""
+        """The streamfunction of a PV anomaly: ψ = (∇²)⁻¹ q, zero on the coast."""
+        if self.coast is not None:
+            # one mode, with λ = 0
+            return self.coast(q[None], jnp.zeros(1, dtype=q.dtype))[0]
         spacing_x = self.grid.spacing("x")
         spacing_y = self.grid.spacing("y")
         return streamfunction_from_vorticity(
@@ -374,7 +382,10 @@ class BarotropicQG(SumOfTerms):
         return shared.terms(t, state, args)
 
     def apply_boundary_conditions(self, state: PyTree) -> BarotropicQGState:
-        """q = 0 on the four walls (free slip), which lie on the corners 0 and N."""
+        """q = 0 on the four walls, on the corners 0 and N, and on the coasts.
+
+        Both are free slip.
+        """
         return BarotropicQGState(
             potential_vorticity=self._hold_walls(state.potential_vorticity)
         )
@@ -386,6 +397,9 @@ class BarotropicQG(SumOfTerms):
         of zeros, as for a field of cells, would leave the northern and eastern walls
         free.
         """
+        if self.coast is not None:
+            wet = self.coast.wet
+            q = each(lambda array: array * wet.astype(array.dtype), q)
         return each(lambda array: fill_ghosts(array, self.grid, _WALLS, stagger="X"), q)
 
     def diagnose(self, state: PyTree) -> BarotropicQGDiagnostics:
@@ -597,7 +611,8 @@ class BarotropicQG(SumOfTerms):
             wind_amplitude: The amplitude τ₀ of the wind forcing.
             wind_profile: The profile F of the curl of the wind stress.
                 ``"doublegyre"`` gives −sin(2πy/L_y), ``"single"`` sin(πy/L_y).
-            mask: Optional Arakawa C-grid mask (``None`` = all-ocean).
+            mask: Optional Arakawa C-grid mask (``None`` = all-ocean). Its coasts are
+                free-slip walls: ψ = q = 0 on each corner that touches a dry cell.
 
         Returns:
             A ``BarotropicQG`` model instance.
@@ -631,13 +646,16 @@ class BarotropicQG(SumOfTerms):
 
         wind_forcing = wind_curl(wind_profile, y_points, Ly)
 
+        coast = None if mask is None else CoastInversion.build(mask, grid, [0.0])
+
         return BarotropicQG(
             params=params,
             consts=consts,
             grid=grid,
-            ops=GridOps(grid, mask),
+            ops=GridOps(grid, mask if coast is None else None),
             mask=mask,
             y_offset=y_offset,
             wind_forcing=wind_forcing,
             poisson_bc="dst",
+            coast=coast,
         )
