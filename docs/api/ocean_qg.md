@@ -72,6 +72,6 @@ The North Atlantic in three layers, spun up from rest for a year by the mean win
 
 The gyres are the same, and the finer edges give a narrower, faster boundary current. The mesh took 49 minutes and the grid 29, side by side on one machine of four cores. With `scheme: arakawa` the grid has 4.58 cm²/s² and 0.59 m/s.
 
-ψ has one value on every coast, the islands included, as on a grid, so no net flow passes between it and the mainland. In the ocean it is a constant that the circulation around the island decides, which no condition here solves for. The models show no [observables](ocean_observables.md) and have no [prior](ocean_priors.md) of its own yet, since both read a grid.
+ψ has one value on every coast, the islands included, as on a grid, so no net flow passes between an island and the mainland. In the ocean ψ on an island is a constant that the circulation around it decides, which no condition here solves for. The models show no [observables](ocean_observables.md) and have no [prior](ocean_priors.md) of its own yet, since both read a grid.
 
 ::: sesmax_ocean.qg
