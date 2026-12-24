@@ -69,7 +69,7 @@ def optimal_interpolation(
         x̂(s_*) = k(s_*, S) (k(S, S) + σ_ε² I)⁻¹ y,
 
     the mean of a Gaussian process, solved exactly by Cholesky. It is the mean that a
-    ``GPPrior`` of pyrox-gp predicts, where the parameters of a kernel can be fitted
+    ``GPPrior`` of pyrox-gp predicts. `fit_covariance` fits the scales of the kernel
     first. Subtract a mean field from the observations if there is one. A map with no
     point near it is zero.
 
@@ -175,6 +175,19 @@ def optimal_interpolation(
     return maps
 
 
+def observed_covariance(
+    kernel: kl.AbstractKernel,
+    points: Float[Array, "point coord"],
+    variance: Float[Array, " point"],
+    held: Bool[Array, " point"],
+) -> lx.AbstractLinearOperator:
+    """k(S, S) + Σ_ε at the points held, and the identity on the rows that only pad."""
+    noisy = lx.MatrixLinearOperator(
+        kernel.gram(points) + jnp.diag(variance), lx.positive_semidefinite_tag
+    )
+    return masked_obs_covariance(noisy, held)
+
+
 @eqx.filter_jit
 def _solved(
     kernel: kl.AbstractKernel,
@@ -184,11 +197,9 @@ def _solved(
     held: Bool[Array, " source"],
 ) -> PredictionCache:
     """The solution of (K + σ_ε² I) c = y, zero on the rows that only pad."""
-    noisy = lx.MatrixLinearOperator(
-        kernel.gram(sources) + jnp.diag(variance), lx.positive_semidefinite_tag
-    )
     cache = build_prediction_cache(
-        masked_obs_covariance(noisy, held), jnp.where(held, values, 0.0)
+        observed_covariance(kernel, sources, variance, held),
+        jnp.where(held, values, 0.0),
     )
     # without the N × N matrix and its factor, which the mean does not need
     return PredictionCache(alpha=_finite(cache.alpha, "optimal_interpolation"))
