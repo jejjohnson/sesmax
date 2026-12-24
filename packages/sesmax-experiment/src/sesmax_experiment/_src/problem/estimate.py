@@ -15,6 +15,7 @@ from jaxtyping import Array, Bool, Float, PyTree
 from sesmax_experiment._src.problem.fit import (
     FitCheckpointing,
     Iterate,
+    best_iterate,
     initial_iterate,
     stepped_minimise,
 )
@@ -149,7 +150,12 @@ class Minimise(eqx.Module):
     state as well as the control, so that a fit continued from it is the
     uninterrupted one. The control equals that of the compiled call. A
     monitor that asks to stop raises ``sesmax_experiment.run.RunStopped``,
-    whose ``frame.state`` is the iterate to continue from.
+    whose ``frame.state`` is the iterate to continue from. One that asks as
+    ``complete``, as ``HeldOutMonitor`` does, ends the fit instead: the estimate
+    comes back with ``converged`` false. A monitor with an iterate in ``best``
+    decides which one the estimate is, and the last one is not kept. An earlier
+    one is not the minimum, so ``converged`` is false for it too, even when the
+    minimiser ran to its end.
 
     Attributes:
         solver: An optimistix minimiser, such as ``optx.BFGS(rtol, atol)``.
@@ -204,10 +210,12 @@ class Minimise(eqx.Module):
                 checkpointing=self.checkpointing,
                 start=self.start,
             )
+            best = best_iterate(self.monitors, iterate)
             return gauss_newton_result(
                 problem,
-                iterate.white,
-                converged=converged,
+                best.white,
+                # an earlier iterate is not the minimum that the minimiser found
+                converged=converged & (best.index == iterate.index),
                 n_evaluations=iterate.index,
                 posterior=self.posterior,
             )
