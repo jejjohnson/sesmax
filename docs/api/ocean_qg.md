@@ -60,18 +60,18 @@ A one-layer double gyre in a square basin of 1000 km, spun up from rest for 360 
 
 So on a square a grid is the better tool: the mesh is for a coast that a grid does not follow. On a graded mesh the current has a small bump where the two spacings meet, because the pointwise error of the Laplacian does not shrink there.
 
-The North Atlantic in three layers, spun up from rest for a year by the mean wind with a step of one hour (`north_atlantic_bc_qg_mesh`, and `north_atlantic_bc_qg` with `scheme: arakawa`):
+The North Atlantic in three layers, spun up from rest for a year by the mean wind with a step of one hour (`north_atlantic_bc_qg_mesh`, and `north_atlantic_bc_qg` with its default scheme, WENO-Z 9):
 
 | | Grid, 27 by 30 km | Mesh, 15 km near the coast and 30 km offshore |
 |---|---|---|
 | Unknowns per layer | about 42 000 wet cells of 65 536 | 72 993 vertices |
-| Transport streamfunction | −30.7 to 33.5 Sv | −31.1 to 32.5 Sv |
-| Sea level | −31 to 14 cm | −32 to 14 cm |
-| Surface kinetic energy, area mean | 4.88 cm²/s² | 4.70 cm²/s² |
-| Fastest surface current | 0.64 m/s | 0.92 m/s |
+| Transport streamfunction | −32.8 to 31.0 Sv | −33.5 to 30.3 Sv |
+| Sea level | −32 to 14 cm | −33 to 13 cm |
+| Surface kinetic energy, area mean | 4.39 cm²/s² | 4.39 cm²/s² |
+| Fastest surface current | 0.56 m/s | 0.84 m/s |
 
-The gyres are the same, and the finer edges give a narrower, faster boundary current. The mesh took about 45 minutes on a CPU it shared with other jobs, and the grid 14.
+The gyres are the same, and the finer edges give a narrower, faster boundary current. The mesh took 49 minutes and the grid 29, side by side on one machine of four cores. With `scheme: arakawa` the grid has 4.58 cm²/s² and 0.59 m/s.
 
-ψ is zero on an island, as on a grid, so no net flow passes between it and the mainland. In the ocean it is a constant that the circulation around the island decides, which no condition here solves for. The models show no [observables](ocean_observables.md) and have no [prior](ocean_priors.md) of its own yet, since both read a grid.
+ψ has one value on every coast, the islands included, as on a grid, so no net flow passes between it and the mainland. In the ocean it is a constant that the circulation around the island decides, which no condition here solves for. The models show no [observables](ocean_observables.md) and have no [prior](ocean_priors.md) of its own yet, since both read a grid.
 
 ::: sesmax_ocean.qg
