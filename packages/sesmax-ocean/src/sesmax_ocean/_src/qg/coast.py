@@ -118,7 +118,7 @@ def solve_walls(model: Any, lambdas: Float[Array, " mode"]) -> Float[Array, "mod
         >>> from sesmax_ocean.qg import BaroclinicQG
         >>> model = BaroclinicQG.create(nx=16, ny=16)
         >>> values = solve_walls(model, model.walls.lambdas)
-        >>> bool((values == model.walls.values).all())
+        >>> bool(abs(values - model.walls.values).max() < 1e-5)
         True
     """
     # hₘ − 1 is zero on the walls, and (∇² − f₀² λₘ) (hₘ − 1) = f₀² λₘ

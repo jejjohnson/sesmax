@@ -917,5 +917,5 @@ class BaroclinicQG(SumOfTerms):
         if not keep_volume:
             return model
         lambdas = model.helmholtz_lambdas
-        walls = WallSolution(solve_walls(model, lambdas), lambdas)
+        walls = WallSolution(eqx.filter_jit(solve_walls)(model, lambdas), lambdas)
         return dataclasses.replace(model, walls=walls)

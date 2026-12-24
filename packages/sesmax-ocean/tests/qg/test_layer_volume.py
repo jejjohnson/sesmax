@@ -127,11 +127,15 @@ def test_a_wind_of_one_sign_does_not_fill_the_top_layer() -> None:
             wind_amplitude=1.3e-10,
             wind_profile="single",
             lateral_viscosity=500.0,
+            scheme=None,
             keep_volume=keep_volume,
         )
-        rest = BaroclinicQGState(potential_vorticity=jnp.zeros((3, *model.grid.shape)))
-        end = model.integrate(rest, 0.0, 30 * 86400.0, 7200.0).ys.potential_vorticity
-        psi = np.asarray(model._invert_pv(end[0]))
+        state = BaroclinicQGState(potential_vorticity=jnp.zeros((3, *model.grid.shape)))
+        rate = eqx.filter_jit(model.vector_field)
+        # 30 days of Euler steps, which compile faster than the stepper
+        for _ in range(360):
+            state = jax.tree.map(lambda q, dq: q + 7200.0 * dq, state, rate(0.0, state))
+        psi = np.asarray(model._invert_pv(state.potential_vorticity))
         height = 9.375e-5 * (psi[0] - psi[1]) / 0.025
         drift[keep_volume] = abs(
             (height * model.waters.area).sum() / model.waters.area.sum()

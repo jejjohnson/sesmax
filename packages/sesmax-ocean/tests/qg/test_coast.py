@@ -87,13 +87,17 @@ def test_a_box_behind_a_wall_of_land_is_a_smaller_box() -> None:
     start = _random(small)
     q = jnp.zeros((3, *wide.grid.shape))
     q = q.at[..., :11].set(start.potential_vorticity)
-    end, wide_end = (
-        model.integrate(state, 0.0, 6000.0, 600.0).ys.potential_vorticity[0]
-        for model, state in (
-            (small, start),
-            (wide, BaroclinicQGState(potential_vorticity=q)),
-        )
-    )
+
+    def run(model: BaroclinicQG, state: BaroclinicQGState) -> Any:
+        rate = eqx.filter_jit(model.vector_field)
+        # Euler steps, which compile faster than the stepper
+        for _ in range(10):
+            state = jax.tree.map(lambda q, dq: q + 600.0 * dq, state, rate(0.0, state))
+            state = model.apply_boundary_conditions(state)
+        return state.potential_vorticity
+
+    end = run(small, start)
+    wide_end = run(wide, BaroclinicQGState(potential_vorticity=q))
     inside = (slice(None), slice(1, NY), slice(1, 9))
     assert not np.allclose(end[inside], start.potential_vorticity[inside], rtol=1e-3)
     np.testing.assert_allclose(wide_end[inside], end[inside], rtol=1e-8)
