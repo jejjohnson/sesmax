@@ -38,6 +38,7 @@ from sesmax_param.basis import (
     FourierInTime,
     GaussianWindowsInTime,
     HatInTime,
+    PacketStatistics,
     PiecewiseConstantInTime,
     SpatialBasis,
     SumForcing,
@@ -61,6 +62,7 @@ from sesmax_param.basis import (
     tile_in_time,
     wave_packet_covariance,
     wave_packet_forcing,
+    wave_packet_statistics,
 )
 from sesmax_param.error import ModelError, bias
 from sesmax_param.forcing import (
@@ -114,6 +116,7 @@ __all__ = [
     "ModelError",
     "NeuralTendency",
     "OperatorGaussian",
+    "PacketStatistics",
     "Parameterization",
     "PiecewiseConstantInTime",
     "QuadraticDrag",
@@ -152,6 +155,7 @@ __all__ = [
     "tile_in_time",
     "wave_packet_covariance",
     "wave_packet_forcing",
+    "wave_packet_statistics",
     "wind_stress_tendency",
     "with_prior",
 ]

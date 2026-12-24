@@ -19,16 +19,25 @@ import optax
 import optimistix as optx
 import paramax
 import pytest
+import vardax
+from argminax.solve import GaussNewtonCG
 
 import sesmax_experiment.problem as sxe
 from sesmax_core.forcing import InterpolatedForcing
 from sesmax_experiment.mapping import (
     back_and_forth,
+    dynamic_interpolation,
     gridded_pulls,
     optimal_interpolation,
 )
 from sesmax_ocean.qg import SeaLevelQG, SeaLevelQGState
-from sesmax_param import priors, wave_packet_covariance, wave_packet_forcing
+from sesmax_param import (
+    packet_centers,
+    priors,
+    spatial_from_wave_packets,
+    wave_packet_covariance,
+    wave_packet_forcing,
+)
 
 
 BLOCK = 21600.0
@@ -158,6 +167,55 @@ def test_the_flux_brings_the_sea_level_to_the_truth() -> None:
 
 
 @pytest.mark.integration
+def test_gauss_newton_fits_the_flux_and_the_starting_map() -> None:
+    """The start is off by an eddy, which wave packets without a time can take away."""
+    problem, path = _twin()
+    model, start = problem.model, problem.state
+    wavelength = 3.0e5
+    packets = spatial_from_wave_packets(
+        model.domain,
+        packet_centers(model.domain, 1.75 * wavelength),
+        wavelength=wavelength,
+        directions=4,
+        std=0.05,
+    )
+    eddy = 0.1 * jnp.exp(
+        -jnp.sum((model.domain.coords - 3e5) ** 2, axis=-1) / (2 * 6e4**2)
+    )
+    wrong = start.sea_level + eddy.reshape(start.sea_level.shape)
+    basis = vardax.linear_basis(packets.Phi, variance=packets.std**2)
+    problem = sxe.Problem(
+        model=model,
+        state=SeaLevelQGState(sea_level=wrong),
+        window=problem.window,
+        observations=problem.observations,
+        unknowns={
+            **priors(model),
+            "state.sea_level": vardax.LinearParameterization(basis, wrong),
+        },
+    )
+    result = sxe.estimate(
+        problem,
+        method=sxe.LeastSquares(
+            GaussNewtonCG(
+                rtol=1e-2, atol=1e-2, max_cg_steps=30, cg_rtol=1e-2, cg_atol=1e-2
+            ),
+            max_steps=3,
+            posterior=False,
+        ),
+    )
+
+    def start_error(sea_level: Any) -> float:
+        misfit = (sea_level - path.sea_level[0])[4:-5, 4:-5]
+        return float(jnp.sqrt(jnp.mean(misfit**2)))
+
+    # 2.6 cm before and 1.8 cm after: few passes cross the eddy while it is new
+    assert start_error(result.estimate["state.sea_level"]) < 0.8 * start_error(wrong)
+    fitted = problem.run(result.white)
+    assert _error(fitted.sea_level, path) < 0.03
+
+
+@pytest.mark.integration
 def test_the_methods_without_a_gradient_map_the_tracks() -> None:
     """Each finds the departure from the maps of the edges, which is their mean."""
     problem, path = _twin()
@@ -205,3 +263,64 @@ def test_the_methods_without_a_gradient_map_the_tracks() -> None:
 
     errors = {name: _error(maps[states], path) for name, maps in mapped.items()}
     assert max(errors.values()) < 0.5 * without, (errors, without)
+
+
+@pytest.mark.integration
+def test_one_map_carried_by_the_model_explains_the_tracks() -> None:
+    """DYMOST on a truth that the model makes from the packets of one wavelength."""
+    problem, _ = _twin()
+    model = eqx.tree_at(lambda m: m.flux, problem.model, None)
+    seen, window = problem.observations, problem.window
+    reference = 2 * DAYS
+    times = BLOCK * np.arange(4 * DAYS + 1)
+    background = SeaLevelQGState(
+        sea_level=jnp.stack([model.background(time, model.grid) for time in times])
+    )
+    packets = spatial_from_wave_packets(
+        model.domain,
+        packet_centers(model.domain, 5.25e5),
+        wavelength=3.0e5,
+        directions=4,
+        std=0.05,
+    )
+    reading = sxe.observation_operator(seen, model, window)
+
+    def read(states: SeaLevelQGState) -> Any:
+        # the states of a window start after its first step
+        return reading(SeaLevelQGState(sea_level=states.sea_level[1:]))
+
+    settings = {"reference": reference, "dt": BLOCK, "fade": 14 * DAY}
+    nothing, count = jnp.zeros(seen.values.size), seen.values.size
+    draw = np.random.default_rng(1).normal(size=packets.std.shape)
+    # with no prior spread the fit is the background plus these amplitudes
+    drawn = eqx.tree_at(
+        lambda b: b.sea_level,
+        background,
+        background.sea_level.at[reference].add(
+            (packets.Phi @ (packets.std * draw)).reshape(model.domain.Nx)
+        ),
+    )
+    truth = dynamic_interpolation(
+        model,
+        drawn,
+        packets.Phi[:, :1],
+        jnp.zeros(1),
+        read,
+        nothing,
+        jnp.eye(count),
+        iterations=1,
+        **settings,
+    )
+    fitted = dynamic_interpolation(
+        model,
+        background,
+        packets.Phi,
+        packets.std,
+        read,
+        read(truth),
+        0.01**2 * jnp.eye(count),
+        **settings,
+    )
+    left = (fitted.sea_level - truth.sea_level)[reference]
+    start = (background.sea_level - truth.sea_level)[reference]
+    assert float(jnp.std(left)) < 0.3 * float(jnp.std(start))

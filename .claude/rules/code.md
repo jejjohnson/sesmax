@@ -26,8 +26,8 @@ Each foundation brings a rule. Breaking one runs fine on your example and fails 
 | A time-stepping loop or a Runge–Kutta scheme | diffrax through `Model.integrate` and `Model.step`; `rollout` for a trajectory; `imex_solver` for a stiff term and `stable_step` for an explicit step bound (`sesmax_core.solvers`, re-exported from `integrix.march`) |
 | `jnp.linalg.inv`, `solve` or a Cholesky on a covariance | lineax, gaussx |
 | An RBF, Fourier, wavelet or EOF basis | the `spatial_from_*` constructors (`sesmax_param.basis`), on `functax.basis` |
-| A control on directional waves of several scales, each with a lifetime | `wave_packet_forcing`, and `SumForcing` for any sum of forcings (`sesmax_param.basis`) |
-| A map of scattered points under a covariance, overlapping windows joined, or a nudging run back and forth | `optimal_interpolation`, `blend_windows`, `back_and_forth` (`sesmax_experiment.mapping`) |
+| A control on directional waves of several scales, each with a lifetime | `wave_packet_forcing`, and `SumForcing` for any sum of forcings; `wave_packet_statistics` for their sizes and lifetimes from maps (`sesmax_param.basis`) |
+| A map of scattered points under a covariance, overlapping windows joined, a nudging run back and forth, or one map that a model carries to the points | `optimal_interpolation`, `blend_windows`, `back_and_forth`, `dynamic_interpolation`, `blend_places` (`sesmax_experiment.mapping`) |
 | Flattening a state pytree into a vector | `state_to_vector`, `make_ensemble` (`sesmax_core.da`), or `jax.flatten_util.ravel_pytree` where the DA stack is not installed |
 | Summing physics contributions by hand in a `vector_field` | `Term`, its `+` and `*` algebra, `TermModel` |
 | Lifting a forcing field onto a tendency component | `ForcingTerm`, `add_to`, `add_vector_to` |

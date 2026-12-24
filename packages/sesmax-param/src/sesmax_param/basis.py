@@ -42,11 +42,13 @@ from sesmax_param._src.forcing_bank import (
 )
 from sesmax_param._src.wave_packets import (
     CosineWindowsInTime,
+    PacketStatistics,
     WavePacketCovariance,
     packet_centers,
     spatial_from_wave_packets,
     wave_packet_covariance,
     wave_packet_forcing,
+    wave_packet_statistics,
 )
 
 
@@ -57,6 +59,7 @@ __all__ = [
     "FourierInTime",
     "GaussianWindowsInTime",
     "HatInTime",
+    "PacketStatistics",
     "PiecewiseConstantInTime",
     "SpatialBasis",
     "SumForcing",
@@ -80,4 +83,5 @@ __all__ = [
     "tile_in_time",
     "wave_packet_covariance",
     "wave_packet_forcing",
+    "wave_packet_statistics",
 ]

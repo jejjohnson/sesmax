@@ -1,8 +1,9 @@
 """Maps of a field from points scattered in space and time, without a gradient.
 
-Two ways to map the tracks of altimeters: optimal interpolation in moving windows,
-whose covariance may be a Gaussian or the wave packets of MIOST, and back-and-forth
-nudging, which runs a model over a window both ways and pulls it to the tracks.
+Three ways to map the tracks of altimeters: optimal interpolation in moving windows,
+whose covariance may be a Gaussian or the wave packets of MIOST; back-and-forth
+nudging, which runs a model over a window both ways and pulls it to the tracks; and
+the dynamic interpolation of DYMOST, which fits one map that a model carries to them.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ import numpy as np
 from functax.basis.local import raised_cosine
 from functax.geometry import Axis, Points, RectilinearGrid
 from functax.interp import Binning
+from jax.flatten_util import ravel_pytree
 from jaxtyping import Array, ArrayLike, Bool, Float, PyTree, ScalarLike
 
 from sesmax_experiment._src.problem.observations import PointObservations
@@ -28,10 +30,14 @@ from sesmax_experiment._src.problem.observations import PointObservations
 __all__ = [
     "GriddedPulls",
     "Nudgeable",
+    "Reversible",
     "back_and_forth",
+    "blend_places",
     "blend_windows",
+    "dynamic_interpolation",
     "gridded_pulls",
     "optimal_interpolation",
+    "unresolved_covariance",
 ]
 
 #: k(S, S′), the covariance of the field between points s = (t, *place).
@@ -340,8 +346,8 @@ def gridded_pulls(
     return GriddedPulls(weight=weight / excess, target=target / excess)
 
 
-class Nudgeable(Protocol):
-    """A model that runs both ways and takes a pull, such as `SeaLevelQG`."""
+class Reversible(Protocol):
+    """A model that runs both ways, such as `SeaLevelQG`."""
 
     def step(
         self,
@@ -359,6 +365,10 @@ class Nudgeable(Protocol):
     ) -> PyTree:
         """The state at ``t0 − dt``, from that at ``t0``."""
         ...
+
+
+class Nudgeable(Reversible, Protocol):
+    """A model that runs both ways and takes a pull, such as `SeaLevelQG`."""
 
     def nudged(
         self, state: PyTree, weight: Float[Array, "y x"], target: Float[Array, "y x"]
@@ -430,3 +440,232 @@ def back_and_forth(
     return jax.tree.map(
         lambda first, rest: jnp.concatenate([first[None], rest]), start, path
     )
+
+
+# --- dynamic interpolation ---
+
+
+def unresolved_covariance(
+    covariance: Covariance, reference: float, fade: float
+) -> Covariance:
+    """The covariance of what a model leaves out as it runs away from one time.
+
+    The model is trusted at the reference time t_r and less and less away from it,
+
+        k_nr(s, s′) = √(v(t) v(t′)) k(s, s′),   v(t) = 1 − exp(−2 (t − t_r)²/τ²),
+
+    where v is what is left of the variance when `dynamic_interpolation` fades the
+    model by exp(−(t − t_r)²/τ²). As a product of a covariance and an outer product it
+    is a covariance for every τ and every k.
+
+    Args:
+        covariance: k, that of the whole field, on points (t, *place).
+        reference: t_r.
+        fade: τ.
+
+    Returns:
+        k_nr, on the same points.
+
+    Examples:
+        >>> import jax.numpy as jnp
+        >>> def covariance(a, b):
+        ...     return jnp.exp(-((a[:, None, 0] - b[None, :, 0]) ** 2) / 15.0**2)
+        >>> left_out = unresolved_covariance(covariance, 0.0, 14.0)
+        >>> points = jnp.array([[0.0, 0.0], [40.0, 0.0]])
+        >>> print(jnp.diag(left_out(points, points)).round(3))
+        [0. 1.]
+    """
+
+    def share(points: Float[Array, "obs coord"]) -> Float[Array, " obs"]:
+        # √v
+        lags = (points[:, 0] - reference) / fade
+        variance = -jnp.expm1(-2.0 * lags**2)
+        # zero at t_r, where the root has no derivative
+        away = variance > 0.0
+        return jnp.where(away, jnp.sqrt(jnp.where(away, variance, 1.0)), 0.0)
+
+    def left_out(
+        targets: Float[Array, "target coord"], sources: Float[Array, "source coord"]
+    ) -> Float[Array, "target source"]:
+        both = einx.multiply(
+            "target, source -> target source", share(targets), share(sources)
+        )
+        return both * covariance(targets, sources)
+
+    return left_out
+
+
+@eqx.filter_jit
+def dynamic_interpolation(
+    model: Reversible,
+    background: PyTree,
+    modes: Float[ArrayLike, "node mode"],
+    std: Float[ArrayLike, " mode"],
+    read: Callable[[PyTree], Float[Array, " obs"]],
+    values: Float[ArrayLike, " obs"],
+    error: Float[ArrayLike, "obs obs"],
+    *,
+    reference: int,
+    dt: float,
+    fade: float,
+    t0: float = 0.0,
+    iterations: int = 3,
+) -> PyTree:
+    """Fit the map at one time that a model, run both ways, carries to the points.
+
+    The dynamic interpolation of Ubelmann et al., DYMOST. The state at the reference
+    time t_r is the background plus modes, and it fades to the background away from
+    t_r, because the model is right for a while only:
+
+        x_t = x_b,t + exp(−(t − t_r)²/τ²) (M_t(x_b,r + Φ w) − x_b,t),  w ~ N(0, σ²).
+
+    M_t is the model run from t_r to t. With h(w) the values of x at the points and J
+    its Jacobian at the last w_g, each iteration is an optimal interpolation of the
+    amplitudes,
+
+        w = Σ_w Jᵀ (J Σ_w Jᵀ + Σ_e)⁻¹ (y − h(w_g) + J w_g),
+
+    a Gauss-Newton step in the space of the N observations. It takes one run of the
+    linearised model per mode, and starts at w = 0.
+
+    One fit covers the points that the map at t_r can reach. For a larger region take
+    the points and the modes around several centres, and `blend_places` their maps.
+
+    Args:
+        model: The model, `Reversible`.
+        background: x_b at the times t₀, t₀ + Δt, …: K + 1 states on a leading axis.
+        modes: Φ, one column per mode, on the values of a state in the order of
+            ``jax.flatten_util.ravel_pytree``: the ``Phi`` of a
+            `sesmax_param.SpatialBasis`.
+        std: σ, the prior standard deviation of each amplitude.
+        read: The values at the N points of K + 1 states on a leading axis.
+        values: y.
+        error: Σ_e, the covariance of y − h(w): the error of the observations plus
+            `unresolved_covariance` at the points.
+        reference: The index of t_r among the K + 1 times.
+        dt: Δt, the length of a step.
+        fade: τ, in the unit of ``dt``.
+        t0: The first time.
+        iterations: How many solves.
+
+    Returns:
+        The K + 1 states x_t; the one at ``reference`` is the map to keep.
+
+    Raises:
+        ValueError: If ``iterations`` is not positive, or ``reference`` is not one of
+            the times.
+
+    References:
+        Ubelmann, C., Cornuelle, B. and Fu, L.-L. (2016). Dynamic mapping of along-track
+        ocean altimetry: method and performance from observing system simulation
+        experiments. Journal of Atmospheric and Oceanic Technology, 33(8).
+    """
+    if iterations < 1:
+        raise ValueError(
+            f"dynamic_interpolation: iterations must be positive, not {iterations}"
+        )
+    count = len(jax.tree.leaves(background)[0])
+    if not 0 <= reference < count:
+        raise ValueError(
+            f"dynamic_interpolation: the reference {reference} is not one of the "
+            f"{count} times"
+        )
+    centre, unravel = ravel_pytree(jax.tree.map(lambda x: x[reference], background))
+    modes, std = jnp.asarray(modes, centre.dtype), jnp.asarray(std, centre.dtype)
+    lags = dt * (jnp.arange(count) - reference) / fade
+    trust = jnp.exp(-(lags**2))
+
+    def later(state: PyTree, step: Any) -> tuple[PyTree, PyTree]:
+        moved = model.step(state, dt, t0=t0 + step * dt)
+        return moved, moved
+
+    def earlier(state: PyTree, step: Any) -> tuple[PyTree, PyTree]:
+        moved = model.step_back(state, dt, t0=t0 + step * dt)
+        return moved, moved
+
+    def states(amplitudes: Float[Array, " mode"]) -> PyTree:
+        """x_t at every time."""
+        start = unravel(centre + einx.dot("node mode, mode -> node", modes, amplitudes))
+        _, after = jax.lax.scan(later, start, jnp.arange(reference, count - 1))
+        # the step k arrives at k − 1, so reverse keeps the order of time
+        steps = jnp.arange(1, reference + 1)
+        _, before = jax.lax.scan(earlier, start, steps, reverse=True)
+
+        def faded(mean: Array, first: Array, middle: Array, last: Array) -> Array:
+            path = jnp.concatenate([first, middle[None], last])
+            weight = trust.reshape(-1, *[1] * middle.ndim)
+            return mean + weight * (path - mean)
+
+        return jax.tree.map(faded, background, before, start, after)
+
+    def predict(amplitudes: Float[Array, " mode"]) -> Float[Array, " obs"]:
+        return read(states(amplitudes))
+
+    def solved(guess: Float[Array, " mode"], _: Any) -> tuple[Array, None]:
+        predicted, push = jax.linearize(predict, guess)
+        # J, a few modes at a time, since each holds the K + 1 states. argminax's
+        # incremental_dual_solve is the same step without J: a pair of products for
+        # each of the N points, which are many more than the modes
+        columns = jax.lax.map(push, jnp.eye(len(std), dtype=std.dtype), batch_size=16)
+        # J σ
+        scaled = einx.multiply("mode obs, mode -> mode obs", columns, std)
+        # J Σ_w Jᵀ + Σ_e
+        total = einx.dot("mode a, mode b -> a b", scaled, scaled) + jnp.asarray(error)
+        operator = lx.MatrixLinearOperator(total, lx.positive_semidefinite_tag)
+        # y − h(w_g) + J w_g
+        misfit = jnp.asarray(values) - predicted + push(guess)
+        weights = lx.linear_solve(operator, misfit, lx.Cholesky()).value
+        fitted = std * einx.dot("mode obs, obs -> mode", scaled, weights)
+        return fitted.astype(guess.dtype), None
+
+    fitted, _ = jax.lax.scan(solved, jnp.zeros_like(std), length=iterations)
+    return states(fitted)
+
+
+def blend_places(
+    centers: Float[ArrayLike, "center dim"],
+    maps: Float[ArrayLike, "center place"],
+    places: Float[ArrayLike, "place dim"],
+    radius: float,
+) -> Float[np.ndarray, " place"]:
+    """One map from local ones, each fading out with the distance from its centre.
+
+    The weight of a centre c at a place x is cos²(π r/2) at r = |x − c|/R < 1 and zero
+    beyond, divided by the sum over the centres.
+
+    Args:
+        centers: The centres, in the units and the axis order of ``places``.
+        maps: The map of each centre on all the places. What it holds beyond the
+            radius is not used, but has to be finite.
+        places: The points of the map.
+        radius: R.
+
+    Returns:
+        The map.
+
+    Raises:
+        ValueError: If a place is within the radius of no centre.
+
+    Examples:
+        >>> import numpy as np
+        >>> centers, places = (
+        ...     np.array([[0.0], [2.0]]),
+        ...     np.array([[0.0], [1.0], [2.0]]),
+        ... )
+        >>> maps = np.array([[1.0, 1.0, 1.0], [3.0, 3.0, 3.0]])
+        >>> print(blend_places(centers, maps, places, 2.0).round(6))
+        [1. 2. 3.]
+    """
+    middles, points = np.asarray(centers), np.asarray(places)
+    square = sum(
+        np.subtract.outer(middles[:, dim], points[:, dim]) ** 2
+        for dim in range(points.shape[1])
+    )
+    weights = np.asarray(raised_cosine(np.sqrt(square) / radius))
+    total = weights.sum(axis=0)
+    if not np.all(total > 0.0):
+        raise ValueError(
+            f"blend_places: {np.sum(total <= 0.0)} places are farther than {radius} "
+            "from every centre"
+        )
+    return np.sum(weights * np.asarray(maps), axis=0) / total

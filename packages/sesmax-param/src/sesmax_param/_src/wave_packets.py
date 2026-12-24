@@ -15,6 +15,7 @@ priors are here. The same packets as a field, not a rate, are the basis of MIOST
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from typing import NamedTuple
 
 import einx
 import equinox as eqx
@@ -23,6 +24,7 @@ import jax.numpy as jnp
 import numpy as np
 from functax.basis.local import raised_cosine, wave_packets
 from jaxtyping import Array, ArrayLike, Float
+from scipy.optimize import nnls
 
 from sesmax_core.domain import Domain
 from sesmax_param._src.basis import (
@@ -36,11 +38,13 @@ from sesmax_param._src.priors import Gaussian, with_prior
 
 __all__ = [
     "CosineWindowsInTime",
+    "PacketStatistics",
     "WavePacketCovariance",
     "packet_centers",
     "spatial_from_wave_packets",
     "wave_packet_covariance",
     "wave_packet_forcing",
+    "wave_packet_statistics",
 ]
 
 
@@ -474,6 +478,154 @@ def wave_packet_covariance(
         )
 
     return WavePacketCovariance(tuple(of_one(float(each)) for each in wavelengths))
+
+
+class PacketStatistics(NamedTuple):
+    """What `wave_packet_statistics` finds, one value per wavelength.
+
+    Attributes:
+        std: σ, the standard deviation of an amplitude, in the units of the maps.
+        lifetimes: τ, in the unit of the interval between the maps.
+    """
+
+    std: Float[np.ndarray, " scale"]
+    lifetimes: Float[np.ndarray, " scale"]
+
+
+def wave_packet_statistics(
+    domain: Domain,
+    maps: Float[ArrayLike, "time y x"],
+    interval: float,
+    *,
+    wavelengths: Sequence[float],
+    directions: int = 9,
+    cycles: float = 3.5,
+) -> PacketStatistics:
+    """The σ and τ of the packets of each wavelength that a series of maps shows.
+
+    With c_j(t) = Φ_jᵀ f(t), the maps seen by the packets of the wavelength j,
+
+        mean_t ‖c_j‖² = (3/2) ∑_k ‖Φ_jᵀ Φ_k‖_F² σ_k²
+
+    for a field drawn from `wave_packet_covariance`, because cos⁴ gates τ/2 apart add
+    up to 3/2 on average. The σ_k² ≥ 0 are its least-squares solution, on relative
+    errors, since the variance of the sea level falls by orders of magnitude from long
+    waves to short. The matrix holds what packets of one wavelength see of another and
+    what the edges of the box cut off.
+
+    The products at a lag ℓ between two maps mix in the same way, with σ_k² r(ℓ/τ_k) in
+    place of σ_k², and r is one half at the lag 0.641 τ for cos² gates of half width τ.
+    That lag gives the lifetime.
+
+    The two are the ``std`` and ``lifetime`` of `wave_packet_covariance`. For
+    `wave_packet_forcing` give it maps of the rate, such as what a model leaves out
+    in a day, and take ``std`` × ``lifetimes``, because its gates are divided by τ.
+
+    The mean of the field is zero, so subtract a mean first if there is one. Waves
+    longer than the box look alike in it, so their σ are uncertain one by one.
+
+    Args:
+        domain: The 2D box of the maps.
+        maps: The field at times one ``interval`` apart, (T, Ny, Nx).
+        interval: The time between two maps.
+        wavelengths: The wavelengths λ, in the units of the domain.
+        directions: How many directions over the half circle.
+        cycles: How many wavelengths the whole width of a packet holds.
+
+    Returns:
+        σ and τ of each wavelength. One whose variance the others explain has σ = 0,
+        and its lifetime is not a number.
+
+    Raises:
+        ValueError: If the maps are not on the domain, or a wavelength stays correlated
+            above one half over half of the series, which is then too short.
+
+    Examples:
+        >>> import numpy as np
+        >>> from sesmax_core.domain import Domain
+        >>> box = Domain(
+        ...     xmin=(0.0, 0.0),
+        ...     xmax=(400.0, 400.0),
+        ...     dx=(50.0, 50.0),
+        ...     Nx=(9, 9),
+        ...     Lx=(400.0, 400.0),
+        ... )
+        >>> maps = np.random.default_rng(0).normal(size=(40, 9, 9))
+        >>> found = wave_packet_statistics(
+        ...     box, maps, 1.0, wavelengths=(150.0, 300.0)
+        ... )
+        >>> (
+        ...     found.std.shape,
+        ...     bool(found.lifetimes.max() < 1.0),
+        ... )  # noise forgets at once
+        ((2,), True)
+    """
+    series = np.asarray(maps, dtype=float)
+    if series.ndim != 3 or series.shape[1:] != tuple(domain.Nx):
+        raise ValueError(
+            f"wave_packet_statistics: the maps have the shape {series.shape}, not "
+            f"(time, {', '.join(str(size) for size in domain.Nx)})"
+        )
+    fields = series.reshape(len(series), -1)
+    scales = [float(each) for each in wavelengths]
+    packets = [
+        np.asarray(
+            spatial_from_wave_packets(
+                domain,
+                packet_centers(domain, 0.5 * cycles * each),
+                wavelength=each,
+                directions=directions,
+                cycles=cycles,
+            ).Phi
+        )
+        for each in scales
+    ]
+    seen = [fields @ each for each in packets]
+
+    def product(lag: int) -> Float[np.ndarray, " scale"]:
+        """mean_t c_j(t) · c_j(t + ℓ), for each wavelength j."""
+        last = len(series) - lag
+        return np.array(
+            [np.mean(np.sum(each[:last] * each[lag:], axis=1)) for each in seen]
+        )
+
+    power = product(0)
+    if not power.all():
+        raise ValueError("wave_packet_statistics: the maps are zero")
+    mixing = 1.5 * np.array(
+        [[np.sum((one.T @ other) ** 2) for other in packets] for one in packets]
+    )
+    # rows relative to what is seen, and columns of size one, against round-off
+    relative = mixing / power[:, None]
+    sizes = np.linalg.norm(relative, axis=0)
+
+    def unmixed(lag: int) -> Float[np.ndarray, " scale"]:
+        """σ_k² r(ℓ/τ_k), for each wavelength k."""
+        return nnls(relative / sizes, product(lag) / power)[0] / sizes
+
+    variances = unmixed(0)
+    present = variances > 0.0
+    halves = np.full(len(scales), np.nan)
+    before = np.ones(len(scales))
+    for lag in range(1, len(series) // 2 + 1):
+        after = unmixed(lag) / np.where(present, variances, 1.0)
+        falls = present & np.isnan(halves) & (after < 0.5)
+        halves[falls] = lag - 1 + (before[falls] - 0.5) / (before - after)[falls]
+        if not np.isnan(halves[present]).any():
+            break
+        before = after
+    else:
+        slow = np.asarray(scales)[present & np.isnan(halves)].tolist()
+        raise ValueError(
+            f"wave_packet_statistics: the wavelengths {slow} stay correlated over half "
+            f"of the {len(series)} maps; give a longer series"
+        )
+    return PacketStatistics(np.sqrt(variances), interval * halves / _HALF_LAG)
+
+
+# s with r(s) = 1/2, where r is the autocorrelation of cos²(π t/2) on |t| < 1:
+# r(s) = [(2 − s)(2 + cos πs)/8 + 3 sin(πs)/(8π)] / (3/4)
+_HALF_LAG = 0.640742
 
 
 def _wavevectors(
