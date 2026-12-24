@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import equinox as eqx
+import jax
 import jax.numpy as jnp
 import numpy as np
 import paramax
@@ -249,6 +250,69 @@ def test_a_covariance_needs_positive_scales():
         wave_packet_covariance(
             _box(), wavelengths=(150.0,), lifetime=lambda *_: 0.0, **settings
         )
+
+
+def _covariance_of(std, lifetime, shortest=None, start=0.0, duration=6.0):
+    return wave_packet_covariance(
+        _box(),
+        wavelengths=(150.0,),
+        lifetime=lambda *_: lifetime,
+        std=lambda *_: std,
+        start=start,
+        duration=duration,
+        directions=3,
+        shortest=shortest,
+    )
+
+
+def test_sizes_and_lifetimes_of_a_covariance_have_gradients():
+    points = jnp.array([[1.0, 100.0, 150.0], [2.5, 120.0, 130.0], [4.0, 90.0, 200.0]])
+
+    @jax.jit
+    def total(scales):
+        std, lifetime = scales
+        covariance = _covariance_of(std, lifetime, shortest=lambda wavelength: 2.0)
+        return jnp.sum(covariance(points, points))
+
+    at = jnp.array([0.7, 3.0])
+    found = jax.grad(total)(at)
+    step = 1e-2
+    expected = [
+        (total(at + step * each) - total(at - step * each)) / (2.0 * step)
+        for each in jnp.eye(2)
+    ]
+    np.testing.assert_allclose(found, jnp.stack(expected), rtol=1e-2)
+    assert abs(float(found[1])) > 0.0
+    # a plain lifetime needs no `shortest`
+    size = jax.jit(lambda std: jnp.sum(_covariance_of(std, 3.0)(points, points)))
+    np.testing.assert_allclose(
+        size(0.7), jnp.sum(_covariance_of(0.7, 3.0)(points, points)), rtol=1e-5
+    )
+
+
+def test_shortest_sets_the_windows_and_bounds_the_lifetimes():
+    points = jnp.array([[1.0, 100.0, 150.0], [2.5, 120.0, 130.0]])
+    given = _covariance_of(1.0, 2.0, shortest=lambda wavelength: 2.0)
+    np.testing.assert_array_equal(
+        given(points, points), _covariance_of(1.0, 2.0)(points, points)
+    )
+    with pytest.raises(eqx.EquinoxRuntimeError, match="below `shortest`"):
+        _covariance_of(1.0, 1.5, shortest=lambda wavelength: 2.0)
+    with pytest.raises(ValueError, match="must be positive"):
+        _covariance_of(1.0, 1.5, shortest=lambda wavelength: 0.0)
+
+
+def test_windows_that_start_a_lifetime_early_give_an_even_variance():
+    """Σ_k cos⁴ over windows a half of ``shortest`` apart is 3 τ / (2 ``shortest``)."""
+    points = jnp.array([[time, 100.0, 150.0] for time in (0.0, 3.1, 6.0)])
+
+    def variances(lifetime):
+        covariance = _covariance_of(
+            1.0, lifetime, lambda wavelength: 2.0, -lifetime, 6.0 + 2.0 * lifetime
+        )
+        return jnp.diagonal(covariance(points, points))
+
+    np.testing.assert_allclose(variances(8.0), 4.0 * variances(2.0)[1], rtol=1e-5)
 
 
 def test_the_statistics_of_drawn_maps_are_those_they_were_drawn_from():
