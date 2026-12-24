@@ -38,8 +38,9 @@ import jax.core
 import jax.numpy as jnp
 import jax.tree_util as jtu
 import numpy as np
+import paramax
 from functax.basis.features import hat_features
-from jaxtyping import Array, Float
+from jaxtyping import Array, ArrayLike, Float
 
 from sesmax_core.forcing import ForcingProtocol
 from sesmax_param._src.priors import WithPrior
@@ -346,6 +347,11 @@ class BasisForcing(ForcingProtocol):
 
     def __call__(self, t: float, grid: eqx.Module | None = None) -> Array:
         """Evaluate the forcing field at time ``t`` (shaped to ``grid_shape``)."""
+        flat = self.spatial.synthesize(self._active(t))  # (Ngrid,)
+        return flat.reshape(self.grid_shape)  # (Ny, Nx)
+
+    def _active(self, t: float) -> Float[Array, " M"]:
+        """The amplitude of each spatial mode at time ``t``."""
         b = self.temporal.weights(t)  # (m,), (K,) or (K, M)
         if jnp.ndim(b) == 2:
             if jnp.shape(b) != jnp.shape(self.coeffs):
@@ -354,13 +360,10 @@ class BasisForcing(ForcingProtocol):
                     f"the coeffs {jnp.shape(self.coeffs)}: they must be the same."
                 )
             # ∑_k b_k(t) ⊙ c_k, (M,), for windows that differ between the modes
-            active = jnp.sum(b * self.coeffs, axis=0)
-        elif jnp.ndim(self.coeffs) == 2:
-            active = b @ self.coeffs  # cᵀ b(t), (M,), for a separable frame
-        else:
-            active = self.coeffs * b  # w ⊙ b(t), (m,)
-        flat = self.spatial.synthesize(active)  # (Ngrid,)
-        return flat.reshape(self.grid_shape)  # (Ny, Nx)
+            return jnp.sum(b * self.coeffs, axis=0)
+        if jnp.ndim(self.coeffs) == 2:
+            return b @ self.coeffs  # cᵀ b(t), (M,), for a separable frame
+        return self.coeffs * b  # w ⊙ b(t), (m,)
 
     def whiten(self, u: Float[Array, " m"]) -> BasisForcing:
         """Return a copy with the coefficients of the whitened control ``u``.
@@ -440,6 +443,54 @@ class SumForcing(ForcingProtocol):
         """The sum of the fields at time ``t``."""
         first, *rest = (forcing(t, grid) for forcing in self.forcings)
         return sum(rest, start=first)
+
+
+def flux_series(
+    forcing: ForcingProtocol,
+    times: Float[ArrayLike, " time"],
+    grid: eqx.Module | None = None,
+) -> Float[Array, "time ..."]:
+    """The fields of a forcing at many times, with one matrix product per basis.
+
+    A `BasisForcing` called at one time multiplies its dictionary Φ by one vector. Here
+    the amplitudes a(t) of all the times are the columns of one matrix,
+
+        [F(t₁), …, F(t_N)] = Φ [a(t₁), …, a(t_N)],
+
+    which takes the same sums in blocks that suit the memory, forward and in the
+    adjoint. A `SumForcing` is the sum of its series, and any other forcing is called
+    at each time.
+
+    Args:
+        forcing: The forcing. The leaves that carry a prior are read unwrapped.
+        times: The N times.
+        grid: The grid that the forcing is called with.
+
+    Returns:
+        The fields, one row per time.
+
+    Examples:
+        >>> import jax.numpy as jnp
+        >>> ramp = BasisForcing(
+        ...     coeffs=jnp.array([0.0, 2.0]),
+        ...     spatial=SpatialBasis.from_array(jnp.ones((3, 2))),
+        ...     temporal=HatInTime(knots=jnp.array([0.0, 1.0])),
+        ...     grid_shape=(3,),
+        ... )
+        >>> flux_series(ramp, [0.0, 0.5]).tolist()
+        [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]]
+    """
+    forcing, when = paramax.unwrap(forcing), jnp.asarray(times)
+    if isinstance(forcing, SumForcing):
+        first, *rest = (flux_series(each, when, grid) for each in forcing.forcings)
+        return sum(rest, start=first)
+    if isinstance(forcing, BasisForcing):
+        # the gates are cheap, so a gradient evaluates them again
+        amplitudes = jax.lax.map(eqx.filter_checkpoint(forcing._active), when)
+        # one product of the dictionary with the amplitudes of all the times
+        fields = jax.vmap(forcing.spatial.synthesize)(amplitudes)
+        return fields.reshape(len(when), *forcing.grid_shape)
+    return jax.lax.map(lambda t: forcing(t, grid), when)
 
 
 def control_filter(forcing: BasisForcing) -> BasisForcing:

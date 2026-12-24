@@ -10,10 +10,12 @@ import paramax
 import pytest
 
 from sesmax_core.domain import Domain
+from sesmax_core.forcing import ConstantForcing, InterpolatedForcing
 from sesmax_param import (
     BasisForcing,
     CosineWindowsInTime,
     SumForcing,
+    flux_series,
     packet_centers,
     priors,
     spatial_from_wave_packets,
@@ -359,3 +361,50 @@ def test_statistics_refuse_a_series_that_is_too_short():
         wave_packet_statistics(box, still[0], 1.0, wavelengths=(300.0,))
     with pytest.raises(ValueError, match="zero"):
         wave_packet_statistics(box, 0.0 * still, 1.0, wavelengths=(300.0,))
+
+
+@pytest.mark.parametrize("per_center", [False, True])
+def test_a_series_of_the_flux_is_the_flux_at_each_time(per_center):
+    """One lifetime for a wavelength, or one per centre, to rounding."""
+
+    def lifetime(wavelength, centers):
+        each = jnp.linspace(1.0, 1.5, len(centers)) if per_center else 1.0
+        return each * wavelength / 100.0
+
+    with jax.enable_x64(True):
+        flux = _flux(lifetime=lifetime)
+        rng = np.random.default_rng(0)
+        drawn = [
+            jnp.asarray(rng.normal(size=scale.coeffs.stored.shape))
+            for scale in flux.forcings
+        ]
+        times = jnp.array([0.0, 0.7, 2.0, 5.5])
+        weight = jnp.asarray(rng.normal(size=(4, 9, 9)))
+
+        def placed(coeffs):
+            return eqx.tree_at(
+                lambda s: [scale.coeffs.stored for scale in s.forcings], flux, coeffs
+            )
+
+        def one_by_one(coeffs):
+            forcing = paramax.unwrap(placed(coeffs))
+            return jnp.stack([forcing(t) for t in times])
+
+        together = flux_series(placed(drawn), times)
+        np.testing.assert_allclose(together, one_by_one(drawn), rtol=1e-11, atol=1e-13)
+        slopes = [
+            jax.grad(lambda coeffs, fields=fields: jnp.sum(weight * fields(coeffs)))(
+                drawn
+            )
+            for fields in (lambda c: flux_series(placed(c), times), one_by_one)
+        ]
+        for one, other in zip(*slopes, strict=True):
+            np.testing.assert_allclose(one, other, rtol=1e-11, atol=1e-13)
+
+
+def test_a_series_of_any_other_forcing_calls_it_at_each_time():
+    ramp = InterpolatedForcing.from_data(
+        jnp.array([0.0, 2.0]), jnp.array([[0.0], [4.0]])
+    )
+    both = SumForcing((ramp, ConstantForcing(jnp.ones(1))))
+    np.testing.assert_allclose(flux_series(both, [0.0, 0.5]), [[1.0], [2.0]])

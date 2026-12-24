@@ -22,6 +22,7 @@ from sesmax_ocean.qg import (
     SeaLevelQG,
     SeaLevelQGState,
 )
+from sesmax_param import wave_packet_forcing
 
 
 BLOCK = 21600.0
@@ -77,7 +78,14 @@ def _island() -> Mask2D:
     return Mask2D.from_mask(np.pad(wet, 1))
 
 
-@pytest.mark.parametrize("mask", [None, _island()], ids=["open", "island"])
+@pytest.mark.parametrize(
+    "mask",
+    [
+        pytest.param(None, id="open"),
+        # about 10 s, nearly all of it compiling the two solves
+        pytest.param(_island(), id="island", marks=pytest.mark.slow),
+    ],
+)
 def test_a_block_is_the_open_model_around_the_map(mask: Mask2D | None) -> None:
     """The same block with `OpenBaroclinicQG` and a fine diffrax solve.
 
@@ -274,3 +282,31 @@ def test_a_pull_is_a_source_of_vorticity(keep_volume: bool) -> None:
         source[inside], -screening * pull[inside], atol=1e-10 * screening
     )
     np.testing.assert_allclose(change[0], 0.0, atol=1e-15)
+
+
+def test_a_flux_computed_ahead_gives_the_same_run() -> None:
+    model = _model(_jet())
+    flux = wave_packet_forcing(
+        model.domain,
+        wavelengths=(2.0e5,),
+        lifetime=lambda wavelength, centers: 4 * BLOCK,
+        std=lambda wavelength, centers: 0.05,
+        duration=5 * BLOCK,
+        directions=2,
+    )
+    drawn = np.random.default_rng(0).normal(
+        0.0, 0.05, flux.forcings[0].coeffs.stored.shape
+    )
+    flux = eqx.tree_at(lambda f: f.forcings[0].coeffs.stored, flux, jnp.asarray(drawn))
+    model = _model(_jet(), flux=flux)
+    ahead = model.sampled_at(BLOCK * jnp.arange(5.0))
+    start = SeaLevelQGState(sea_level=jnp.asarray(_jet() + _eddy()))
+    paths = [
+        rollout(each, start, dt=BLOCK, n_steps=5).sea_level for each in (model, ahead)
+    ]
+    np.testing.assert_allclose(paths[1], paths[0], rtol=1e-12, atol=1e-13)
+    assert float(jnp.abs(paths[0][-1] - start.sea_level).max()) > 0.01
+    # nothing to compute ahead
+    still = _model(_jet())
+    assert still.sampled_at(BLOCK * jnp.arange(5.0)) is still
+    assert model.sampled_at(jnp.zeros(1)) is model

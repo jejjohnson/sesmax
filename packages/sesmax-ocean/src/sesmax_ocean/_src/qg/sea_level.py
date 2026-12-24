@@ -25,10 +25,11 @@ from jaxtyping import Array, Float, PyTree, ScalarLike
 from sesmax_core import State
 from sesmax_core.domain import Domain
 from sesmax_core.fields import values
-from sesmax_core.forcing import ForcingProtocol
+from sesmax_core.forcing import ForcingProtocol, InterpolatedForcing
 from sesmax_ocean._src.errors import ConfigurationError
 from sesmax_ocean._src.qg.baroclinic import BaroclinicQG, BaroclinicQGState
 from sesmax_ocean._src.qg.open_edges import OpenBaroclinicQG
+from sesmax_param.basis import flux_series
 
 
 __all__ = ["SeaLevelQG", "SeaLevelQGState"]
@@ -197,6 +198,25 @@ class SeaLevelQG(eqx.Module):
             (size - 1) * step for size, step in zip(shape, spacing, strict=True)
         )
         return Domain(xmin=(0.0, 0.0), xmax=far, dx=spacing, Nx=shape, Lx=far)
+
+    def sampled_at(self, times: Float[Array, " block"]) -> SeaLevelQG:
+        """The model with its flux F computed ahead at the starts of its blocks.
+
+        The flux of all the blocks then takes one matrix product before the run and not
+        one per block, which is faster for a flux on a basis (`flux_series`). A
+        ``TimeWindow`` calls this before it runs the model. Between the times the flux
+        is read in a straight line, so step the result from these times only.
+
+        Args:
+            times: The starts t of the blocks, increasing.
+
+        Returns:
+            The model, which is this one if it has no flux or there is one block.
+        """
+        if self.flux is None or len(times) < 2:
+            return self
+        series = flux_series(self.flux, times, self.grid)
+        return replace(self, flux=InterpolatedForcing.from_data(times, series))
 
     def step(
         self,
