@@ -13,9 +13,12 @@ import pytest
 from sesmax_experiment.mapping import (
     GriddedPulls,
     back_and_forth,
+    blend_places,
     blend_windows,
+    dynamic_interpolation,
     gridded_pulls,
     optimal_interpolation,
+    unresolved_covariance,
 )
 from sesmax_experiment.problem import PointObservations
 
@@ -222,3 +225,96 @@ def test_no_pull_and_one_sweep_is_the_model_alone() -> None:
         back_and_forth(
             _Growth(), jnp.ones((2, 2)), GriddedPulls(zeros, zeros), dt=1.0, sweeps=0
         )
+
+
+def test_dynamic_interpolation_is_the_estimate_of_a_linear_model() -> None:
+    """With xₜ₊₁ = a xₜ the fit is one regression, which can be written out."""
+    draw = np.random.default_rng(0)
+    model, steps, reference, fade = _Growth(rate=1.1), 6, 2, 4.0
+    background = jnp.asarray(draw.normal(size=(steps + 1, 2, 3)))
+    modes, std = draw.normal(size=(6, 4)), np.array([0.5, 1.0, 1.5, 2.0])
+    nodes = (np.array([0, 1, 3, 6, 6]), np.array([0, 1, 1, 0, 1]), np.arange(5) % 3)
+    values = draw.normal(size=5)
+    root = draw.normal(size=(5, 5))
+    error = root @ root.T + np.eye(5)
+    settings = {"reference": reference, "dt": 1.0, "fade": fade}
+    path = dynamic_interpolation(
+        model, background, modes, std, lambda x: x[nodes], values, error, **settings
+    )
+
+    lags = np.arange(steps + 1) - reference
+    trust, growth = np.exp(-((lags / fade) ** 2)), 1.1**lags
+    mean = np.asarray(background)
+    scale = trust * growth
+    without = mean + trust[:, None, None] * (
+        growth[:, None, None] * mean[reference] - mean
+    )
+    # row n: s_t Φ at the node of the point n
+    jacobian = scale[nodes[0], None] * modes.reshape(2, 3, 4)[nodes[1], nodes[2]]
+    precision = np.linalg.inv(error)
+    amplitudes = np.linalg.solve(
+        jacobian.T @ precision @ jacobian + np.diag(std**-2),
+        jacobian.T @ precision @ (values - without[nodes]),
+    )
+    fitted = (modes @ amplitudes).reshape(2, 3)
+    expected = without + scale[:, None, None] * fitted
+    np.testing.assert_allclose(path, expected, atol=1e-9)
+
+
+def test_dynamic_interpolation_refuses_a_time_that_is_not_there() -> None:
+    arguments = (_Growth(rate=1.0), jnp.zeros((3, 1, 1)), jnp.ones((1, 1)), jnp.ones(1))
+    points = (lambda x: x[:, 0, 0], jnp.zeros(3), jnp.eye(3))
+    with pytest.raises(ValueError, match="reference"):
+        dynamic_interpolation(*arguments, *points, reference=3, dt=1.0, fade=1.0)
+    with pytest.raises(ValueError, match="iterations"):
+        dynamic_interpolation(
+            *arguments, *points, reference=0, dt=1.0, fade=1.0, iterations=0
+        )
+
+
+def test_what_a_model_leaves_out_has_a_covariance() -> None:
+    """With the 15 and 14 days of DYMOST, for which its own formula has none."""
+    draw = np.random.default_rng(0)
+    points = jnp.asarray(draw.uniform([-20.0, 0.0, 0.0], [20.0, 5.0, 5.0], (80, 3)))
+    left_out = unresolved_covariance(_gaussian, 0.0, 14.0)(points, points)
+    assert float(jnp.linalg.eigvalsh(left_out).min()) > -1e-10
+    share = 1.0 - np.exp(-2.0 * (np.asarray(points[:, 0]) / 14.0) ** 2)
+    np.testing.assert_allclose(jnp.diag(left_out), share, atol=1e-12)
+
+
+def test_the_fade_has_a_gradient_with_a_point_at_the_reference() -> None:
+    points = jnp.array([[0.0, 0.0, 0.0], [3.0, 0.0, 0.0]])
+
+    def total(fade: Any) -> Any:
+        return jnp.sum(unresolved_covariance(_gaussian, 0.0, fade)(points, points))
+
+    slope = (total(14.0 + 1e-5) - total(14.0 - 1e-5)) / 2e-5
+    assert float(jax.grad(total)(14.0)) == pytest.approx(float(slope), rel=1e-6)
+
+
+def test_maps_in_single_precision_take_points_in_double() -> None:
+    background = jnp.ones((3, 1, 1), jnp.float32)
+    path = dynamic_interpolation(
+        _Growth(rate=1.0),
+        background,
+        jnp.ones((1, 1)),
+        jnp.ones(1),
+        lambda x: x[:, 0, 0],
+        jnp.zeros(3, jnp.float64),
+        jnp.eye(3, dtype=jnp.float64),
+        reference=1,
+        dt=1.0,
+        fade=1.0,
+    )
+    assert path.dtype == jnp.float32
+
+
+def test_local_maps_of_one_field_blend_into_it() -> None:
+    axis = np.arange(0.0, 9.0)
+    places = np.stack(np.meshgrid(axis, axis, indexing="ij"), axis=-1).reshape(-1, 2)
+    centers = np.array([[2.0, 2.0], [2.0, 6.0], [6.0, 2.0], [6.0, 6.0]])
+    field = np.sin(places[:, 0]) + places[:, 1]
+    blended = blend_places(centers, np.tile(field, (4, 1)), places, 4.0)
+    np.testing.assert_allclose(blended, field)
+    with pytest.raises(ValueError, match="farther"):
+        blend_places(centers, np.tile(field, (4, 1)), places, 2.0)

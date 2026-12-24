@@ -18,6 +18,7 @@ from sesmax_param import (
     spatial_from_wave_packets,
     wave_packet_covariance,
     wave_packet_forcing,
+    wave_packet_statistics,
 )
 
 
@@ -244,3 +245,49 @@ def test_a_covariance_needs_positive_scales():
         wave_packet_covariance(
             _box(), wavelengths=(150.0,), lifetime=lambda *_: 0.0, **settings
         )
+
+
+def test_the_statistics_of_drawn_maps_are_those_they_were_drawn_from():
+    box, wavelengths = _box(25, 1200.0), (150.0, 300.0)
+    std, lifetimes = np.array([0.01, 0.08]), np.array([3.0, 6.0])
+    flux = wave_packet_forcing(
+        box,
+        wavelengths=wavelengths,
+        lifetime=lambda wavelength, centers: np.interp(
+            wavelength, wavelengths, lifetimes
+        ),
+        # the gates are divided by τ
+        std=lambda wavelength, centers: np.interp(
+            wavelength, wavelengths, std * lifetimes
+        ),
+        duration=300.0,
+        directions=3,
+    )
+    rng = np.random.default_rng(0)
+    drawn = eqx.tree_at(
+        lambda f: [scale.coeffs for scale in f.forcings],
+        flux,
+        [
+            jnp.asarray(rng.normal(size=scale.coeffs.stored.shape)) * scale.spatial.std
+            for scale in flux.forcings
+        ],
+        is_leaf=lambda leaf: isinstance(leaf, paramax.AbstractUnwrappable),
+    )
+    maps = np.stack([drawn(day, None) for day in np.arange(300.0)])
+    found = wave_packet_statistics(
+        box, maps, 1.0, wavelengths=wavelengths, directions=3
+    )
+    # the sampling error of 300 days, over a few seeds
+    np.testing.assert_allclose(found.std, std, rtol=0.2)
+    np.testing.assert_allclose(found.lifetimes, lifetimes, rtol=0.2)
+
+
+def test_statistics_refuse_a_series_that_is_too_short():
+    box = _box()
+    still = np.broadcast_to(np.cos(box.coords[:, 0] / 50.0).reshape(9, 9), (6, 9, 9))
+    with pytest.raises(ValueError, match="longer series"):
+        wave_packet_statistics(box, still, 1.0, wavelengths=(300.0,))
+    with pytest.raises(ValueError, match="shape"):
+        wave_packet_statistics(box, still[0], 1.0, wavelengths=(300.0,))
+    with pytest.raises(ValueError, match="zero"):
+        wave_packet_statistics(box, 0.0 * still, 1.0, wavelengths=(300.0,))

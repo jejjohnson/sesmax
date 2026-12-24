@@ -51,4 +51,31 @@ On the four satellites of the 2020a challenge, in float64 on four cores, a daily
 
 `back_and_forth` is the back-and-forth nudging of Auroux and Blum: the model runs over a window forth, back and forth again, and after each step `gridded_pulls` draw it to the passes of the satellites within `fade` of that time. The model is any `Nudgeable`, such as [`SeaLevelQG`](ocean_qg.md), whose edges follow the maps of an optimal interpolation. The taper of the pulls is $\cos^2$ by default; filterax's `localization_matrix` holds the one of Gaspari and Cohn.
 
+`dynamic_interpolation` is DYMOST (Ubelmann et al.): one map, at the middle of a few weeks, that the model run both ways carries to every point. The model is trusted less and less away from that time, and `unresolved_covariance` is the covariance of what it leaves out. The formula of the paper for it, as we read it, is not a covariance at the paper's own 15 and 14 days; this one has the same variance and always is.
+
+```python
+def ocean(a, b):
+    r = jnp.sqrt(jnp.sum((a[:, None, 1:] - b[None, :, 1:]) ** 2, axis=-1)) / 150e3
+    in_space = (1 + r + r**2 / 6 - r**3 / 6) * jnp.exp(-r)
+    return 0.2**2 * in_space * jnp.exp(-(((a[:, None, 0] - b[None, :, 0]) / (15 * DAY)) ** 2))
+
+
+points = jnp.column_stack([tracks.times, tracks.coords])  # of the tracks near one centre
+left_out = unresolved_covariance(ocean, reference=middle * dt, fade=14 * DAY)
+path = dynamic_interpolation(
+    model,
+    background,  # the states of a map by optimal interpolation, K + 1 of them
+    modes.Phi,
+    modes.std,
+    read,  # the values of K + 1 states at the tracks
+    tracks.values,
+    left_out(points, points) + 0.01**2 * jnp.eye(len(points)),
+    reference=middle,
+    dt=dt,
+    fade=14 * DAY,
+)
+```
+
+With one fit per centre, `blend_places` joins their maps into one.
+
 ::: sesmax_experiment.mapping
