@@ -27,6 +27,7 @@ from sesmax_experiment.problem import (
     Problem,
     TimeWindow,
     observation_operator,
+    track_observations,
 )
 from sesmax_testing import LinearShallowWater2D, LinearSW2DState
 
@@ -312,3 +313,36 @@ class TestOnAModelWithLand:
         assert bool(jnp.all(jnp.isfinite(problem.misfit(white))))
         gradient = jax.grad(problem.cost)(white)
         assert bool(jnp.all(jnp.isfinite(gradient)))
+
+
+def test_tracks_are_grouped_in_blocks_inside_the_window_and_the_box() -> None:
+    """Points at 1, 5, 23 and 26 h, one outside the box and one that is missing."""
+    hours = np.array([1, 5, 23, 26, 12, 12])
+    track = {
+        "time": np.datetime64("2012-10-01") + hours.astype("timedelta64[h]"),
+        "lon": np.array([300.0, 300.0, 301.0, 301.0, 320.0, 302.0]),
+        "lat": np.full(6, 38.0),
+        "ssh": np.array([0.1, 0.2, 0.3, 0.4, 0.5, np.nan]),
+    }
+
+    def seen(block: float | None):
+        return track_observations(
+            [track],
+            value="ssh",
+            std=0.01,
+            start="2012-10-01",
+            length=86400.0,
+            place=lambda lon, lat: (lat, lon - 300.0),
+            box=((33.0, 43.0), (-5.0, 5.0)),
+            block=block,
+        )
+
+    grouped = seen(21600.0)
+    np.testing.assert_allclose(grouped.times, [21600.0, 86400.0])
+    np.testing.assert_allclose(grouped.values, [0.2, 0.3], rtol=1e-6)
+    np.testing.assert_allclose(grouped.coords, [[38.0, 0.0], [38.0, 1.0]])
+    assert grouped.in_time == "nearest"
+    np.testing.assert_allclose(seen(None).times, 3600.0 * hours[:3])
+    track["lat"] = np.zeros(6)
+    with pytest.raises(ValueError, match="no point"):
+        seen(None)

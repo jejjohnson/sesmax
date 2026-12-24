@@ -9,7 +9,8 @@ solve one problem. :func:`estimate` runs an :class:`EstimationMethod` such as
 :class:`VariationalMethod` and returns an :class:`EstimateResult`;
 :func:`simulate` runs the window at the prior means. Observations scattered in
 space and time are :class:`PointObservations`, read through ``h = m ∘ L ∘ o`` by
-:func:`observation_operator` from an observable a component registers.
+:func:`observation_operator` from an observable a component registers, and
+:func:`track_observations` builds them from the tracks of altimeters.
 :func:`twin` makes a truth, observations of it and an estimate, and scores
 the estimate against the truth. :func:`default_priors` merges the defaults that
 ``sesmax_param`` and the components declare. ``Gaussian`` is re-exported from
@@ -49,6 +50,7 @@ from sesmax_experiment._src.problem.methods import (
 from sesmax_experiment._src.problem.observations import (
     PointObservations,
     observation_operator,
+    track_observations,
 )
 from sesmax_experiment._src.problem.problem import (
     ControlMap,
@@ -86,6 +88,7 @@ __all__ = [
     "misfit",
     "observation_operator",
     "simulate",
+    "track_observations",
     "twin",
     "with_prior_std",
 ]

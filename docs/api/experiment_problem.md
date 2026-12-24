@@ -165,6 +165,24 @@ problem = sxe.Problem(
 values = sxe.observation_operator(track, model, window)(sxe.simulate(problem))
 ```
 
+`track_observations` builds the rows from the tracks of several satellites, each anything indexed by name, such as an open `xarray.Dataset`. It keeps the points inside the window and the box, and `block` moves each to the nearest multiple of a block, the way Le Guillou et al. group the passes:
+
+```python
+tracks = [xr.open_dataset(path) for path in paths]
+observations = sxe.track_observations(
+    tracks,
+    value="ssh_model",
+    std=0.01,
+    start="2012-10-01",
+    length=75 * 86400.0,
+    place=lambda lon, lat: (lat_to_y(lat), lon_to_x(lon)),  # degrees to the (y, x) of the grid
+    box=((0.0, Ly), (0.0, Lx)),
+    block=21600.0,
+)
+```
+
+Fit a large control with `Minimise(optx.OptaxMinimiser(optax.lbfgs(), rtol=1e-3, atol=1e-3), posterior=False)`: optax shortens the first step by the size of the gradient, where optimistix's own `LBFGS` tries the whole gradient, which can be long enough to blow the model up. `posterior=False` skips the dense covariance.
+
 ## Learn a prior scale
 
 `bilevel` learns scales $\nu$ of a problem (a prior standard deviation, an error variance) by the gradient of an outer loss $\mathcal{L}(\hat{z}(\nu))$ through the estimate $\hat{z}(\nu) = \mathrm{argmin}_z \mathcal{J}(z; \nu)$, with argminax's `hypergradient` and an optax transform for $\nu$. The gradient is implicit, one linear solve with the inner Hessian per outer step, so the window needs forward-mode products: give the problem `adjoint=diffrax.DirectAdjoint()`, or argminax raises a `ValidationError` that names the default `RecursiveCheckpointAdjoint`. A gradient through an inner solve that did not converge is refused. Here $\nu$ is the logarithm of the prior standard deviation of the state, and the outer loss is the misfit on the observations held out of the inner cost; `misfit` is the square of `diagnostix.skill.rmse` over them.

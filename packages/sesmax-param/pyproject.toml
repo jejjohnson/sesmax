@@ -28,7 +28,7 @@ dependencies = [
     # The constraints and priors on leaves.
     "paramax>=0.0.5",
     # The spatial and temporal bases of the forcing bank.
-    "functax[jax] @ git+https://github.com/jejjohnson/functax@v0.0.18",
+    "functax[jax] @ git+https://github.com/jejjohnson/functax@v0.0.19",
     # The grids, interpolation and stencils of the wind-stress operators.
     "gridax[jax,pipekit] @ git+https://github.com/jejjohnson/gridax@gridax-v0.4.4#subdirectory=packages/gridax",
     # The reference density the wind-stress operators default to.

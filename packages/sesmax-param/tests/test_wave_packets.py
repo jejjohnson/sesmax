@@ -1,0 +1,183 @@
+"""Tests for the wave-packet forcing (sesmax_param._src.wave_packets)."""
+
+from __future__ import annotations
+
+import equinox as eqx
+import jax.numpy as jnp
+import numpy as np
+import paramax
+import pytest
+
+from sesmax_core.domain import Domain
+from sesmax_param import (
+    CosineWindowsInTime,
+    SumForcing,
+    packet_centers,
+    priors,
+    spatial_from_wave_packets,
+    wave_packet_forcing,
+)
+
+
+def _box(points: int = 9, length: float = 400.0) -> Domain:
+    spacing = length / (points - 1)
+    return Domain(
+        xmin=(0.0, 0.0),
+        xmax=(length, length),
+        dx=(spacing, spacing),
+        Nx=(points, points),
+        Lx=(length, length),
+    )
+
+
+def _hann(r):
+    return np.where(np.abs(r) < 1.0, np.cos(0.5 * np.pi * r) ** 2, 0.0)
+
+
+def _flux(**changes) -> SumForcing:
+    settings = {
+        "wavelengths": (150.0, 300.0),
+        "lifetime": lambda wavelength, centers: wavelength / 100.0,
+        "std": lambda wavelength, centers: wavelength / 1000.0,
+        "duration": 6.0,
+        "directions": 3,
+    }
+    return wave_packet_forcing(_box(), **{**settings, **changes})
+
+
+def test_windows_half_a_lifetime_apart_add_up_to_a_constant():
+    lifetime = 3.0
+    gate = CosineWindowsInTime(jnp.arange(-1.5, 13.5, 1.5), lifetime)
+    # cos² windows τ/2 apart sum to 2, and each is divided by τ
+    for t in (0.0, 0.7, 4.0, 9.9):
+        np.testing.assert_allclose(gate.weights(t).sum(), 2.0 / lifetime, rtol=1e-5)
+
+
+def test_packets_match_the_formula_along_x_and_y():
+    box, wavelength, center = _box(), 150.0, np.array([150.0, 220.0])
+    packets = spatial_from_wave_packets(
+        box, center[None], wavelength=wavelength, directions=2
+    )
+    y, x = np.meshgrid(*(np.linspace(0.0, 400.0, 9),) * 2, indexing="ij")
+    dy, dx = y - center[0], x - center[1]
+    half = 1.75 * wavelength
+    taper = np.sqrt(2.0) * _hann(dy / half) * _hann(dx / half)
+    k = 2.0 * np.pi / wavelength
+    # the first direction is along x, the second along y
+    waves = [np.cos(k * dx), np.sin(k * dx), np.cos(k * dy), np.sin(k * dy)]
+    expected = np.stack([(taper * wave).ravel() for wave in waves], axis=-1)
+    np.testing.assert_allclose(packets.Phi, expected, atol=2e-5)
+
+
+def test_forcing_is_the_sum_over_wavelengths_windows_and_packets():
+    flux = paramax.unwrap(_flux())
+    rng = np.random.default_rng(0)
+    drawn, expected, t = [], 0.0, 2.3
+    for scale, lifetime in zip(flux.forcings, (1.5, 3.0), strict=True):
+        w = rng.normal(size=scale.coeffs.shape)
+        gate = _hann((t - np.asarray(scale.temporal.centers)) / lifetime) / lifetime
+        expected = expected + np.asarray(scale.spatial.Phi) @ (gate @ w)
+        drawn.append(jnp.asarray(w))
+    flux = _with_coefficients(flux, drawn)
+    np.testing.assert_allclose(flux(t), expected.reshape(9, 9), atol=1e-4)
+
+
+def test_one_lifetime_per_place_with_equal_values_changes_nothing():
+    rng = np.random.default_rng(1)
+    one = paramax.unwrap(_flux())
+    each = paramax.unwrap(
+        _flux(lifetime=lambda lam, centers: jnp.full(len(centers), lam / 100.0))
+    )
+    assert each.forcings[0].temporal.weights(0.0).ndim == 2
+    drawn = [jnp.asarray(rng.normal(size=f.coeffs.shape)) for f in one.forcings]
+    np.testing.assert_allclose(
+        _with_coefficients(each, drawn)(2.3),
+        _with_coefficients(one, drawn)(2.3),
+        atol=1e-5,
+    )
+
+
+def test_a_packet_with_a_short_life_is_gone_while_its_neighbour_lasts():
+    box = _box()
+    places = jnp.array([[0.0, 0.0], [400.0, 400.0]])
+    flux = paramax.unwrap(
+        _flux(
+            wavelengths=(100.0,),
+            lifetime=lambda lam, centers: jnp.array([1.0, 4.0]),
+            std=lambda lam, centers: jnp.array([0.1, 0.2]),
+            centers=lambda spacing: places,
+        )
+    )
+    scale = flux.forcings[0]
+    np.testing.assert_allclose(scale.spatial.std, np.repeat([0.1, 0.2], 6))
+    first = jnp.zeros_like(scale.coeffs).at[0].set(1.0)  # the window at t = −0.5
+    field = _with_coefficients(flux, [first])(2.0)
+    assert field.shape == tuple(box.Nx)
+    assert float(field[0, 0]) == 0.0
+    assert float(field[-1, -1]) > 0.1
+
+
+def test_priors_hold_a_standard_deviation_per_wavelength():
+    found = priors(_flux())
+    assert list(found) == ["forcings.0.coeffs", "forcings.1.coeffs"]
+    np.testing.assert_allclose(found["forcings.0.coeffs"].std, 0.15)
+    np.testing.assert_allclose(found["forcings.1.coeffs"].std, 0.3)
+    white = found["forcings.1.coeffs"].init_control()
+    assert white.shape == found["forcings.1.coeffs"].mean.shape
+
+
+def test_layout_of_the_2020a_example_has_154926_coefficients():
+    """The count in the log of Le Guillou's example (MASSH, config_2020a_4DVARQG).
+
+    1 October to 15 December 2012 on 295 to 305°E and 33 to 43°N, with eight
+    wavelengths from 80 km, each 1 + 1.5/3.5 times the last, 110 km to a degree, and
+    longitudes spaced by the cosine of the latitude of their row. The last longitude of
+    that grid is one 10 km cell past 305°E.
+    """
+    degree = 110.0
+
+    def lattice(spacing: float) -> np.ndarray:
+        rows = np.arange(33.0, 43.0 + spacing / degree, spacing / degree)
+        places = []
+        for lat in rows:
+            step = spacing / degree / np.cos(np.radians(lat))
+            places += [(lat, lon) for lon in np.arange(295.0, 305.1 + step, step)]
+        return np.array(places)
+
+    # two points a side, because only the count is read
+    flux = wave_packet_forcing(
+        _box(points=2),
+        wavelengths=80.0 * (1.0 + 1.5 / 3.5) ** np.arange(8),
+        lifetime=lambda lam, centers: min(20.0, 5.0 * (lam / 300.0) ** 0.5),
+        std=lambda lam, centers: 0.03 / 2**0.5 * min(1.0, (lam / 300.0) ** 2),
+        duration=75.0,
+        centers=lattice,
+    )
+    assert sum(p.mean.size for p in priors(flux).values()) == 154_926
+
+
+@pytest.mark.parametrize("spacing", [70.0, 133.0, 400.0])
+def test_every_point_lies_between_two_centres(spacing):
+    y = np.unique(packet_centers(_box(), spacing)[:, 0])
+    assert y[0] == 0.0
+    assert 400.0 <= y[-1] < 400.0 + spacing
+    np.testing.assert_allclose(np.diff(y), spacing)
+
+
+def test_rejects_what_has_no_meaning():
+    with pytest.raises(ValueError, match="spacing"):
+        packet_centers(_box(), 0.0)
+    with pytest.raises(ValueError, match="wavelength"):
+        spatial_from_wave_packets(_box(), np.zeros((1, 2)), wavelength=-1.0)
+    with pytest.raises(ValueError, match="lifetime"):
+        _flux(lifetime=lambda lam, centers: 0.0)
+    each = _flux(lifetime=lambda lam, centers: jnp.full(len(centers), 1.0))
+    scale = paramax.unwrap(each).forcings[0]
+    with pytest.raises(ValueError, match="the same"):
+        eqx.tree_at(lambda f: f.coeffs, scale, scale.coeffs[:1])(0.0)
+    with pytest.raises(ValueError, match="at least one"):
+        SumForcing(())
+
+
+def _with_coefficients(flux: SumForcing, values: list) -> SumForcing:
+    return eqx.tree_at(lambda f: [scale.coeffs for scale in f.forcings], flux, values)

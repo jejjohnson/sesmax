@@ -26,6 +26,7 @@ Each foundation brings a rule. Breaking one runs fine on your example and fails 
 | A time-stepping loop or a Runge–Kutta scheme | diffrax through `Model.integrate` and `Model.step`; `rollout` for a trajectory; `imex_solver` for a stiff term and `stable_step` for an explicit step bound (`sesmax_core.solvers`, re-exported from `integrix.march`) |
 | `jnp.linalg.inv`, `solve` or a Cholesky on a covariance | lineax, gaussx |
 | An RBF, Fourier, wavelet or EOF basis | the `spatial_from_*` constructors (`sesmax_param.basis`), on `functax.basis` |
+| A control on directional waves of several scales, each with a lifetime | `wave_packet_forcing`, and `SumForcing` for any sum of forcings (`sesmax_param.basis`) |
 | Flattening a state pytree into a vector | `state_to_vector`, `make_ensemble` (`sesmax_core.da`), or `jax.flatten_util.ravel_pytree` where the DA stack is not installed |
 | Summing physics contributions by hand in a `vector_field` | `Term`, its `+` and `*` algebra, `TermModel` |
 | Lifting a forcing field onto a tendency component | `ForcingTerm`, `add_to`, `add_vector_to` |
@@ -42,6 +43,8 @@ Each foundation brings a rule. Breaking one runs fine on your example and fails 
 | A blow-up check inside a tendency, or between chunks | `guard_finite`, `guard_positive`, `guard_ceiling`; `sesmax_experiment.monitor` |
 | A loop over chunks of a run, a cadence, a retry around a write | `run_chunks`, `Timeline`, `every_chunks` and the other schedules (`sesmax_experiment.run`); pipekit's `Branch`, `Sink`, `Retry`, `Try` |
 | An estimate of a state, a parameter or both from observations over a window, with its priors | `Problem`, `estimate`, `simulate`, `twin` and the methods `Minimise`, `LeastSquares`, `Ensemble`, `VariationalMethod` (`sesmax_experiment.problem`); a fit watched with `CostMonitor`, `ExpectedCostMonitor`, `InnovationMonitor` and `FitCheckpointing`; the priors by path from `sesmax_param.priors` and `Component.priors` |
+| Altimeter tracks as observations of a window | `track_observations` (`sesmax_experiment.problem`) |
+| A one-layer QG of the sea level, between maps, for a 4D-Var | `SeaLevelQG` (`sesmax_ocean.qg`) |
 | A run described by a file, with its snapshots, metrics and manifest | `RunSpec`, `simulate`, `spinup`, `restart` (`sesmax_experiment.sim`); `sesmax-experiment simulate` |
 | What a package of models offers to a run | `Component`, `BuiltRun` (`sesmax_core.component`) |
 | A named ocean set-up (geometry, wind, initial condition) to run a model on | `sesmax_ocean.scenarios`; the run configs in `packages/sesmax-ocean/configs/` |
@@ -73,7 +76,7 @@ Everything composes because it keeps these contracts; the tests in "What enforce
 ### Forcing
 
 - A forcing subclasses `ForcingProtocol` and implements `__call__(t, grid)`, which returns a field. `ForcingTerm(forcing, place=add_to("q"), grid=grid)` lifts it into the term algebra; a forcing never edits a tendency itself.
-- `BasisForcing` (`sesmax_param.basis`) is `SpatialBasis.Phi @ (coeffs * TemporalBasis.weights(t))`. `coeffs` is the only control: `control_filter` selects it for an optimiser, and the dictionary, the temporal gate and the per-mode prior `std` stay fixed. A prior with a scale operator goes on the leaf, as every prior does: `coeffs=with_prior(c, OperatorGaussian(L, mean=...))`, which `priors` finds as `coeffs`. Coefficients of shape `(K, M)` form a separable frame, `Phi @ (coeffs.T @ TemporalBasis.weights(t))`.
+- `BasisForcing` (`sesmax_param.basis`) is `SpatialBasis.Phi @ (coeffs * TemporalBasis.weights(t))`. `coeffs` is the only control: `control_filter` selects it for an optimiser, and the dictionary, the temporal gate and the per-mode prior `std` stay fixed. A prior with a scale operator goes on the leaf, as every prior does: `coeffs=with_prior(c, OperatorGaussian(L, mean=...))`, which `priors` finds as `coeffs`. Coefficients of shape `(K, M)` form a separable frame, `Phi @ (coeffs.T @ TemporalBasis.weights(t))`. A gate whose weights are `(K, M)` gives each spatial mode its own windows.
 - Each `SpatialBasis` carries its per-mode prior standard deviation, from a spectral density for a spectral basis and prescribed for a frame. `whiten` and `regularization` read it.
 
 ### Data-assimilation adapters
