@@ -40,7 +40,7 @@ dependencies = [
     # The covariances and the Gaussian solves of the maps
     # (sesmax_experiment.mapping); every gaussx package at the one tag
     # gaussx-v0.10.0, kernellib at sesmax-param's.
-    "kernellib @ git+https://github.com/jejjohnson/kernellib@v0.0.24",
+    "kernellib @ git+https://github.com/jejjohnson/kernellib@v0.0.25",
     "gaussx-infer @ git+https://github.com/jejjohnson/gaussx@gaussx-v0.10.0#subdirectory=packages/gaussx-infer",
     "gaussx-linalg @ git+https://github.com/jejjohnson/gaussx@gaussx-v0.10.0#subdirectory=packages/gaussx-linalg",
     "lineax>=0.1.1",
