@@ -172,9 +172,8 @@ def hold_walls(tendency: Any, grid: CartesianCGrid2D, bc_type: str, at: str) -> 
 
     The integrator applies the boundary conditions to the input of a tendency,
     not to the state it returns, so a tendency on a wall would add up there.
-    gridax's wall fill sets the wall faces to zero and leaves every interior
-    value as it is; it also fills the outermost ghost face, which is refilled
-    before every tendency.
+    gridax writes zero on the wall faces and in the ghost beyond them, and
+    leaves every other value as it is.
 
     Args:
         tendency: An array or a field at ``at``.
@@ -186,14 +185,13 @@ def hold_walls(tendency: Any, grid: CartesianCGrid2D, bc_type: str, at: str) -> 
         The tendency.
 
     Examples:
-        The western wall face and the eastern one hold still, and the ghost
-        beyond the eastern wall is the odd image of the face inside it:
+        The western wall face, and the eastern one with its ghost, hold still:
 
         >>> import jax.numpy as jnp
         >>> from sesmax_ocean._src.swm._shared import hold_walls
         >>> grid = CartesianCGrid2D.from_interior(4, 4, 4.0, 4.0)
         >>> hold_walls(jnp.ones((6, 6)), grid, "wall", "U")[1]
-        Array([ 0.,  1.,  1.,  1.,  0., -1.], dtype=float32)
+        Array([0., 1., 1., 1., 0., 0.], dtype=float32)
 
         A periodic box has no wall:
 
@@ -202,7 +200,7 @@ def hold_walls(tendency: Any, grid: CartesianCGrid2D, bc_type: str, at: str) -> 
     """
     if bc_type != "wall":
         return tendency
-    return fill_ghosts(tendency, grid, BC.wall_normal(), stagger=at)
+    return fill_ghosts(tendency, grid, BC.wall_tendency(), stagger=at)
 
 
 def fill_box(state: Any, grid: CartesianCGrid2D, bc_type: str) -> Any:
