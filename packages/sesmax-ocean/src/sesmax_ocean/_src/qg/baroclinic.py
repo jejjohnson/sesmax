@@ -361,9 +361,7 @@ class BaroclinicQG(SumOfTerms):
         potential_vorticity = values(state.potential_vorticity)
         streamfunction = self._streamfunction(potential_vorticity)
         # qₖ + βy, the total PV of each layer
-        total_vorticity = einx.add(
-            "layer y x, y x -> layer y x", potential_vorticity, self.beta_y
-        )
+        total_vorticity = self._total_vorticity(potential_vorticity)
         # ∂ₜqₖ = −J(ψₖ, qₖ + βy)
         if self.scheme is None:
             advection = -arakawa_jacobian(streamfunction, total_vorticity, self.grid)
@@ -372,6 +370,12 @@ class BaroclinicQG(SumOfTerms):
         return BaroclinicQGState(
             potential_vorticity=placed(advection, state.potential_vorticity, "T")
         )
+
+    def _total_vorticity(
+        self, q: Float[Array, "layer y x"]
+    ) -> Float[Array, "layer y x"]:
+        """The PV that the flow carries, qₖ + βy."""
+        return einx.add("layer y x, y x -> layer y x", q, self.beta_y)
 
     def _flux_form(
         self,
