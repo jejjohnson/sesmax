@@ -22,13 +22,14 @@ from gridax import (
     Dirichlet,
     GridOps,
     Mask2D,
-    advect,
     arakawa_jacobian,
     area_sum,
+    divergence,
     embed,
     fill_ghosts,
     grad_perp,
     interior,
+    reconstruct,
 )
 from gridax.schemes import WENO, Scheme
 from jaxtyping import Array, Float, PyTree
@@ -55,7 +56,7 @@ from sesmax_core.validation import (
 )
 from sesmax_ocean._src.errors import ConfigurationError
 from sesmax_ocean._src.eval import kinetic_energy as sum_kinetic_energy
-from sesmax_ocean._src.qg.coast import CoastInversion
+from sesmax_ocean._src.qg.coast import CoastInversion, through_the_coasts
 from sesmax_ocean._src.qg.geostrophic import geostrophic_velocity
 from sesmax_ocean._src.resolution import (
     check_deformation_radius,
@@ -389,9 +390,10 @@ class BaroclinicQG(SumOfTerms):
         wall. ψ and q are odd about a free-slip wall and βy is linear, so a reflection
         of each through its value on the wall gives the others, and every face takes
         the widest stencil. ``advect(bc=)`` has the walls on the faces of the cells;
-        here they are the nodes 0 and N. The nodes of a coast are read as they are: ψ
-        and q are zero there, so nothing flows across it, and zero further inland, so
-        a stencil that reaches over the coast is less accurate than at a wall.
+        here they are the nodes 0 and N. The total PV is reflected through a coast in
+        the same way, along the normal of each face (`through_the_coasts`), so a
+        straight coast gives the fluxes of a wall. ψ needs no reflection there: the
+        faces of a node of water read it no further than the coast.
         """
         # what the scheme reads, and the outermost faces, which carry no flux
         width = scheme.halo(staggered=True) + 1
@@ -405,8 +407,9 @@ class BaroclinicQG(SumOfTerms):
             return jnp.pad(nodes, pad, mode="reflect", reflect_type="odd")
 
         extended_vorticity = through_the_walls(total_vorticity)
+        extended_streamfunction = through_the_walls(streamfunction)
         # the same cells on a larger basin
-        num_y, num_x = (size - 2 for size in extended_vorticity.shape[-2:])
+        num_y, num_x = (size - 2 for size in extended_streamfunction.shape[-2:])
         wider = CartesianCGrid2D.from_interior(
             num_x,
             num_y,
@@ -414,9 +417,24 @@ class BaroclinicQG(SumOfTerms):
             num_y * self.grid.spacing("y"),
         )
         # (uₖ, vₖ) = (−∂ᵧψₖ, ∂ₓψₖ), non-divergent on the faces of a cell
-        zonal, meridional = grad_perp(through_the_walls(streamfunction), wider, at="T")
+        zonal, meridional = grad_perp(extended_streamfunction, wider, at="T")
+
+        def flux(velocity: Float[Array, "layer north east"], axis: str) -> Array:
+            """uₖ (qₖ + βy) on the faces normal to an axis."""
+
+            def carried(vorticity: Float[Array, "layer north east"]) -> Array:
+                return reconstruct(vorticity, velocity, wider, axis=axis, scheme=scheme)
+
+            if self.coast is None:
+                return carried(extended_vorticity)
+            wet = jnp.pad(self.coast.wet[:-1, :-1] > 0.5, width)
+            (even, odd), is_odd = through_the_coasts(
+                extended_vorticity, wet, axis=-1 if axis == "x" else -2
+            )
+            return jnp.where(is_odd, carried(odd), carried(even))
+
         # −∇·(uₖ (qₖ + βy))
-        tendency = advect(extended_vorticity, zonal, meridional, wider, scheme=scheme)
+        tendency = -divergence(flux(zonal, "x"), flux(meridional, "y"), wider)
         inside = tendency[..., width + 1 : -width, width + 1 : -width]
         return embed(inside, self.grid)
 
