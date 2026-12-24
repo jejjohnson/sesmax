@@ -16,6 +16,7 @@ from sesmax_experiment.mapping import (
     back_and_forth,
     blend_places,
     blend_windows,
+    drift_covariance,
     dynamic_interpolation,
     gridded_pulls,
     optimal_interpolation,
@@ -347,6 +348,65 @@ def test_what_a_model_leaves_out_has_a_covariance() -> None:
     assert float(jnp.linalg.eigvalsh(left_out).min()) > -1e-10
     share = 1.0 - np.exp(-2.0 * (np.asarray(points[:, 0]) / 14.0) ** 2)
     np.testing.assert_allclose(jnp.diag(left_out), share, atol=1e-12)
+
+
+def test_a_drift_has_opposite_signs_on_the_two_sides() -> None:
+    draw = np.random.default_rng(0)
+    points = jnp.asarray(draw.uniform([-10.0, 0.0, 0.0], [10.0, 5.0, 5.0], (80, 3)))
+    drift = drift_covariance(_gaussian(), 1.0, before=0.3, after=0.1)(points, points)
+    assert float(jnp.linalg.eigvalsh(drift).min()) > -1e-10
+    since = np.asarray(points[:, 0]) - 1.0
+    np.testing.assert_allclose(
+        jnp.diag(drift), (np.where(since < 0.0, 0.3, 0.1) * since) ** 2, atol=1e-12
+    )
+    apart = np.multiply.outer(since, since) < 0.0
+    assert np.all(np.asarray(drift)[apart] < 0.0)
+
+
+class _Quadratic(eqx.Module):
+    """x ← x + dt x² forward, and the same step back, so a fit has to iterate."""
+
+    def step(self, state: Any, dt: Any, *, t0: Any = 0.0, adjoint: Any = None) -> Any:
+        return state + dt * state**2
+
+    def step_back(self, state: Any, dt: Any, *, t0: Any = 0.0) -> Any:
+        return state - dt * state**2
+
+
+def test_a_first_guess_saves_iterations_and_leaves_the_solution() -> None:
+    nodes = (np.array([0, 2, 3]), np.array([0, 1, 1]))
+    values = jnp.array([0.9, 0.7, 1.1])
+
+    def fitted(model: Any, iterations: int, first_guess: Any = None) -> np.ndarray:
+        path = dynamic_interpolation(
+            model,
+            jnp.zeros((4, 2)),
+            jnp.eye(2),
+            jnp.ones(2),
+            lambda x: x[nodes],
+            values,
+            0.1 * jnp.eye(3),
+            reference=1,
+            dt=0.2,
+            fade=1e6,
+            iterations=iterations,
+            first_guess=first_guess,
+        )
+        return np.asarray(path)
+
+    # the state at the reference is the amplitudes, because the background is zero
+    solution = fitted(_Quadratic(), 30)
+    near = fitted(_Quadratic(), 1, first_guess=solution[1])
+    np.testing.assert_allclose(near, solution, rtol=1e-9)
+    assert np.abs(fitted(_Quadratic(), 1) - solution).max() > 1e-2
+    # a linear model needs one iteration from anywhere
+    np.testing.assert_allclose(
+        fitted(_Growth(), 1, first_guess=np.array([3.0, -2.0])),
+        fitted(_Growth(), 1),
+        rtol=1e-12,
+    )
+    with pytest.raises(ValueError, match="first guess"):
+        fitted(_Growth(), 1, first_guess=np.zeros(3))
 
 
 def test_the_fade_has_a_gradient_with_a_point_at_the_reference() -> None:

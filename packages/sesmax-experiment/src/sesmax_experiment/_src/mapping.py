@@ -42,6 +42,7 @@ __all__ = [
     "back_and_forth",
     "blend_places",
     "blend_windows",
+    "drift_covariance",
     "dynamic_interpolation",
     "gridded_pulls",
     "optimal_interpolation",
@@ -512,6 +513,49 @@ def unresolved_covariance(
     return kl.Modulated(kernel, amplitude=share)
 
 
+def drift_covariance(
+    kernel: kl.AbstractKernel, reference: float, before: float, after: float
+) -> kl.Modulated:
+    """The covariance of a model error that grows in a straight line from one time.
+
+    A model that starts from the true map at the reference time t_r drifts away from
+    the truth in both directions, with opposite signs. With τ = t − t_r,
+
+        k_nr(s, s′) = a(τ) a(τ′) k(s, s′),   a(τ) = g₋ τ for τ < 0 and g₊ τ for τ > 0,
+
+    so the errors on the two sides of t_r are anticorrelated, which
+    `unresolved_covariance`, whose amplitude has one sign, cannot say. It is a
+    covariance for every g₋, g₊ and k. The error has no bound, so it suits the few
+    weeks around t_r that a fit covers.
+
+    Args:
+        kernel: k, on points (t, *place). With a variance of one, g is the growth of the
+            standard deviation of the error per unit of time.
+        reference: t_r.
+        before: g₋, the rate before t_r, in the units of the field per unit of time.
+        after: g₊, the rate after it.
+
+    Returns:
+        k_nr, on the same points.
+
+    Examples:
+        >>> import jax.numpy as jnp
+        >>> import kernellib as kl
+        >>> in_time = kl.RBF(lengthscale=30.0).select((0,))
+        >>> drift = drift_covariance(in_time, 0.0, before=0.2, after=0.1)
+        >>> points = jnp.array([[-5.0, 0.0], [5.0, 0.0]])
+        >>> k = drift(points, points)
+        >>> jnp.diag(k).round(3).tolist(), bool(k[0, 1] < 0.0)
+        ([1.0, 0.25], True)
+    """
+
+    def amplitude(point: Float[Array, " coord"]) -> Float[Array, ""]:
+        since = point[0] - reference
+        return jnp.where(since < 0.0, before, after) * since
+
+    return kl.Modulated(kernel, amplitude=amplitude)
+
+
 @eqx.filter_jit
 def dynamic_interpolation(
     model: Reversible,
@@ -527,6 +571,7 @@ def dynamic_interpolation(
     fade: float,
     t0: float = 0.0,
     iterations: int = 3,
+    first_guess: Float[ArrayLike, " mode"] | None = None,
 ) -> PyTree:
     """Fit the map at one time that a model, run both ways, carries to the points.
 
@@ -543,7 +588,9 @@ def dynamic_interpolation(
         w = Σ_w Jᵀ (J Σ_w Jᵀ + Σ_e)⁻¹ (y − h(w_g) + J w_g),
 
     a Gauss-Newton step in the space of the N observations. It takes one run of the
-    linearised model per mode, and starts at w = 0.
+    linearised model per mode, and starts at w = 0 or at ``first_guess``. The first
+    guess is where the model is linearised, not a prior mean, so it does not move the
+    solution: a good one saves iterations.
 
     One fit covers the points that the map at t_r can reach. For a larger region take
     the points and the modes around several centres, and `blend_places` their maps.
@@ -558,19 +605,21 @@ def dynamic_interpolation(
         read: The values at the N points of K + 1 states on a leading axis.
         values: y.
         error: Σ_e, the covariance of y − h(w): the error of the observations plus
-            `unresolved_covariance` at the points.
+            `unresolved_covariance` or `drift_covariance` at the points.
         reference: The index of t_r among the K + 1 times.
         dt: Δt, the length of a step.
         fade: τ, in the unit of ``dt``.
         t0: The first time.
         iterations: How many solves.
+        first_guess: The amplitudes w_g of the first iteration, such as the fit of a
+            map by optimal interpolation to the modes; ``None`` is zero.
 
     Returns:
         The K + 1 states x_t; the one at ``reference`` is the map to keep.
 
     Raises:
-        ValueError: If ``iterations`` is not positive, or ``reference`` is not one of
-            the times.
+        ValueError: If ``iterations`` is not positive, ``reference`` is not one of
+            the times, or ``first_guess`` does not have one amplitude per mode.
         EquinoxRuntimeError: If a solve fails, as with more points than modes and no
             error.
 
@@ -591,6 +640,12 @@ def dynamic_interpolation(
         )
     centre, unravel = ravel_pytree(jax.tree.map(lambda x: x[reference], background))
     modes, std = jnp.asarray(modes, centre.dtype), jnp.asarray(std, centre.dtype)
+    guess = jnp.zeros_like(std) if first_guess is None else jnp.asarray(first_guess)
+    if guess.shape != std.shape:
+        raise ValueError(
+            f"dynamic_interpolation: the first guess has the shape {guess.shape}, and "
+            f"there are {len(std)} modes"
+        )
     observed = jnp.asarray(values)
     # the solve takes the finer precision of the points and the state
     noise = jnp.asarray(error)
@@ -643,7 +698,7 @@ def dynamic_interpolation(
         mean = _finite(fitted.mean, "dynamic_interpolation")
         return mean.astype(guess.dtype), None
 
-    fitted, _ = jax.lax.scan(solved, jnp.zeros_like(std), length=iterations)
+    fitted, _ = jax.lax.scan(solved, guess.astype(std.dtype), length=iterations)
     return states(fitted)
 
 
