@@ -1176,6 +1176,23 @@ wheels = [
 ]
 
 [[package]]
+name = "kernellib"
+version = "0.0.25"
+source = { git = "https://github.com/jejjohnson/kernellib?rev=v0.0.25#c4384590cf07021986970ae0f8ebe5e25495d62a" }
+dependencies = [
+    { name = "einx" },
+    { name = "equinox" },
+    { name = "functax", extra = ["jax"] },
+    { name = "gaussx-linalg" },
+    { name = "gaussx-sketch" },
+    { name = "geophysix" },
+    { name = "jax" },
+    { name = "jaxlib" },
+    { name = "jaxtyping" },
+    { name = "lineax" },
+]
+
+[[package]]
 name = "kiwisolver"
 version = "1.5.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2951,10 +2968,13 @@ dependencies = [
     { name = "diffrax" },
     { name = "equinox" },
     { name = "functax", extra = ["jax"] },
+    { name = "gaussx-infer" },
+    { name = "gaussx-linalg" },
     { name = "gridax", extra = ["jax", "pipekit"] },
     { name = "integrix" },
     { name = "jax" },
     { name = "jaxtyping" },
+    { name = "kernellib" },
     { name = "lineax" },
     { name = "numpy" },
     { name = "optimistix" },
@@ -2994,10 +3014,13 @@ requires-dist = [
     { name = "diffrax", specifier = ">=0.7.2" },
     { name = "equinox", specifier = ">=0.13.8" },
     { name = "functax", extras = ["jax"], git = "https://github.com/jejjohnson/functax?rev=v0.0.19" },
+    { name = "gaussx-infer", git = "https://github.com/jejjohnson/gaussx?subdirectory=packages%2Fgaussx-infer&rev=gaussx-v0.10.0" },
+    { name = "gaussx-linalg", git = "https://github.com/jejjohnson/gaussx?subdirectory=packages%2Fgaussx-linalg&rev=gaussx-v0.10.0" },
     { name = "gridax", extras = ["jax", "pipekit"], git = "https://github.com/jejjohnson/gridax?subdirectory=packages%2Fgridax&rev=gridax-v0.4.4" },
     { name = "integrix", git = "https://github.com/jejjohnson/integrix?rev=v0.0.11" },
     { name = "jax", specifier = ">=0.10.2" },
     { name = "jaxtyping", specifier = ">=0.3.9" },
+    { name = "kernellib", git = "https://github.com/jejjohnson/kernellib?rev=v0.0.25" },
     { name = "lineax", specifier = ">=0.1.1" },
     { name = "loguru", marker = "extra == 'sim'", specifier = ">=0.7.3" },
     { name = "matplotlib", marker = "extra == 'figures'", specifier = ">=3.11.2" },
@@ -3087,6 +3110,7 @@ dependencies = [
     { name = "gridax", extra = ["jax", "pipekit"] },
     { name = "jax" },
     { name = "jaxtyping" },
+    { name = "kernellib" },
     { name = "lineax" },
     { name = "paramax" },
     { name = "scipy" },
@@ -3108,6 +3132,7 @@ requires-dist = [
     { name = "gridax", extras = ["jax", "pipekit"], git = "https://github.com/jejjohnson/gridax?subdirectory=packages%2Fgridax&tag=gridax-v0.4.4" },
     { name = "jax", specifier = ">=0.10.2" },
     { name = "jaxtyping", specifier = ">=0.3.9" },
+    { name = "kernellib", git = "https://github.com/jejjohnson/kernellib?rev=v0.0.25" },
     { name = "lineax", specifier = ">=0.1.1" },
     { name = "paramax", specifier = ">=0.0.5" },
     { name = "scipy", specifier = ">=1.14" },

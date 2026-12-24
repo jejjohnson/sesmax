@@ -37,7 +37,12 @@ dependencies = [
     "sesmax-param",
     # The minimisers of Minimise.
     "optimistix>=0.1",
-    # The solve of an optimal interpolation (sesmax_experiment.mapping).
+    # The covariances and the Gaussian solves of the maps
+    # (sesmax_experiment.mapping); every gaussx package at the one tag
+    # gaussx-v0.10.0, kernellib at sesmax-param's.
+    "kernellib @ git+https://github.com/jejjohnson/kernellib@v0.0.25",
+    "gaussx-infer @ git+https://github.com/jejjohnson/gaussx@gaussx-v0.10.0#subdirectory=packages/gaussx-infer",
+    "gaussx-linalg @ git+https://github.com/jejjohnson/gaussx@gaussx-v0.10.0#subdirectory=packages/gaussx-linalg",
     "lineax>=0.1.1",
     # The Gauss-Newton posterior and the degrees of freedom of a Result; the
     # root pyproject.toml holds this tag over the one vardax sources.

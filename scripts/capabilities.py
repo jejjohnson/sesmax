@@ -78,6 +78,9 @@ UPSTREAM: dict[str, list[str]] = {
     "lineax": ["lineax"],
     "paramax": ["paramax"],
     "gauss-flows-maps": ["gauss_flows_maps.reparam"],
+    "kernellib": ["kernellib"],
+    "gaussx-infer": ["gaussx_infer"],
+    "gaussx-linalg": ["gaussx_linalg"],
     "pipekit-ops": ["pipekit_ops"],
     "functax": [
         "functax.basis.eigen",
@@ -111,6 +114,17 @@ UPSTREAM_BLURB: dict[str, str] = {
         'stores a positive coefficient and `Reparametrised("sigmoid", '
         "lower=a, upper=b).parameter(v)` a bounded one, as paramax leaves."
     ),
+    "kernellib": (
+        "Covariance kernels and their algebra: the covariances of the maps of "
+        "`sesmax_experiment.mapping` and of the wave packets are its kernels."
+    ),
+    "gaussx-infer": (
+        "Gaussian inference on operators: the conditioning, the prediction and "
+        "the filters behind the maps and the priors."
+    ),
+    "gaussx-linalg": (
+        "Structured linear operators, their solves and their log-determinants."
+    ),
     "pipekit-ops": (
         "Composable operators and pipelines: `ModelOp` and `OperatorTerm` are "
         "the bridges to it."
@@ -137,6 +151,11 @@ ALLOWED_SHARED_NAMES: dict[str, str] = {
         "sesmax_ocean.eval.kinetic_energy is the domain integral of a state, "
         "gridax.kinetic_energy the field at T"
     ),
+    "Scaled": (
+        "sesmax_core.Scaled is a tendency term times a number, kernellib.Scaled a "
+        "kernel times one"
+    ),
+    "Sum": ("sesmax_core.Sum adds tendency terms, kernellib.Sum kernels"),
     "gradient": (
         "sesmax_testing.gradient is the Taylor test of a case's gradient, named "
         "by the testing design (sesmax#105), and gridax.gradient a stencil"

@@ -14,6 +14,7 @@ from typing import Any
 import equinox as eqx
 import jax
 import jax.numpy as jnp
+import kernellib as kl
 import numpy as np
 import optax
 import optimistix as optx
@@ -233,10 +234,7 @@ def test_the_methods_without_a_gradient_map_the_tracks() -> None:
         seen.values - reading(SeaLevelQGState(sea_level=mean[states])),
     )
     scales = jnp.array([5 * DAY, 8e4, 8e4])
-
-    def gaussian(a: Any, b: Any) -> Any:
-        lags = (a[:, None] - b[None]) / scales
-        return 0.1**2 * jnp.exp(-jnp.sum(lags**2, axis=-1))
+    gaussian = kl.RBF(lengthscale=scales / jnp.sqrt(2.0), variance=0.1**2)
 
     packets = wave_packet_covariance(
         model.domain,
@@ -249,9 +247,9 @@ def test_the_methods_without_a_gradient_map_the_tracks() -> None:
     mapped = {
         name: mean
         + optimal_interpolation(
-            departures, covariance, model.domain.coords, times, reach=reach, group=group
+            departures, kernel, model.domain.coords, times, reach=reach, group=group
         ).reshape(mean.shape)
-        for name, covariance, reach, group in (
+        for name, kernel, reach, group in (
             ("oi", gaussian, 3 * DAY, 1),
             ("miost", packets, DAYS * DAY, len(times)),
         )
