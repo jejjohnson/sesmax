@@ -73,7 +73,7 @@ dev = [
     # every optional extra so the tests of the optional modules run.
     "sesmax",
     "sesmax-core[da,flows,xarray]",
-    "sesmax-experiment[checkpoint,sim]",
+    "sesmax-experiment[checkpoint,figures,sim]",
     "sesmax-ocean[data,mesh]",
     "sesmax-param",
     "sesmax-testing",

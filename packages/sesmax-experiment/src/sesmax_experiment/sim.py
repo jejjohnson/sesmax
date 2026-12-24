@@ -3,7 +3,8 @@
 :func:`simulate`, :func:`spinup` and :func:`restart` take a :class:`RunSpec` and a
 directory, find the component that offers the spec's model, run it in chunks and
 write the artifacts. ``sesmax-experiment`` is the same on the command line.
-:func:`open_run` reads the snapshots of a run and of the runs it continues.
+:func:`open_run` reads the snapshots of a run and of the runs it continues, and
+:func:`draw_run` draws them, which needs the ``[figures]`` extra as well.
 :class:`TrackerWriter` sends the lines of ``metrics.jsonl`` to an experiment tracker
 as well; ``MetricWriter`` is pipekit-experiment's protocol, re-exported.
 """
@@ -28,6 +29,7 @@ from pipekit_experiment import MetricWriter
 from sesmax_experiment._src.sim.app import app, main
 from sesmax_experiment._src.sim.checkpoints import Checkpointing, CheckpointStore
 from sesmax_experiment._src.sim.checks import check_bounded_metric, check_cfl
+from sesmax_experiment._src.sim.draw import draw_run
 from sesmax_experiment._src.sim.record import TrackerWriter
 from sesmax_experiment._src.sim.runner import (
     IntegrationDivergedError,
@@ -69,6 +71,7 @@ __all__ = [
     "build_run",
     "check_bounded_metric",
     "check_cfl",
+    "draw_run",
     "dump_yaml",
     "load_yaml",
     "main",

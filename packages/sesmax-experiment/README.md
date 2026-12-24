@@ -114,7 +114,7 @@ sesmax-core = { git = "https://github.com/jejjohnson/sesmax.git", subdirectory =
 sesmax-param = { git = "https://github.com/jejjohnson/sesmax.git", subdirectory = "packages/sesmax-param" }
 ```
 
-Three extras add the optional parts: `da` (filterax and vardax, for `Ensemble` and `VariationalMethod`), `checkpoint` (orbax, for `SimulationCheckpointer`) and `sim` (cyclopts, loguru, PyYAML, xarray and zarr, for `sesmax_experiment.sim` and the command line). An optional module used without its extra raises an `ImportError` that names it. To work on the package itself, a clone needs no overrides (see Development):
+Four extras add the optional parts: `da` (filterax and vardax, for `Ensemble` and `VariationalMethod`), `checkpoint` (orbax, for `SimulationCheckpointer`), `sim` (cyclopts, loguru, PyYAML, xarray and zarr, for `sesmax_experiment.sim` and the command line) and `figures` (matplotlib and Pillow, for `sesmax-experiment draw`). An optional module used without its extra raises an `ImportError` that names it. To work on the package itself, a clone needs no overrides (see Development):
 
 ```bash
 git clone https://github.com/jejjohnson/sesmax.git
@@ -319,6 +319,12 @@ uv run sesmax-experiment spinup --config gyre_64.yaml --output-dir runs/spinup_6
 uv run sesmax-experiment restart --config gyre_128.yaml --from runs/spinup_64/final_state.zarr --regrid --output-dir runs/gyre_128
 ```
 
+`draw` makes light pictures of a stored run, a PNG and an HTML page with a time slider for each field, so an old run can be looked at again without running it. It needs the `figures` extra as well, and draws grids, not meshes:
+
+```bash
+uv run sesmax-experiment draw runs/adjustment
+```
+
 ## 🔬 What else is in the box
 
 Every name below is public in the module named beside it. The [capability index](https://jejjohnson.github.io/sesmax/reference/capabilities/) lists all of them, together with the ones in the libraries underneath.
@@ -334,7 +340,7 @@ Every name below is public in the module named beside it. The [capability index]
 | `sesmax_experiment.monitor` | `BaseMonitor`, `MonitorVerdict`, `default_monitors`, `NonFiniteMonitor`, `EnergyGrowthMonitor`, `ConservationDriftMonitor`, `WatchdogMonitor`, `SteadyStateMonitor`, `SignalMonitor` | Watch a run between its chunks, and stop it |
 | `sesmax_experiment.monitor` | `CostMonitor`, `ExpectedCostMonitor`, `InnovationMonitor` | Watch a fit, an iteration at a time |
 | `sesmax_experiment.checkpoint` (`[checkpoint]`) | `SimulationCheckpointer` | Periodic checkpoints with orbax |
-| `sesmax_experiment.sim` (`[sim]`) | `RunSpec`, `simulate`, `spinup`, `restart`, `build_run`, `check_cfl`, `check_bounded_metric`, `TrackerWriter` | A run described by a YAML file, its artifacts and its checks |
+| `sesmax_experiment.sim` (`[sim]`) | `RunSpec`, `simulate`, `spinup`, `restart`, `build_run`, `check_cfl`, `check_bounded_metric`, `TrackerWriter`, `draw_run` | A run described by a YAML file, its artifacts and its checks |
 | `sesmax_experiment.components` | `components`, `find_model` | The installed components and the models they offer |
 
 ## 📖 Documentation

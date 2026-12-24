@@ -237,9 +237,15 @@ def write_json(path: Path, data: dict[str, Any]) -> Path:
     return path
 
 
+def code_provenance() -> dict[str, Any]:
+    """The code of a run, to be read when it starts: a checkout can move meanwhile."""
+    return provenance(_LIBRARIES, repo=Path(__file__).resolve().parent)
+
+
 def manifest(
     spec: RunSpec,
     *,
+    code: dict[str, Any],
     mode: str,
     status: str,
     reason: str | None,
@@ -254,6 +260,7 @@ def manifest(
 
     Args:
         spec: The spec of the run.
+        code: What :func:`code_provenance` gave when the run started.
         mode: ``"simulate"``, ``"spinup"`` or ``"restart"``.
         status: ``"finished"`` or ``"stopped"``.
         reason: Why it stopped, or ``None``.
@@ -273,7 +280,6 @@ def manifest(
     Returns:
         A mapping that JSON can hold.
     """
-    code = provenance(_LIBRARIES, repo=Path(__file__).resolve().parent)
     return {
         "mode": mode,
         "status": status,

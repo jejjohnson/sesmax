@@ -20,6 +20,7 @@ from sesmax_experiment._src.monitor import (
 from sesmax_experiment._src.run.schedules import every_chunks, every_wall_seconds
 from sesmax_experiment._src.sim import runner
 from sesmax_experiment._src.sim.checkpoints import Checkpointing
+from sesmax_experiment._src.sim.draw import draw_run
 from sesmax_experiment._src.sim.spec import RunSpec, load_yaml
 
 
@@ -218,6 +219,22 @@ def restart(
         ),
     )
     _exit(result)
+
+
+@app.command
+def draw(
+    run: Annotated[Path, Parameter(help="The directory of a run on a grid.")],
+    *,
+    out: Annotated[
+        Path | None, Parameter(help="Where to write; the run's directory if not given.")
+    ] = None,
+    variable: Annotated[
+        list[str] | None, Parameter(help="A field to draw; every map if not given.")
+    ] = None,
+) -> None:
+    """Draw a stored run: a light PNG and a light HTML page for each field."""
+    for path in draw_run(run, out, variables=variable):
+        print(path)
 
 
 @app.command(name="list-models")
