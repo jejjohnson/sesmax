@@ -61,9 +61,9 @@ dependencies = [
     # (``sesmax_core.solvers`` re-exports them from ``integrix.march``), the
     # forward model of ``Model.as_forward_model``, and the path that reads
     # sampled forcing.
-    "integrix @ git+https://github.com/jejjohnson/integrix@v0.0.11",
+    "integrix @ git+https://github.com/jejjohnson/integrix@v0.0.19",
     # The 1-D schemes and end policies of ``InterpolatedForcing``.
-    "functax[jax] @ git+https://github.com/jejjohnson/functax@v0.0.19",
+    "functax[jax] @ git+https://github.com/jejjohnson/functax@v0.0.21",
 ]
 
 [project.optional-dependencies]

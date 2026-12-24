@@ -46,14 +46,14 @@ dependencies = [
     "lineax>=0.1.1",
     # The Gauss-Newton posterior and the degrees of freedom of a Result; the
     # root pyproject.toml holds this tag over the one vardax sources.
-    "argminax @ git+https://github.com/jejjohnson/argminax@v0.1.0",
+    "argminax @ git+https://github.com/jejjohnson/argminax@v0.1.3",
     # The scores of a twin (diagnostix.skill); the latest tag, built on gridax
     # 0.4.3 (the root pyproject.toml holds gridax at 0.4.9).
     "diagnostix @ git+https://github.com/jejjohnson/diagnostix@v0.0.12",
     # The axes of the observation operator (sesmax_experiment.problem.observations)
     # and the time stepping of Problem; sesmax-core's tags.
-    "functax[jax] @ git+https://github.com/jejjohnson/functax@v0.0.19",
-    "integrix @ git+https://github.com/jejjohnson/integrix@v0.0.11",
+    "functax[jax] @ git+https://github.com/jejjohnson/functax@v0.0.21",
+    "integrix @ git+https://github.com/jejjohnson/integrix@v0.0.19",
     # The spherical grid the built-in monitors read (SphericalCGrid2D);
     # sesmax-param's tag.
     "gridax[jax,pipekit] @ git+https://github.com/jejjohnson/gridax@gridax-v0.4.9#subdirectory=packages/gridax",

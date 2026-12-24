@@ -220,18 +220,18 @@ The terms here are laws: a formula for a viscosity, a drag, a map from a covaria
 | Need | Built on | On `main` |
 | --- | --- | --- |
 | strain rates; diffusion of a tracer, harmonic and biharmonic | gridax: `Strain2D`, `strain_magnitude_squared`, `Diffusion2D`, `BiharmonicDiffusion2D` | exists |
-| the divergence of a stress for a field $\nu$, harmonic and biharmonic, with masks | gridax | missing |
+| the divergence of a stress for a field $\nu$, harmonic and biharmonic, with masks | gridax: `stress_divergence` | released in 0.4.4 |
 | spatial bases: Fourier, Gabor, RBF, divergence-free, EOF, graph Laplacian | `functax.basis` | exists; the core's `spatial_from_*` still read `geonnax.basis` |
-| temporal bases | `functax.basis`: `fourier_features`, `seasonal_features`, `gaussian_window_features` | exists, without a hat basis |
+| temporal bases | `functax.basis`: `fourier_features`, `seasonal_features`, `gaussian_window_features` | exists; the hat basis, `hat_features`, released in 0.0.21 |
 | the prior variance of a spectral mode | kernellib: the `spectral_density` of `RBF` and `Matern`, `LaplaceEigenfunctionFeatures` | exists |
 | a record read in time | `functax.interp` (`Pchip`, `CubicSpline`) through integrix's `SampledPath` | exists, used today |
 | $g$, $\rho_ 0$, $f$, $\beta$, the density of air | geophysix: `constants.STANDARD.standard_gravity`, `seawater.LINEAR_EOS.reference_density`, `rotation.coriolis`, `rotation.beta_plane`, `thermo.dry_air_density` | exists |
-| a Gaussian, whitening | gaussx: `sqrt_matmul`, `whiten_covariance`; `pyrox_gauss.MultivariateNormal` with NumPyro | exists, without a prior class free of NumPyro |
+| a Gaussian, whitening | gaussx: `sqrt_matmul`, `whiten_covariance`; `pyrox_gauss.MultivariateNormal` with NumPyro | exists; the prior free of NumPyro, `GaussianPrior`, released in gaussx 0.8.5 |
 | model error: a separable basis, a Kronecker prior, a whitened control | vardax: `ModelErrorBasis`, `WeakFourDVar` | exists |
-| coloured model error | gaussx: `ar1_precision`, `MaternSDE` | the parts exist |
-| the stable step of an explicit scheme | integrix: `march.stable_step` | harmonic only |
+| coloured model error | vardax: `ModelErrorBasis.ar1` | released in 0.5.0 |
+| the stable step of an explicit scheme | integrix: `march.stable_step` | exists; the biharmonic bound, `hyperdiffusivity=`, released in 0.0.19 |
 
-What is missing goes upstream, before the step here that needs it. The issues are gridax#585, gaussx#888, functax#179, integrix#113 and vardax#316, under geostack#327.
+What was missing went upstream, before the step here that needed it, and is released (geostack#327): gridax#585, gaussx#888, functax#179, integrix#113 and vardax#316. The list says what each one asked for.
 
 - **The viscosity of a stress**, in gridax: $\nabla \cdot (2 \nu \mathbf{E})$ and its biharmonic form, for a field $\nu$ on the C-grid, with masks. Smagorinsky, Leith and a learned viscosity are each a formula for $\nu$ on top of it, so the formulas stay here and the stencil goes there. gridax#584 already asks for the Smagorinsky formula in gridax, for plumax, and the term here would call it.
 - **A Gaussian prior free of NumPyro**, in gaussx: a mean, a scale operator, `whiten`, `unwhiten` and a log density. gaussx has the operations, and its distribution classes moved to pyrox-gauss, which needs NumPyro. It takes the place of the `Gaussian` sketched below.

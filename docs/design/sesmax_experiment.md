@@ -271,25 +271,25 @@ A method, a diagnostic and a score are already in the stack, so this package wri
 | reading a field at points, with its adjoint and the rules for land and for the outside | `functax.interp`: `Linear`, `Plan`, `Policies`; `functax.geometry`: `RectilinearGrid`, `Points` | exists |
 | the coordinates of each point of a C-grid, and its wet cells | gridax: `grid.coords(axis, at=)`, `Mask2D.wet(at=)` | exists |
 | footprints and area averages | `functax.interp`: `Conservative`, `Binning` | exists |
-| padded point observations and their cost | vardax: `PointObsBatch`, `point_obs_cost`, `GridPointObs`, `MaskedIdentity` | exists, at the step of an index |
+| padded point observations and their cost | vardax: `PointObsBatch`, `point_obs_cost`, `GridPointObs`, `MaskedIdentity` | exists; at the time of an observation, `time_axis=`, released in 0.5.2 |
 | an observation operator around a plan | vardax: `InterpObs` has its own bilinear stencil, clamps at the edge and takes a bare array | vardax#277, open |
 | averaging kernels, several instruments | vardax: `AveragingKernel`, `MultiInstrumentFusion` | exists |
 | a control in a basis or in a network | vardax: `ReducedBasis`, `StateParameterization`, `LinearParameterization`, `NeuralFieldParameterization`, `eof_basis` | exists |
 | filtering in a latent space | filterax: `LatentETKF`, `LatentLETKF`, `LiftedObs`, `EncodedDynamics`, `latent_ensemble` | exists |
-| the blend in time between two steps | a functax plan over time and space does it, and `GridPointObs` does not | vardax#319, open |
+| the blend in time between two steps | a functax plan over time and space, or vardax's `GridPointObs(time_axis=)` | exists; the second released in vardax 0.5.2 |
 | the scores of a twin | `diagnostix.skill`: `rmse`, `bias`, `crps`, `spread_skill` | exists |
 | cycling windows | pipekit-cycle: `DACycle`, `WindowedCycle` | exists |
 | the adjoint of a solve, checkpointing | integrix: `adjoint.Checkpointed`, `adjoint.to_diffrax_adjoint` | exists |
-| the condition number of a whitened Hessian | nothing | missing |
-| the gradient of an outer loss through a minimum | nothing, by name | missing |
+| the condition number of a whitened Hessian | `argminax.diagnose.condition_number` | released in 0.1.3 |
+| the gradient of an outer loss through a minimum | `argminax.adjoint.hypergradient` | released in 0.1.0 |
 
-What is missing goes upstream, before the step here that needs it. The issues are argminax#102 and argminax#103, under geostack#327.
+What was missing went upstream, before the step here that needed it. argminax#102, argminax#103 and vardax#319 are released (geostack#327), and vardax#277 is open. The list says what each one asked for.
 
 - **A bilevel gradient**, in argminax, which owns the adjoints of a minimiser: the gradient of an outer loss through $\hat{\mathbf{z}}(\boldsymbol{\nu})$ by the implicit function theorem, with Hessian-vector products. Today every caller writes `jax.grad` through `optx.minimise` with `ImplicitAdjoint`. `bilevel` here calls it.
 - **The condition number of a whitened Gauss–Newton Hessian**, in `argminax.diagnose`, next to `degrees_of_freedom`.
 
 - **An observation operator built from a functax plan**, in vardax, which owns observation operators. vardax#277 asks for it already. It should take the plan as given, so that the point of the field, the land rule and the blend in time arrive with the plan and vardax learns nothing about C-grids. Until it lands, `sesmax-experiment` applies the plan itself, which is one call.
-- **A blend in time in the point operator**, in vardax. `GridPointObs` compares an observation with the state at one step, and vardax#319 asks for the blend of the two saved states around its time. On a field that grows by 10 per unit of time and is saved every 0.5, a time rounded to a step reads 2.0 and 2.5 off, and the blend is exact. `sesmax-experiment` does not wait for it, because the plan over time and space already blends.
+- **A blend in time in the point operator**, in vardax. `GridPointObs` compares an observation with the state at one step, and vardax#319 asks for the blend of the two saved states around its time. On a field that grows by 10 per unit of time and is saved every 0.5, a time rounded to a step reads 2.0 and 2.5 off, and the blend is exact. vardax 0.5.2 has it; sesmax holds vardax 0.5.0 until filterax runs on the gaussx-infer 0.11 that 0.5.2 needs. `sesmax-experiment` does not wait for it, because the plan over time and space already blends.
 
 Two needs are met by choosing the right piece. `rollout` passes no adjoint today (step E1), and the choice of one is integrix's `to_diffrax_adjoint`, which already resolves to `DirectAdjoint`. The synthetic observations of a twin are a draw from an observation operator and its noise, which is a few lines here.
 
