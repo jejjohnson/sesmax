@@ -46,6 +46,12 @@ def _save_times(ts: Any) -> tuple[float, ...] | None:
     return None if ts is None else tuple(float(t) for t in jnp.ravel(jnp.asarray(ts)))
 
 
+def _sampled_at(model: Any, starts: Float[Array, " step"]) -> Any:
+    """The model with what it can compute ahead at the starts of its steps."""
+    ahead = getattr(model, "sampled_at", None)
+    return model if ahead is None else ahead(starts)
+
+
 class TimeWindow(eqx.Module):
     """The assimilation window: ``T`` steps of ``dt`` from ``t0``, or ``T`` given times.
 
@@ -184,7 +190,9 @@ class TimeWindow(eqx.Module):
 
         Args:
             model: The model, with ``step(state, dt, t0=...)``; it may be
-                ``None`` for a window of one time.
+                ``None`` for a window of one time. If it has a method
+                ``sampled_at(times)``, as ``SeaLevelQG`` has, the model that this
+                gives for the starts of the steps is run in its place.
             state: The state at ``t0``.
             adjoint: The adjoint of each step's solve, as for ``rollout``;
                 ``None`` keeps the model's default.
@@ -197,8 +205,9 @@ class TimeWindow(eqx.Module):
             return jtu.tree_map(lambda leaf: jnp.asarray(leaf)[None], state)
         steps = self._on_grid()
         if steps is not None:
+            starts = self.t0 + self.dt * jnp.arange(steps[-1])
             trajectory = rollout(
-                model,
+                _sampled_at(model, starts),
                 state,
                 dt=self.dt,
                 n_steps=steps[-1],
@@ -213,6 +222,8 @@ class TimeWindow(eqx.Module):
         starts = jnp.asarray([self.t0, *ends[:-1]])
         sizes = jnp.asarray(ends) - starts
         kw = {} if adjoint is None else {"adjoint": to_diffrax_adjoint(adjoint)}
+
+        model = _sampled_at(model, starts)
 
         def advance(
             current: PyTree, step: tuple[Array, Array]

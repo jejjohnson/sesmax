@@ -26,6 +26,7 @@ from sesmax_param._src.basis import (
     VectorBasisForcing,
     VectorSpatialBasis,
     control_filter,
+    flux_series,
 )
 from sesmax_param._src.forcing_bank import (
     GaussianWindowsInTime,
@@ -67,6 +68,7 @@ __all__ = [
     "VectorBasisForcing",
     "VectorSpatialBasis",
     "control_filter",
+    "flux_series",
     "matern_spectral_density",
     "packet_centers",
     "spatial_from_divfree",

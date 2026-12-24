@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import equinox as eqx
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 from jaxtyping import Array
 
@@ -105,3 +108,31 @@ class TestTrajectory:
         )
         assert problem.misfit(jnp.zeros(0)).shape == (18,)
         assert jnp.allclose(problem.misfit(jnp.zeros(0)), 0.0)
+
+
+class _Ahead(eqx.Module):
+    """x ← x + dt a(t), whose rate a is known before the run."""
+
+    rates: Any = None
+    starts: Any = None
+
+    def sampled_at(self, times: Any) -> _Ahead:
+        return _Ahead(rates=2.0 * times, starts=times)
+
+    def step(self, state: Any, dt: Any, *, t0: Any = 0.0, adjoint: Any = None) -> Any:
+        return state + dt * jnp.interp(t0, self.starts, self.rates)
+
+
+@pytest.mark.parametrize(
+    ("window", "starts"),
+    [
+        ({"dt": 1.0, "n_steps": 3}, [0.0, 1.0, 2.0]),
+        ({"dt": 1.0, "ts": [1.0, 1.5]}, [0.0, 1.0]),
+    ],
+)
+def test_a_model_is_sampled_at_the_starts_of_the_steps(window, starts) -> None:
+    window = TimeWindow(**window)
+    steps = np.diff([*starts, float(window.times[-1])])
+    path = window.run(_Ahead(), jnp.zeros(()))
+    expected = np.cumsum(steps * 2.0 * np.asarray(starts))
+    np.testing.assert_allclose(path, expected, rtol=1e-6)

@@ -28,7 +28,7 @@ Each foundation brings a rule. Breaking one runs fine on your example and fails 
 | A covariance function, or a product, a sum or a modulation of some | a kernel of kernellib (`RBF`, `Matern`, `Modulated`, `FeatureKernel`, …), on points $(t, y, x)$ |
 | The mean of a Gaussian given points or a linear observation | `build_prediction_cache` and `predict_mean`, `linear_gaussian_update` (`gaussx_infer`); pyrox-gp to fit a kernel |
 | An RBF, Fourier, wavelet or EOF basis | the `spatial_from_*` constructors (`sesmax_param.basis`), on `functax.basis` |
-| A control on directional waves of several scales, each with a lifetime | `wave_packet_forcing`, and `SumForcing` for any sum of forcings; `wave_packet_statistics` for their sizes and lifetimes from maps (`sesmax_param.basis`) |
+| A control on directional waves of several scales, each with a lifetime | `wave_packet_forcing`, and `SumForcing` for any sum of forcings; `flux_series` for the fields of a forcing at many known times; `wave_packet_statistics` for their sizes and lifetimes from maps (`sesmax_param.basis`) |
 | A map of scattered points under a covariance, overlapping windows joined, a nudging run back and forth, or one map that a model carries to the points | `optimal_interpolation`, `blend_windows`, `back_and_forth`, `dynamic_interpolation`, `blend_places` (`sesmax_experiment.mapping`) |
 | Flattening a state pytree into a vector | `state_to_vector`, `make_ensemble` (`sesmax_core.da`), or `jax.flatten_util.ravel_pytree` where the DA stack is not installed |
 | Summing physics contributions by hand in a `vector_field` | `Term`, its `+` and `*` algebra, `TermModel` |
