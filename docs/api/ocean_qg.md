@@ -14,9 +14,25 @@ They differ from somax's beside land: no operation of gridax reads a dry cell, s
 
 `BaroclinicQG` and `BaroclinicMeshQG` keep the volume of every layer. An interface lies $f_0 (\psi_{k+1} - \psi_k) / g'_{k+1}$ above its depth at rest, so the volumes hold only if the integral of each $\psi_{k+1} - \psi_k$ does. The inversion therefore lets ψ take one value per layer on all the walls, coasts and islands of a connected piece of water, which changes in time, as MQGeometry does ([Thiry et al., 2024](https://doi.org/10.5194/gmd-17-1749-2024)); no water crosses them. With ψ = 0 there instead, a wind whose curl has one sign fills or drains the top layer: in a single cyclonic gyre of 4000 km on cells of 31 km the upper interface rises by 43 m on average in two years, and the kinetic energy is about a ninth of what it is with the volumes kept. The two halves of a symmetric double gyre cancel, and it changes little.
 
-`create(keep_volume=False)`, or `keep_volume: false` in the `model.params` of a run spec, has ψ = 0 on the walls. It is for a basin whose edges are open, and to repeat an older run.
+`create(keep_volume=False)`, or `keep_volume: false` in the `model.params` of a run spec, has ψ = 0 on the walls. It is to repeat an older run. A model with [open edges](#open-edges) never keeps the volumes, because water crosses its edges.
 
 ψ has the same value on an island as on the mainland, so no water flows on balance between the two. A circulation condition for each island is not there yet.
+
+## Open edges
+
+`OpenBaroclinicQG.around(model, streamfunction)` opens the box of a `BaroclinicQG` to a flow that crosses its edges, such as the ocean of one real day. It writes $\psi = \psi_r + \psi'$ and $q = q_r + q'$ around that reference flow and steps $q'$ with the full advection. $\psi'$ is zero on the edges and the coasts, so the inversion of the closed box serves unchanged, and the current enters and leaves where it did in the reference for the whole run. `balanced` adds a steady tendency that holds a mean flow in place, and `edge_rate` damps $q'$ in a rim along the edges.
+
+Two scripts of `packages/sesmax-ocean/scripts/` use it for a hindcast of the Gulf Stream, from 80° to 45°W and 30° to 47°N. `gulf_stream_data.py` gathers the DUACS maps of sea level and the GLORYS12 reanalysis from the Copernicus Marine Service, which needs a free account. `gulf_stream_hindcast.py` starts the three layers from one day and scores the sea level of the days that follow. The width of the smoothing of the start (120 km) and the time of the fade (30 days) were chosen on two starts of 2019. The table is the RMS error of the sea level (cm) over the first days of the twelve months of 2018, on 20 km cells:
+
+| day | persistence | model | fade to the mean | model and fade |
+|---|---|---|---|---|
+| 5 | 10.1 | 9.7 | 9.8 | 9.6 |
+| 10 | 16.4 | 15.8 | 15.0 | 14.9 |
+| 20 | 23.0 | 21.6 | 19.2 | 18.7 |
+| 30 | 25.9 | 24.9 | 20.3 | 20.1 |
+| 60 | 28.3 | 28.7 | 20.5 | 20.4 |
+
+Persistence is the first map unchanged, and the fade relaxes it to the mean of many years. The model beats persistence by 3 to 6 % until day 45, and adds 1 to 3 % to the fade until day 30: a start from one day is worth little as a forecast. Cells of 10 km gave the same ratios on eight starts of 2019. The start day is an analysis that has seen the satellite passes of the days after it, so a real forecast would do worse at first.
 
 ## The spectral energy budget
 

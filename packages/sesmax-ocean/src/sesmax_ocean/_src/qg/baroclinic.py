@@ -413,9 +413,7 @@ class BaroclinicQG(SumOfTerms):
         if self.keep_volume:
             potential_vorticity = self._with_walls(potential_vorticity, streamfunction)
         # qₖ + βy, the total PV of each layer
-        total_vorticity = einx.add(
-            "layer y x, y x -> layer y x", potential_vorticity, self.beta_y
-        )
+        total_vorticity = self._total_vorticity(potential_vorticity)
         # ∂ₜqₖ = −J(ψₖ, qₖ + βy)
         if self.scheme is None:
             advection = -arakawa_jacobian(streamfunction, total_vorticity, self.grid)
@@ -424,6 +422,12 @@ class BaroclinicQG(SumOfTerms):
         return BaroclinicQGState(
             potential_vorticity=placed(advection, state.potential_vorticity, "T")
         )
+
+    def _total_vorticity(
+        self, q: Float[Array, "layer y x"]
+    ) -> Float[Array, "layer y x"]:
+        """The PV that the flow carries, qₖ + βy."""
+        return einx.add("layer y x, y x -> layer y x", q, self.beta_y)
 
     def _flux_form(
         self,
@@ -805,7 +809,7 @@ class BaroclinicQG(SumOfTerms):
                 enstrophy.
             keep_volume: Whether the inversion keeps the volume of each layer, which
                 needs the walls of ``poisson_bc="dst"``. ``False`` has ψ = 0 on the
-                walls, for a basin whose edges are open, or to repeat an older run.
+                walls, to repeat an older run.
             mask: Optional Arakawa C-grid mask (``None`` = all-ocean). Its coasts are
                 walls: ψ is constant on the corners that touch a dry cell. The
                 inversion is factorised for them here, for this ``f₀`` and

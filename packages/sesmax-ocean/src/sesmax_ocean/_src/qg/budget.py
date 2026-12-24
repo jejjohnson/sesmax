@@ -11,7 +11,9 @@ from gridax.solvers import dstn
 from jaxtyping import Array, Float, Int, PyTree
 
 from sesmax_core.fields import values
+from sesmax_ocean._src.errors import ConfigurationError
 from sesmax_ocean._src.qg.baroclinic import BaroclinicQG
+from sesmax_ocean._src.qg.open_edges import OpenBaroclinicQG
 
 
 __all__ = ["EnergyBudget", "spectral_energy_budget"]
@@ -110,6 +112,10 @@ def spectral_energy_budget(model: BaroclinicQG, state: PyTree) -> EnergyBudget:
     Returns:
         The budget, per ring of wavenumbers.
 
+    Raises:
+        ConfigurationError: If the model is an `OpenBaroclinicQG`, whose flow the sine
+            transform of a closed basin does not hold.
+
     Examples:
         The named terms account for the whole rate, to round-off (float32 here):
 
@@ -139,6 +145,11 @@ def spectral_energy_budget(model: BaroclinicQG, state: PyTree) -> EnergyBudget:
         0.0
     """
     model = paramax.unwrap(model)
+    if isinstance(model, OpenBaroclinicQG):
+        raise ConfigurationError(
+            "the budget is on the sine modes of a closed basin, and the flow of an "
+            "OpenBaroclinicQG crosses its edges"
+        )
     params = model.params
     potential_vorticity = values(state.potential_vorticity)
     # ψ from q, by the inversion of the PV
