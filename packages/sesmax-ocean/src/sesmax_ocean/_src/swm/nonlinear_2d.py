@@ -323,7 +323,7 @@ class NonlinearShallowWater2D(SumOfTerms):
 
     def _hold_walls(self, tendency: Any, at: str) -> Any:
         """The tendency of a velocity, zero on the walls."""
-        return hold_walls(tendency, WALLS[self.bc_type], at)
+        return hold_walls(tendency, self.grid, self.bc_type, at)
 
     def _mass_tendency(self, h: Any, u: Any, v: Any) -> Any:
         """−∇·(h u), with the boundary condition of h at the edge faces."""

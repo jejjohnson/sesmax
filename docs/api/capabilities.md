@@ -1179,7 +1179,7 @@ Every public name in `sesmax_core`, `sesmax_experiment`, `sesmax_ocean`, `sesmax
 
 <!-- upstream -->
 
-Listed at gridax 0.4.4, spectraldiffx 0.1.2, diffrax 0.7.2, lineax 0.1.1, paramax 0.0.5, gauss-flows-maps 0.2.1, kernellib 0.0.25, gaussx-infer 0.10.0, gaussx-linalg 0.10.0, pipekit-ops 0.4.2, functax 0.0.19.
+Listed at gridax 0.4.9, spectraldiffx 0.1.2, diffrax 0.7.2, lineax 0.1.1, paramax 0.0.5, gauss-flows-maps 0.2.1, kernellib 0.0.25, gaussx-infer 0.10.0, gaussx-linalg 0.10.0, pipekit-ops 0.4.2, functax 0.0.19.
 
 ## Upstream: `gridax`
 
@@ -1204,6 +1204,7 @@ Finite-volume stencils on Arakawa C-grids: the grids, interpolation, differences
 | `CollocatedGrid1D` | class | 1-D collocated topology: ``Nx`` points, no ghost ring. |
 | `CollocatedGrid2D` | class | 2-D collocated topology: ``[Ny, Nx]`` points, no ghost ring. |
 | `CollocatedGrid3D` | class | 3-D collocated topology: ``[Nz, Ny, Nx]`` points, no ghost ring. |
+| `Constant` | class | One value in every ghost layer, and on the wall node where there is one. |
 | `CurvilinearGrid1D` | class | 1-D curvilinear C-grid with a uniform metric. |
 | `CurvilinearGrid2D` | class | 2-D curvilinear C-grid with a uniform metric. |
 | `CurvilinearGrid3D` | class | 3-D curvilinear C-grid with a uniform metric. |
@@ -1287,6 +1288,7 @@ Finite-volume stencils on Arakawa C-grids: the grids, interpolation, differences
 | `diffuse_vertical` | function | The vertical diffusion of a tracer, ``∂(κ ∂f/∂z)/∂z``, at T. |
 | `diffusive_fluxes` | function | The fluxes whose divergence is :func:`diffuse`, ``κ δₓf`` and ``κ δ_y f``. |
 | `dilate_mask` | function | Binary dilation by 1 cell with an n-D *cross* structuring element. |
+| `distance_to_coast` | function | Distance of every wet cell from the nearest dry cell. |
 | `divergence` | function | The horizontal divergence of a vector, at T. |
 | `embed` | function | A field from its interior, with ``fill`` on the ghost ring. |
 | `enstrophy` | function | Enstrophy (pointwise). |
@@ -1299,7 +1301,7 @@ Finite-volume stencils on Arakawa C-grids: the grids, interpolation, differences
 | `interpolate` | function | The value at each point of ``dst``, from the points of ``src`` around it. |
 | `kinetic_energy` | function | The kinetic energy per unit mass, at T. |
 | `laplacian` | function | The horizontal Laplacian of a scalar, at its own points. |
-| `make_sponge` | function | n-D linear sponge ramp: 0 at every wall, 1 in the interior. |
+| `make_sponge` | function | n-D sponge ramp: 0 at every wall, 1 in the interior. |
 | `masked_mean` | function | Mean over ``axis``, excluding dry cells. |
 | `masked_moments` | function | ``(mean, std)`` in one call — see :func:`masked_mean`, :func:`masked_std`. |
 | `masked_std` | function | Standard deviation over ``axis``, excluding dry cells, floored at ``eps``. |
@@ -1312,10 +1314,12 @@ Finite-volume stencils on Arakawa C-grids: the grids, interpolation, differences
 | `potential_vorticity` | function | Potential vorticity (pointwise). |
 | `pv_flux` | function | The flux of a vorticity by a velocity, ``(q u, q v)``, at U and V. |
 | `qg_potential_vorticity` | function | The quasi-geostrophic potential vorticity, at T. |
+| `ramp` | function | A ramp from 0 at distance 0 to 1 at distance 1 and beyond. |
 | `reconstruct` | function | The advective flux ``q̂ u`` on the faces along ``axis``. |
 | `rusanov_flux` | function | Local Lax--Friedrichs (Rusanov) numerical flux at faces along ``axis``. |
 | `select` | function | One region of a field, by name, read-only. |
 | `shear_strain` | function | The shear strain ``δₓv + δ_y u``, at X. |
+| `smagorinsky_diffusivity` | function | The Smagorinsky horizontal eddy diffusivity, at T. |
 | `smooth_abs` | function | Smooth approximation of ``\|x\|`` with a nonzero gradient at the origin. |
 | `smooth_clamp` | function | Smooth approximation of ``max(x, x_min)`` (a soft lower clamp). |
 | `smooth_max` | function | Smooth approximation of the elementwise ``max(x, y)``. |
@@ -1399,7 +1403,7 @@ Finite-volume stencils on Arakawa C-grids: the grids, interpolation, differences
 | `modify_rhs_1d` | function | Re-exported from `spectraldiffx`. |
 | `modify_rhs_2d` | function | Re-exported from `spectraldiffx`. |
 | `modify_rhs_3d` | function | Re-exported from `spectraldiffx`. |
-| `multigrid_levels` | function | The C-grid multigrid hierarchy of a mask, as ``gaussx.MultigridLevel``\ s. |
+| `multigrid_levels` | function | The C-grid multigrid hierarchy of a mask, as ``gaussx_linalg.MultigridLevel``\ s. |
 | `project_zero_mean` | function | Remove the wet mean of *u* on each connected wet component. |
 | `solve_helmholtz_2d` | function | Re-exported from `spectraldiffx`. |
 | `solve_helmholtz_3d` | function | Re-exported from `spectraldiffx`. |

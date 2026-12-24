@@ -167,15 +167,18 @@ def velocity_laplacian(
     return placed(total / grid.area(at=at), velocity, at)
 
 
-def hold_walls(tendency: Any, walls: str, at: str) -> Any:
+def hold_walls(tendency: Any, grid: CartesianCGrid2D, bc_type: str, at: str) -> Any:
     """The tendency of a velocity, zero on the wall faces normal to it.
 
     The integrator applies the boundary conditions to the input of a tendency,
     not to the state it returns, so a tendency on a wall would add up there.
+    gridax writes zero on the wall faces and in the ghost beyond them, and
+    leaves every other value as it is.
 
     Args:
         tendency: An array or a field at ``at``.
-        walls: The axes the box is closed along.
+        grid: The grid.
+        bc_type: ``"periodic"``, which holds nothing, or ``"wall"``.
         at: ``"U"`` or ``"V"``.
 
     Returns:
@@ -186,20 +189,18 @@ def hold_walls(tendency: Any, walls: str, at: str) -> Any:
 
         >>> import jax.numpy as jnp
         >>> from sesmax_ocean._src.swm._shared import hold_walls
-        >>> hold_walls(jnp.ones((6, 6)), "xy", "U")[0]
+        >>> grid = CartesianCGrid2D.from_interior(4, 4, 4.0, 4.0)
+        >>> hold_walls(jnp.ones((6, 6)), grid, "wall", "U")[1]
         Array([0., 1., 1., 1., 0., 0.], dtype=float32)
 
-        A periodic axis has no wall:
+        A periodic box has no wall:
 
-        >>> bool((hold_walls(jnp.ones((6, 6)), "", "U") == 1.0).all())
+        >>> bool((hold_walls(jnp.ones((6, 6)), grid, "periodic", "U") == 1.0).all())
         True
     """
-    axis = "x" if at == "U" else "y"
-    if axis not in walls:
+    if bc_type != "wall":
         return tendency
-    faces = jnp.array([0, -2, -1])
-    where = (..., faces) if axis == "x" else (..., faces, slice(None))
-    return each(lambda array: array.at[where].set(0.0), tendency)
+    return fill_ghosts(tendency, grid, BC.wall_tendency(), stagger=at)
 
 
 def fill_box(state: Any, grid: CartesianCGrid2D, bc_type: str) -> Any:
