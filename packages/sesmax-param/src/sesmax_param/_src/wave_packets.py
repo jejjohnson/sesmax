@@ -350,6 +350,7 @@ def wave_packet_covariance(
     directions: int = 9,
     cycles: float = 3.5,
     centers: Callable[[float], Float[ArrayLike, "location 2"]] | None = None,
+    shortest: Callable[[float], float] | None = None,
 ) -> kl.AbstractKernel:
     """The covariance of a field made of the packets of `wave_packet_forcing`.
 
@@ -377,6 +378,11 @@ def wave_packet_covariance(
     The cost of a call grows with the number of windows, so build one covariance per
     window of a long series, with its ``start`` and ``duration``.
 
+    To fit σ and τ by gradient, give ``shortest``: the number of windows depends on
+    the shortest lifetime, which has no value inside ``jit`` or ``grad``. The windows
+    are then half of ``shortest`` apart whatever τ is, so the variance of the field
+    grows as σ² τ / ``shortest``, and σ is no longer that of `wave_packet_statistics`.
+
     Args:
         domain: The 2D box that the packets cover.
         wavelengths: The wavelengths λ, in the units of the domain.
@@ -389,6 +395,8 @@ def wave_packet_covariance(
         directions: How many directions over the half circle.
         cycles: How many wavelengths the whole width of a packet holds.
         centers: The centres for a spacing, or ``None`` for `packet_centers`.
+        shortest: The shortest lifetime of a wavelength that the windows allow for, a
+            plain number, or ``None`` for the smallest of ``lifetime``.
 
     Returns:
         k, a kernel on points (t, y, x).
@@ -396,6 +404,8 @@ def wave_packet_covariance(
     Raises:
         ValueError: If there is no wavelength, or one of them or a lifetime is not
             positive.
+        EquinoxRuntimeError: If a lifetime is below ``shortest``, which would leave
+            times that no window covers well.
 
     References:
         Ubelmann, C., Dibarboure, G., Gaultier, L., Ponte, A., Ardhuin, F., Ballarotta,
@@ -435,15 +445,24 @@ def wave_packet_covariance(
             )
         half_width = 0.5 * cycles * wavelength
         places = jnp.asarray(lattice(half_width), dtype=float)
-        lifetimes = jnp.asarray(lifetime(wavelength, places), dtype=float)
-        shortest = _shortest(lifetimes, wavelength)
+        given = lifetime(wavelength, places)
+        lifetimes = jnp.asarray(given, dtype=float)
+        if shortest is None:
+            least = _shortest(given, wavelength)
+        else:
+            least = _shortest(shortest(wavelength), wavelength)
+            lifetimes = eqx.error_if(
+                lifetimes,
+                ~jnp.all(lifetimes >= least),
+                "wave_packet_covariance: a lifetime is below `shortest`",
+            )
         waves = _Waves(jnp.asarray(_wavevectors(wavelength, directions)))
         envelopes = _Envelopes(
             centers=places,
             half_width=jnp.asarray(half_width),
             std=_per_atom(std(wavelength, places), len(places), 1),
             lifetimes=_per_atom(lifetimes, len(places), 1),
-            times=jnp.asarray(_window_centers(start, duration, shortest)),
+            times=jnp.asarray(_window_centers(start, duration, least)),
         )
         return kl.FeatureKernel(waves) * kl.FeatureKernel(envelopes)
 
@@ -608,13 +627,14 @@ def _wavevectors(
     return (2.0 * np.pi / wavelength) * np.stack([np.sin(angles), np.cos(angles)], -1)
 
 
-def _shortest(lifetimes: Float[Array, "*location"], wavelength: float) -> float:
+def _shortest(lifetimes: ArrayLike, wavelength: float) -> float:
     """The shortest lifetime τ of a wavelength.
 
     Raises:
         ValueError: If it is not positive.
     """
-    shortest = float(jnp.min(lifetimes))
+    # numpy, so that plain numbers keep a value inside jit
+    shortest = float(np.min(lifetimes))
     if not shortest > 0.0:
         raise ValueError(
             f"the lifetime at the wavelength {wavelength} must be positive, not "
