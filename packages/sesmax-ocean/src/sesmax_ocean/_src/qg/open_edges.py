@@ -153,7 +153,8 @@ class OpenBaroclinicQG(BaroclinicQG):
         """The state whose flow is ``streamfunction``, to start from another flow.
 
         q′ = (∇² − f₀² A) (ψ − ψᵣ), the inverse of the inversion. ψ is that of the
-        reference on the edges and the coasts, whatever ``streamfunction`` is there.
+        reference on the edges and the coasts, whatever ``streamfunction`` is there: if
+        the two differ one node inside, even by a constant, the flow has a jet there.
 
         Args:
             streamfunction: ψ of each layer (m²/s), as for `around`.

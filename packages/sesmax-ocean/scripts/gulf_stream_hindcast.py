@@ -70,8 +70,7 @@ def main() -> None:
     out["observed"] = centred(data["ssh"], scored)
     out["mean"] = centred(data["mean_ssh"], scored)
     out["scored"] = scored
-    if not np.isfinite(out["forecast"].where(scored, 0.0)).all():
-        raise FloatingPointError("a forecast is not finite; take a shorter --step")
+    finite(out)
     out = xr.merge([out, errors(out, args.fade)])
     out.attrs = {**data.attrs, "smooth_km": args.smooth, "fade_days": args.fade}
     out.astype("float32").to_zarr(args.out, mode="w", zarr_format=3, consolidated=False)
@@ -163,6 +162,12 @@ def forecast(
             ),
         }
     )
+
+
+def finite(runs: xr.Dataset) -> None:
+    """Refuse a forecast that blew up, which the means of the errors would skip."""
+    if not np.isfinite(runs["forecast"].where(runs["scored"], 0.0)).all():
+        raise FloatingPointError("a forecast is not finite; take a shorter --step")
 
 
 def errors(runs: xr.Dataset, fade: float) -> xr.Dataset:

@@ -9,7 +9,8 @@
 the days before the start as well, and 4D-Var picks the flow of the first of them so
 that its sea level follows the maps of all of them. The forecast then starts from where
 that run ends, and it is scored in the same way. The first guess is the reanalysis of
-the first day. What is fitted is its error, a sum of smooth bumps in each layer.
+the first day. What is fitted is its error, a sum of smooth bumps in each layer. The
+edges and the coast keep the flow of the start day through the whole run.
 
 Only maps dated up to the start are used. They are analyses made after the fact, so the
 last of them have seen some satellite passes of the days that follow. That is why the
@@ -29,6 +30,7 @@ import jax.numpy as jnp
 import numpy as np
 import optimistix as optx
 import xarray as xr
+from functax.basis.local import rbf_basis
 from gulf_stream_hindcast import (
     DAY,
     H,
@@ -36,6 +38,7 @@ from gulf_stream_hindcast import (
     box,
     centred,
     errors,
+    finite,
     forecast,
     opened,
     report,
@@ -43,6 +46,7 @@ from gulf_stream_hindcast import (
 )
 from integrix.march import rk3_ssp_step
 from jaxtyping import Array, Float, PRNGKeyArray
+from scipy.ndimage import distance_transform_edt
 
 from sesmax_experiment.problem import (
     Minimise,
@@ -55,7 +59,7 @@ from sesmax_ocean.qg import BaroclinicQGState, OpenBaroclinicQG
 
 
 SPACING = 1.0e5  # m between the bumps, which are 1.7 times as wide (FWHM)
-RIM = 1.5e5  # m from the edges over which the bumps fade in
+RIM = 1.0e5  # m from the edges and the coast over which the start may differ
 SPREAD = (0.10, 0.05, 0.03)  # m of sea level, the standard deviation in each layer
 EVERY = 2  # days between the maps that are fitted
 COARSEN = 4  # nodes between the points that are fitted
@@ -76,9 +80,9 @@ def main() -> None:
     jax.config.update("jax_enable_x64", True)
 
     data = xr.open_zarr(args.data, consolidated=False).load().astype(float)
-    if data["day"][0] >= 0:
+    if data["day"][0] > -TREND:
         raise ValueError(
-            "the data has no day before the start: gather it with --before"
+            "the fit needs days before the start: gather them, --before 10"
         )
     closed = box(data.attrs, data["wet"].values > 0)
     scored = away_from_the_edges(closed, data.attrs["side"])
@@ -109,6 +113,7 @@ def main() -> None:
     out["observed"] = centred(ahead["ssh"], scored)
     out["mean"] = centred(data["mean_ssh"], scored)
     out["scored"] = scored
+    finite(out)
     out = xr.merge([out, errors(out, args.fade)])
     out["error_trend"] = trend_error(centred(data["ssh"], scored), scored)
     out.attrs = {**data.attrs, "smooth_km": args.smooth, "fade_days": args.fade}
@@ -122,8 +127,8 @@ def main() -> None:
 class Stepped(eqx.Module):
     """The model under a fixed SSP-RK3 step, whose gradient recomputes each stage.
 
-    The solve that ``model.step`` hands to diffrax has a gradient about six times as
-    slow here, and it needs several times the memory.
+    The gradient of the diffrax solve in ``model.step``, with its default solver and
+    adjoint, took several times as long here, and as much more memory.
     """
 
     model: OpenBaroclinicQG
@@ -141,11 +146,14 @@ class Stepped(eqx.Module):
 class Bumps(eqx.Module):
     """The first state: a first guess and a sum of bumps in the ψ of each layer.
 
-    ψ = ψ₀ + Σₐᵦ sₖ Yₐ(y) Xᵦ(x) ωₖₐᵦ, with ω ~ N(0, I).
+    ψ = ψᵣ + m (ψ₀ − ψᵣ + Σₐᵦ sₖ Yₐ(y) Xᵦ(x) ωₖₐᵦ), with ω ~ N(0, I). The model holds
+    the reference flow ψᵣ on the edges and the coast, so m rises from 0 there to 1 at
+    ``RIM``: a step in ψ would be a jet one cell wide.
     """
 
     model: OpenBaroclinicQG
     first_guess: Float[Array, "layer y x"]
+    fade_in: Float[Array, "y x"]
     spread: Float[Array, " layer"]
     along_y: Float[Array, "y row"]
     along_x: Float[Array, "x column"]
@@ -156,7 +164,9 @@ class Bumps(eqx.Module):
         error = jnp.einsum(
             "k, ya, xb, kab -> kyx", self.spread, self.along_y, self.along_x, weights
         )
-        return self.model.state_of(self.first_guess + error)
+        reference = self.model.reference_streamfunction
+        departure = self.first_guess - reference + error
+        return self.model.state_of(reference + self.fade_in * departure)
 
     def penalty(self, weights: Float[Array, "layer row column"]) -> Float[Array, ""]:
         return 0.5 * jnp.sum(weights**2)
@@ -168,16 +178,22 @@ class Bumps(eqx.Module):
         return jnp.zeros(shape)
 
 
-def bumps(nodes: int, side: float) -> np.ndarray:
-    """Gaussians along one axis, of unit variance as a sum, zero on both edges."""
-    x = np.arange(nodes) * side
-    centres = np.arange(SPACING / 2, x[-1], SPACING)
+def bumps(nodes: int, side: float) -> Array:
+    """Gaussians along one axis, whose sum has a variance of at most 1."""
+    x = jnp.arange(nodes) * side
+    centres = jnp.arange(SPACING / 2, x[-1], SPACING)
     sigma = 1.7 * SPACING / np.sqrt(8 * np.log(2))
-    basis = np.exp(-0.5 * ((x[:, None] - centres) / sigma) ** 2)
-    basis /= np.sqrt((basis**2).sum(axis=1).max())
+    basis = rbf_basis(x[:, None], centres[:, None], jnp.full(centres.size, sigma))
+    return basis / jnp.sqrt((basis**2).sum(axis=1).max())
+
+
+def fade_in(model: OpenBaroclinicQG, side: float) -> np.ndarray:
+    """0 on the edges and the coast, and 1 from ``RIM`` on."""
+    free = np.asarray(model.coast.wet) > 0.5
     # the last node is a ghost, past the edge
-    edge = np.minimum(x, x[-2] - x)
-    return basis * np.clip(edge / RIM, 0.0, 1.0)[:, None]
+    free[[0, -2, -1]] = False
+    free[:, [0, -2, -1]] = False
+    return np.clip(distance_transform_edt(free) * side / RIM, 0.0, 1.0)
 
 
 def window(
@@ -191,7 +207,8 @@ def window(
     """The flow of the first day, given the maps from there to the start."""
     side = data.attrs["side"]
     first = int(data["day"][0])
-    days = np.arange(first + EVERY, 1, EVERY)
+    # back from the start, whose state is the last one
+    days = np.arange(0, first, -EVERY)[::-1]
     maps = data["ssh"].sel(day=days)
 
     points = np.zeros(scored.shape, dtype=bool)
@@ -221,9 +238,10 @@ def window(
                 first_guess=jnp.asarray(
                     smoothed(data["psi_before"], scored, width / side)
                 ),
+                fade_in=jnp.asarray(fade_in(model, side)),
                 spread=jnp.asarray(SPREAD) / surface,
-                along_y=jnp.asarray(bumps(scored.sizes["y"], side)),
-                along_x=jnp.asarray(bumps(scored.sizes["x"], side)),
+                along_y=bumps(scored.sizes["y"], side),
+                along_x=bumps(scored.sizes["x"], side),
             )
         },
     )
