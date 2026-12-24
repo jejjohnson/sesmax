@@ -22,17 +22,20 @@ They differ from somax's beside land: no operation of gridax reads a dry cell, s
 
 `OpenBaroclinicQG.around(model, streamfunction)` opens the box of a `BaroclinicQG` to a flow that crosses its edges, such as the ocean of one real day. It writes $\psi = \psi_r + \psi'$ and $q = q_r + q'$ around that reference flow and steps $q'$ with the full advection. $\psi'$ is zero on the edges and the coasts, so the inversion of the closed box serves unchanged, and the current enters and leaves where it did in the reference for the whole run. `balanced` adds a steady tendency that holds a mean flow in place, and `edge_rate` damps $q'$ in a rim along the edges.
 
-Two scripts of `packages/sesmax-ocean/scripts/` use it for a hindcast of the Gulf Stream, from 80° to 45°W and 30° to 47°N. `gulf_stream_data.py` gathers the DUACS maps of sea level and the GLORYS12 reanalysis from the Copernicus Marine Service, which needs a free account. `gulf_stream_hindcast.py` starts the three layers from one day and scores the sea level of the days that follow. The width of the smoothing of the start (120 km) and the time of the fade (30 days) were chosen on two starts of 2019. The table is the RMS error of the sea level (cm) over the first days of the twelve months of 2018, on 20 km cells:
+`state_of(streamfunction)` gives the state of another flow, to start from it inside the same edges.
 
-| day | persistence | model | fade to the mean | model and fade |
-|---|---|---|---|---|
-| 5 | 10.1 | 9.7 | 9.8 | 9.6 |
-| 10 | 16.4 | 15.8 | 15.0 | 14.9 |
-| 20 | 23.0 | 21.6 | 19.2 | 18.7 |
-| 30 | 25.9 | 24.9 | 20.3 | 20.1 |
-| 60 | 28.3 | 28.7 | 20.5 | 20.4 |
+Three scripts of `packages/sesmax-ocean/scripts/` use it for a hindcast of the Gulf Stream, from 80° to 45°W and 30° to 47°N. `gulf_stream_data.py` gathers the DUACS maps of sea level and the GLORYS12 reanalysis from the Copernicus Marine Service, which needs a free account. `gulf_stream_hindcast.py` starts the three layers from one day and scores the sea level of the days that follow. `gulf_stream_fit.py` first fits the flow ten days earlier to the maps of those ten days (4D-Var, 1710 unknowns), and starts from where that run ends. The settings were chosen on starts of 2019. The table is the RMS error of the sea level (cm) over the first days of the twelve months of 2018, on 20 km cells:
 
-Persistence is the first map unchanged, and the fade relaxes it to the mean of many years. The model beats persistence by 3 to 6 % until day 45, and adds 1 to 3 % to the fade until day 30: a start from one day is worth little as a forecast. Cells of 10 km gave the same ratios on eight starts of 2019. The start day is an analysis that has seen the satellite passes of the days after it, so a real forecast would do worse at first.
+| day | persistence | trend | fade to the mean | model, one day | model, fitted | one day and fade | fitted and fade |
+|---|---|---|---|---|---|---|---|
+| 1 | 2.2 | 1.0 | 2.3 | 2.1 | 2.0 | 2.2 | 2.0 |
+| 5 | 10.1 | 8.4 | 9.8 | 9.7 | 9.4 | 9.6 | 9.1 |
+| 10 | 16.4 | 15.8 | 15.0 | 15.8 | 15.7 | 14.9 | 14.4 |
+| 20 | 23.0 | 22.9 | 19.2 | 21.6 | 22.8 | 18.7 | 18.9 |
+| 30 | 25.9 | 26.2 | 20.3 | 25.0 | 26.0 | 20.1 | 20.1 |
+| 60 | 28.3 | 28.8 | 20.5 | 28.8 | 30.2 | 20.4 | 20.5 |
+
+Persistence is the first map unchanged, the trend carries on the change of the last two days with a decay of two days, and the fade relaxes the first map to the mean of many years in 30 days. From one day the model beats persistence by 2 to 6 % until day 45, and adds up to 3 % to the fade. The fit improves the first ten days a little, by about 3 % at day 5, and makes the forecast worse after day 15. The gain on the four tuning starts was larger, so do not judge the fit on those. Up to day 5 the trend beats every model. Part of that is the maps themselves: each is an analysis that has seen the satellite passes of the days after it, so a real forecast would do worse at first. Cells of 10 km gave the same ratios on eight starts of 2019.
 
 ## The spectral energy budget
 
