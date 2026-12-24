@@ -28,6 +28,7 @@ from sesmax_core.forcing import InterpolatedForcing
 from sesmax_experiment.mapping import (
     CovariancePull,
     back_and_forth,
+    back_and_forth_ensemble,
     dynamic_interpolation,
     explained_by,
     gridded_pulls,
@@ -437,3 +438,61 @@ def test_the_mean_correction_shows_a_beta_that_the_model_lacks() -> None:
     # 0.87, 0.92 and 0.62 against 0.49, 0.07 and -0.23
     assert np.mean(found["without"]) > 0.7, found
     assert abs(np.mean(found["right"])) < 0.3, found
+
+
+def _drawn_starts(
+    model: SeaLevelQG, seen: Any, count: int, rng: np.random.Generator
+) -> Any:
+    """Draws from the optimal interpolation of the start, given the tracks.
+
+    Matheron's rule: a draw f of the prior, at the nodes and the points together, plus
+    the map of what the tracks say beyond it, y + ε − f(S).
+    """
+    times = BLOCK * np.arange(1, 4 * DAYS + 1)
+    edges = jnp.stack([model.background(time, model.grid) for time in times])
+    window = sxe.TimeWindow(dt=BLOCK, n_steps=4 * DAYS)
+    known = sxe.observation_operator(seen, model, window)(
+        SeaLevelQGState(sea_level=edges)
+    )
+    values = np.asarray(seen.values - known)
+    # the covariance of the eddies of _free_twin
+    kernel = kl.RBF(lengthscale=jnp.array([4 * DAY, 8.5e4, 8.5e4]), variance=0.08**2)
+    nodes = np.asarray(model.domain.coords)
+    points = np.concatenate(
+        [np.insert(nodes, 0, 0.0, axis=1), np.column_stack([seen.times, seen.coords])]
+    )
+    gram = np.asarray(kernel.gram(jnp.asarray(points)))
+    root = np.linalg.cholesky(gram + 1e-9 * np.eye(len(points)))
+
+    def of_one() -> np.ndarray:
+        prior = root @ rng.normal(size=len(points))
+        noisy = values + 0.01 * rng.normal(size=values.size)
+        beyond = eqx.tree_at(
+            lambda s: s.values, seen, jnp.asarray(noisy - prior[len(nodes) :])
+        )
+        maps = optimal_interpolation(beyond, kernel, nodes, [0.0], reach=6 * DAY)
+        return prior[: len(nodes)] + maps[0]
+
+    draws = np.stack([of_one() for _ in range(count)])
+    start = model.background(0.0, model.grid)
+    return SeaLevelQGState(sea_level=start + draws.reshape(count, *start.shape))
+
+
+@pytest.mark.integration
+def test_the_truth_is_within_the_error_bars_of_nudging() -> None:
+    """At two standard deviations, with a model that is right."""
+    model, seen, truth = _free_twin(0)
+    axes, times = model.domain.coords_axis, BLOCK * np.arange(4 * DAYS + 1)
+    found = back_and_forth_ensemble(
+        CovariancePull(model, axes, kl.RBF(lengthscale=6e4), 0.3),
+        _drawn_starts(model, seen, 30, np.random.default_rng(9)),
+        seen,
+        lambda tracks: pass_pulls(tracks, times),
+        dt=BLOCK,
+        key=jax.random.key(1),
+    )
+    inside = (slice(None), slice(4, -5), slice(4, -5))
+    misfit = jnp.abs(found.mean.sea_level - truth)[inside]
+    share = float(jnp.mean(misfit < 2.0 * found.std.sea_level[inside]))
+    # 92 %, and 94 and 91 % on the oceans 1 and 2
+    assert 0.90 < share < 0.98

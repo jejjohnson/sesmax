@@ -5,11 +5,11 @@ covariance, whose scales :func:`fit_covariance` finds from the points of several
 windows, and :func:`blend_windows` joins windows that overlap into one series.
 :func:`back_and_forth` runs a model over a window both ways while the
 :func:`gridded_pulls` of the tracks draw it to them, or the :func:`pass_pulls` of a
-:class:`CovariancePull`; the :func:`mean_correction` of such a run, or of a 4D-Var,
-shows what the model leaves out. :func:`dynamic_interpolation`
-fits the map at one time that a model carries to the points before and after it, with
-an :func:`unresolved_covariance` for what the model leaves out, and
-:func:`blend_places` joins such maps around several centres.
+:class:`CovariancePull`. :func:`back_and_forth_ensemble` gives it error bars, and the
+:func:`mean_correction` of such a run, or of a 4D-Var, shows what the model leaves out.
+:func:`dynamic_interpolation` fits the map at one time that a model carries to the
+points before and after it, with an :func:`unresolved_covariance` for what the model
+leaves out, and :func:`blend_places` joins such maps around several centres.
 """
 
 from __future__ import annotations
@@ -42,6 +42,10 @@ from sesmax_experiment._src.mapping import (
     optimal_interpolation,
     unresolved_covariance,
 )
+from sesmax_experiment._src.nudging_ensemble import (
+    MappedEnsemble,
+    back_and_forth_ensemble,
+)
 
 
 __all__ = [
@@ -49,10 +53,12 @@ __all__ = [
     "CovariancePull",
     "Explained",
     "GriddedPulls",
+    "MappedEnsemble",
     "Nudgeable",
     "PassPulls",
     "Reversible",
     "back_and_forth",
+    "back_and_forth_ensemble",
     "blend_places",
     "blend_windows",
     "drift_covariance",

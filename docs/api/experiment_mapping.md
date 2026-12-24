@@ -92,6 +92,22 @@ path = back_and_forth(nudged, start, pass_pulls(tracks, times), dt=dt)
 
 Use it when you can say how wide the errors of the model are, or can tune the width on a made-up ocean: it reaches the nodes beside a track, and it gave the smaller error on the three made-up oceans that we tried (6.0 against 6.7 mm on average, each at its best of nine settings on those same oceans). `gridded_pulls` need no covariance, cost less where a step has thousands of points, and leave the spread away from a track to the `nudged` of the model.
 
+`back_and_forth_ensemble` gives the maps error bars: each member starts from its own draw of the errors of the first guess and sees the tracks with a noise of its own.
+
+```python
+found = back_and_forth_ensemble(
+    nudged,
+    starts,  # (member, ...), draws of the optimal interpolation at the first time
+    tracks,
+    lambda seen: pass_pulls(seen, times),
+    dt=dt,
+    key=jax.random.key(0),
+)
+found.mean.sea_level, found.std.sea_level  # each (step, y, x)
+```
+
+A draw of an optimal interpolation is a draw $f$ of the prior, at the nodes and the points together, plus the map of $y + \varepsilon - f(S)$. The spread leaves out what the model itself gets wrong; the docstring has how often the truth was inside it on made-up oceans.
+
 The corrections of a fit show what its model leaves out. If the model is right they cancel, and if a process is missing their mean has its pattern. `mean_correction` takes them from a nudging run, or from the flux of a 4D-Var, and `explained_by` compares the mean with the tendency of a candidate, such as the drift by β:
 
 ```python
