@@ -25,6 +25,8 @@ Each foundation brings a rule. Breaking one runs fine on your example and fails 
 | A spectral derivative, a Helmholtz or Poisson solve | spectraldiffx |
 | A time-stepping loop or a Runge–Kutta scheme | diffrax through `Model.integrate` and `Model.step`; `rollout` for a trajectory; `imex_solver` for a stiff term and `stable_step` for an explicit step bound (`sesmax_core.solvers`, re-exported from `integrix.march`) |
 | `jnp.linalg.inv`, `solve` or a Cholesky on a covariance | lineax, gaussx |
+| A covariance function, or a product, a sum or a modulation of some | a kernel of kernellib (`RBF`, `Matern`, `Modulated`, `FeatureKernel`, …), on points $(t, y, x)$ |
+| The mean of a Gaussian given points or a linear observation | `build_prediction_cache` and `predict_mean`, `linear_gaussian_update` (`gaussx_infer`); pyrox-gp to fit a kernel |
 | An RBF, Fourier, wavelet or EOF basis | the `spatial_from_*` constructors (`sesmax_param.basis`), on `functax.basis` |
 | A control on directional waves of several scales, each with a lifetime | `wave_packet_forcing`, and `SumForcing` for any sum of forcings; `wave_packet_statistics` for their sizes and lifetimes from maps (`sesmax_param.basis`) |
 | A map of scattered points under a covariance, overlapping windows joined, a nudging run back and forth, or one map that a model carries to the points | `optimal_interpolation`, `blend_windows`, `back_and_forth`, `dynamic_interpolation`, `blend_places` (`sesmax_experiment.mapping`) |

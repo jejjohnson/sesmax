@@ -1,7 +1,7 @@
 """Maps of a field from points scattered in space and time, without a gradient.
 
 Three ways to map the tracks of altimeters: optimal interpolation in moving windows,
-whose covariance may be a Gaussian or the wave packets of MIOST; back-and-forth
+whose covariance is any kernellib kernel or the wave packets of MIOST; back-and-forth
 nudging, which runs a model over a window both ways and pulls it to the tracks; and
 the dynamic interpolation of DYMOST, which fits one map that a model carries to them.
 """
@@ -16,11 +16,19 @@ import einx
 import equinox as eqx
 import jax
 import jax.numpy as jnp
+import kernellib as kl
 import lineax as lx
 import numpy as np
 from functax.basis.local import raised_cosine
 from functax.geometry import Axis, Points, RectilinearGrid
 from functax.interp import Binning
+from gaussx_infer import (
+    PredictionCache,
+    build_prediction_cache,
+    linear_gaussian_update,
+    predict_mean,
+)
+from gaussx_linalg import masked_obs_covariance
 from jax.flatten_util import ravel_pytree
 from jaxtyping import Array, ArrayLike, Bool, Float, PyTree, ScalarLike
 
@@ -40,19 +48,12 @@ __all__ = [
     "unresolved_covariance",
 ]
 
-#: k(S, S′), the covariance of the field between points s = (t, *place).
-type Covariance = Callable[
-    [Float[Array, "target coord"], Float[Array, "source coord"]],
-    Float[Array, "target source"],
-]
-
-
 # --- optimal interpolation ---
 
 
 def optimal_interpolation(
     observations: PointObservations,
-    covariance: Covariance,
+    kernel: kl.AbstractKernel,
     places: Float[ArrayLike, "target space"],
     times: Float[ArrayLike, " time"],
     *,
@@ -62,22 +63,26 @@ def optimal_interpolation(
     """Maps of a field of mean zero from the points near each time.
 
     With the N points S within ``reach`` of the times of a map, their values y and the
-    covariance k of the field,
+    kernel k, the covariance of the field,
 
         x̂(s_*) = k(s_*, S) (k(S, S) + σ_ε² I)⁻¹ y,
 
-    the mean of a Gaussian process, solved exactly by Cholesky. Subtract a mean field
-    from the observations first if there is one. A map with no point near it is zero.
+    the mean of a Gaussian process, solved exactly by Cholesky. It is the mean that a
+    ``GPPrior`` of pyrox-gp predicts, where the parameters of a kernel can be fitted
+    first. Subtract a mean field from the observations if there is one. A map with no
+    point near it is zero.
 
-    The matrix is N × N, so ``reach`` sets the memory: 8000 points take 0.5 GB in
-    double precision, which this solve needs when σ_ε is small beside the field.
+    The matrix and its factor are N × N, so ``reach`` sets the memory: 8000 points take
+    1 GB in double precision, which this solve needs when σ_ε is small beside the
+    field.
 
     Args:
         observations: The points. Their ``observable`` is what is mapped, and the rows
             that are not ``valid`` are left out.
-        covariance: k(targets, sources), on points (t, *place) in the units of the
-            observations: a closed form, a kernel, or a
-            `sesmax_param.basis.WavePacketCovariance`.
+        kernel: k, on points (t, *place) in the units of the observations: any kernel
+            of kernellib, or a `sesmax_param.wave_packet_covariance`. The kernels
+            that read the time from the last column, such as ``Advected``, need
+            ``.select((1, 2, 0))``: without it they take x for the time.
         places: The points of the map, in the axis order of ``observations.coords``.
         times: The times of the maps, increasing.
         reach: How far in time from a map a point may be; one exactly at that distance
@@ -95,6 +100,7 @@ def optimal_interpolation(
         A field that forgets over 100 km and 7 days, seen once at the origin on day 3:
 
         >>> import jax.numpy as jnp
+        >>> import kernellib as kl
         >>> from sesmax_experiment.problem import PointObservations
         >>> seen = PointObservations(
         ...     values=jnp.array([0.2]),
@@ -105,12 +111,12 @@ def optimal_interpolation(
         ...     observable="ssh",
         ... )
         >>> scales = jnp.array([7.0, 100.0, 100.0])
-        >>> def covariance(a, b):
-        ...     lags = (a[:, None] - b[None]) / scales
-        ...     return jnp.exp(-jnp.sum(lags**2, axis=-1))
+        >>> kernel = kl.RBF(
+        ...     lengthscale=scales / jnp.sqrt(2.0)
+        ... )  # exp(−∑ (lag/scale)²)
         >>> places = jnp.array([[0.0, 0.0], [0.0, 100.0]])
         >>> maps = optimal_interpolation(
-        ...     seen, covariance, places, [3.0, 20.0], reach=7.0
+        ...     seen, kernel, places, [3.0, 20.0], reach=7.0
         ... )
         >>> print(maps.round(3))  # e⁻¹ of the value one length away
         [[0.2   0.074]
@@ -143,51 +149,50 @@ def optimal_interpolation(
             held = np.arange(size) < len(rows)
             padded = np.where(held, np.resize(rows, size), 0)
             sources = points[padded]
-            weights = _weights(
-                covariance,
+            solved = _solved(
+                kernel,
                 sources,
                 observations.values[padded],
                 variance[padded],
                 jnp.asarray(held),
             )
             for offset, time in enumerate(each):
-                maps[row + offset] = _read(covariance, targets, time, sources, weights)
+                maps[row + offset] = _read(kernel, targets, time, sources, solved)
         row += len(each)
     return maps
 
 
 @eqx.filter_jit
-def _weights(
-    covariance: Covariance,
+def _solved(
+    kernel: kl.AbstractKernel,
     sources: Float[Array, "source coord"],
     values: Float[Array, " source"],
     variance: Float[Array, " source"],
     held: Bool[Array, " source"],
-) -> Float[Array, " source"]:
+) -> PredictionCache:
     """The solution of (K + σ_ε² I) c = y, zero on the rows that only pad."""
-    both = einx.multiply("a, b -> a b", held, held)
-    gram = jnp.where(both, covariance(sources, sources), 0.0)
-    # a row of padding is a row of the identity
-    gram = gram + jnp.diag(jnp.where(held, variance, 1.0))
-    operator = lx.MatrixLinearOperator(gram, lx.positive_semidefinite_tag)
-    known = jnp.where(held, values, 0.0)
-    return lx.linear_solve(operator, known, lx.Cholesky()).value
+    noisy = lx.MatrixLinearOperator(
+        kernel.gram(sources) + jnp.diag(variance), lx.positive_semidefinite_tag
+    )
+    cache = build_prediction_cache(
+        masked_obs_covariance(noisy, held), jnp.where(held, values, 0.0)
+    )
+    # without the N × N matrix and its factor, which the mean does not need
+    return PredictionCache(alpha=cache.alpha)
 
 
 @eqx.filter_jit
 def _read(
-    covariance: Covariance,
+    kernel: kl.AbstractKernel,
     places: Float[Array, "target space"],
     time: ScalarLike,
     sources: Float[Array, "source coord"],
-    weights: Float[Array, " source"],
+    solved: PredictionCache,
 ) -> Float[Array, " target"]:
     """x̂ = K_*S c at one time."""
     when = jnp.full((len(places), 1), time, places.dtype)
     targets = jnp.concatenate([when, places], axis=1)
-    return einx.dot(
-        "target source, source -> target", covariance(targets, sources), weights
-    )
+    return predict_mean(solved, kernel(targets, sources))
 
 
 # --- windows ---
@@ -446,8 +451,8 @@ def back_and_forth(
 
 
 def unresolved_covariance(
-    covariance: Covariance, reference: float, fade: float
-) -> Covariance:
+    kernel: kl.AbstractKernel, reference: float, fade: float
+) -> kl.Modulated:
     """The covariance of what a model leaves out as it runs away from one time.
 
     The model is trusted at the reference time t_r and less and less away from it,
@@ -455,11 +460,11 @@ def unresolved_covariance(
         k_nr(s, s′) = √(v(t) v(t′)) k(s, s′),   v(t) = 1 − exp(−2 (t − t_r)²/τ²),
 
     where v is what is left of the variance when `dynamic_interpolation` fades the
-    model by exp(−(t − t_r)²/τ²). As a product of a covariance and an outer product it
-    is a covariance for every τ and every k.
+    model by exp(−(t − t_r)²/τ²). A kernel with an amplitude √v is a covariance for
+    every τ and every k.
 
     Args:
-        covariance: k, that of the whole field, on points (t, *place).
+        kernel: k, the covariance of the whole field, on points (t, *place).
         reference: t_r.
         fade: τ.
 
@@ -468,31 +473,21 @@ def unresolved_covariance(
 
     Examples:
         >>> import jax.numpy as jnp
-        >>> def covariance(a, b):
-        ...     return jnp.exp(-((a[:, None, 0] - b[None, :, 0]) ** 2) / 15.0**2)
-        >>> left_out = unresolved_covariance(covariance, 0.0, 14.0)
-        >>> points = jnp.array([[0.0, 0.0], [40.0, 0.0]])
-        >>> print(jnp.diag(left_out(points, points)).round(3))
+        >>> import kernellib as kl
+        >>> in_time = kl.RBF(lengthscale=15.0).select((0,))
+        >>> left_out = unresolved_covariance(in_time, 0.0, 14.0)
+        >>> print(left_out.diag(jnp.array([[0.0, 0.0], [40.0, 0.0]])).round(3))
         [0. 1.]
     """
 
-    def share(points: Float[Array, "obs coord"]) -> Float[Array, " obs"]:
+    def share(point: Float[Array, " coord"]) -> Float[Array, ""]:
         # √v
-        lags = (points[:, 0] - reference) / fade
-        variance = -jnp.expm1(-2.0 * lags**2)
+        variance = -jnp.expm1(-2.0 * ((point[0] - reference) / fade) ** 2)
         # zero at t_r, where the root has no derivative
         away = variance > 0.0
         return jnp.where(away, jnp.sqrt(jnp.where(away, variance, 1.0)), 0.0)
 
-    def left_out(
-        targets: Float[Array, "target coord"], sources: Float[Array, "source coord"]
-    ) -> Float[Array, "target source"]:
-        both = einx.multiply(
-            "target, source -> target source", share(targets), share(sources)
-        )
-        return both * covariance(targets, sources)
-
-    return left_out
+    return kl.Modulated(kernel, amplitude=share)
 
 
 @eqx.filter_jit
@@ -572,6 +567,10 @@ def dynamic_interpolation(
         )
     centre, unravel = ravel_pytree(jax.tree.map(lambda x: x[reference], background))
     modes, std = jnp.asarray(modes, centre.dtype), jnp.asarray(std, centre.dtype)
+    observed = jnp.asarray(values)
+    # the solve takes the finer precision of the points and the state
+    noise = jnp.asarray(error)
+    noise = noise.astype(jnp.result_type(noise, observed, centre))
     lags = dt * (jnp.arange(count) - reference) / fade
     trust = jnp.exp(-(lags**2))
 
@@ -607,16 +606,15 @@ def dynamic_interpolation(
         # incremental_dual_solve is the same step without J: a pair of products for
         # each of the N points, which are many more than the modes
         columns = jax.lax.map(push, jnp.eye(len(std), dtype=std.dtype), batch_size=16)
-        # J σ
-        scaled = einx.multiply("mode obs, mode -> mode obs", columns, std)
-        # J Σ_w Jᵀ + Σ_e
-        total = einx.dot("mode a, mode b -> a b", scaled, scaled) + jnp.asarray(error)
-        operator = lx.MatrixLinearOperator(total, lx.positive_semidefinite_tag)
-        # y − h(w_g) + J w_g
-        misfit = jnp.asarray(values) - predicted + push(guess)
-        weights = lx.linear_solve(operator, misfit, lx.Cholesky()).value
-        fitted = std * einx.dot("mode obs, obs -> mode", scaled, weights)
-        return fitted.astype(guess.dtype), None
+        fitted = linear_gaussian_update(
+            jnp.zeros(std.shape, noise.dtype),
+            lx.DiagonalLinearOperator(std.astype(noise.dtype) ** 2),
+            lx.MatrixLinearOperator(columns.T.astype(noise.dtype)),
+            lx.MatrixLinearOperator(noise, lx.positive_semidefinite_tag),
+            # y − h(w_g) + J w_g
+            (observed - predicted + push(guess)).astype(noise.dtype),
+        )
+        return fitted.mean.astype(guess.dtype), None
 
     fitted, _ = jax.lax.scan(solved, jnp.zeros_like(std), length=iterations)
     return states(fitted)

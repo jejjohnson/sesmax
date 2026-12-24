@@ -21,6 +21,7 @@ import einx
 import equinox as eqx
 import jax
 import jax.numpy as jnp
+import kernellib as kl
 import numpy as np
 from functax.basis.local import raised_cosine, wave_packets
 from jaxtyping import Array, ArrayLike, Float
@@ -39,7 +40,6 @@ from sesmax_param._src.priors import Gaussian, with_prior
 __all__ = [
     "CosineWindowsInTime",
     "PacketStatistics",
-    "WavePacketCovariance",
     "packet_centers",
     "spatial_from_wave_packets",
     "wave_packet_covariance",
@@ -302,84 +302,37 @@ def wave_packet_forcing(
     return SumForcing(tuple(of_one(float(each)) for each in wavelengths))
 
 
-class WavePacketCovariance(eqx.Module):
-    """The covariance of a field that is a sum of wave packets of random size.
+class _Waves(eqx.Module):
+    """√2 cos(k_j · x) and √2 sin(k_j · x): features of 2 ∑_j cos(k_j · (x − x′))."""
 
-    With independent amplitudes of standard deviation σ_a, the field
-    f(x, t) = ∑_λ ∑_k ∑_a W_ka w((t − t_k)/τ_a) φ_a(x) has the covariance
+    wavevectors: Float[Array, "direction 2"]
 
-        k(s, s′) = 2 ∑_λ ∑_j cos(k_j · (x − x′)) ∑_c ∑_k ψ_ck(s) ψ_ck(s′),
-        ψ_ck(s) = σ_c w((t − t_k)/τ_c) ∏_d w((x_d − c_d)/h),
-
-    because the cosine and the sine packet of a direction j and a centre c make a wave
-    that depends on x − x′ alone. So an estimate from N points solves an N × N system
-    and never holds the amplitudes, which are many times more. `wave_packet_covariance`
-    builds it.
-
-    Attributes:
-        scales: What each wavelength needs.
-
-    Examples:
-        See `wave_packet_covariance`.
-    """
-
-    scales: tuple[_PacketScale, ...]
-
-    def __call__(
-        self, targets: Float[Array, "target 3"], sources: Float[Array, "source 3"]
-    ) -> Float[Array, "target source"]:
-        """k between two sets of points (t, y, x)."""
-        total = jnp.zeros((len(targets), len(sources)), targets.dtype)
-        for scale in self.scales:
-            total = total + scale.covariance(targets, sources)
-        return total
+    def __call__(self, point: Float[Array, " 3"]) -> Float[Array, " wave"]:
+        """The waves at one point (t, y, x)."""
+        phase = einx.dot("direction dim, dim -> direction", self.wavevectors, point[1:])
+        return jnp.sqrt(2.0) * jnp.concatenate([jnp.cos(phase), jnp.sin(phase)])
 
 
-class _PacketScale(eqx.Module):
-    """The packets of one wavelength: σ and τ per centre, and the waves."""
+class _Envelopes(eqx.Module):
+    """ψ_ck(s) = σ_c w((t − t_k)/τ_c) ∏_d w((x_d − c_d)/h), for one wavelength."""
 
     centers: Float[Array, "location 2"]
     half_width: Float[Array, ""]
-    wavevectors: Float[Array, "direction 2"]
     std: Float[Array, " location"]
     lifetimes: Float[Array, " location"]
     times: Float[Array, " window"]
 
-    def envelopes(self, points: Float[Array, "obs 3"]) -> Float[Array, "obs envelope"]:
-        """ψ_ck(s) = σ_c w((t − t_k)/τ_c) ∏_d w((x_d − c_d)/h)."""
-        apart = einx.subtract(
-            "obs dim, location dim -> obs location dim", points[:, 1:], self.centers
-        )
-        across = jnp.prod(raised_cosine(apart / self.half_width), axis=-1)
-        since = einx.subtract("obs, window -> obs window", points[:, 0], self.times)
-        in_time = raised_cosine(
-            einx.divide(
-                "obs window, location -> obs window location", since, self.lifetimes
-            )
+    def __call__(self, point: Float[Array, " 3"]) -> Float[Array, " envelope"]:
+        """The envelopes at one point (t, y, x)."""
+        apart = (point[1:] - self.centers) / self.half_width
+        across = self.std * jnp.prod(raised_cosine(apart), axis=-1)
+        since = einx.divide(
+            "window, location -> window location", point[0] - self.times, self.lifetimes
         )
         return einx.multiply(
-            "location, obs location, obs window location -> obs (window location)",
-            self.std,
+            "location, window location -> (window location)",
             across,
-            in_time,
-        )
-
-    def waves(self, points: Float[Array, "obs 3"]) -> Float[Array, "obs wave"]:
-        """√2 cos(k_j · x) and √2 sin(k_j · x)."""
-        phase = einx.dot(
-            "obs dim, direction dim -> obs direction", points[:, 1:], self.wavevectors
-        )
-        return jnp.sqrt(2.0) * jnp.concatenate([jnp.cos(phase), jnp.sin(phase)], axis=1)
-
-    def covariance(
-        self, targets: Float[Array, "target 3"], sources: Float[Array, "source 3"]
-    ) -> Float[Array, "target source"]:
-        """The covariance of this wavelength alone."""
-        gram = "target atom, source atom -> target source"
-        # 2 ∑_j cos(k_j · (x − x′))
-        carrier = einx.dot(gram, self.waves(targets), self.waves(sources))
-        return carrier * einx.dot(
-            gram, self.envelopes(targets), self.envelopes(sources)
+            raised_cosine(since),
         )
 
 
@@ -394,8 +347,20 @@ def wave_packet_covariance(
     directions: int = 9,
     cycles: float = 3.5,
     centers: Callable[[float], Float[ArrayLike, "location 2"]] | None = None,
-) -> WavePacketCovariance:
+) -> kl.AbstractKernel:
     """The covariance of a field made of the packets of `wave_packet_forcing`.
+
+    With independent amplitudes of standard deviation σ_a, the field
+    f(x, t) = ∑_λ ∑_k ∑_a W_ka w((t − t_k)/τ_a) φ_a(x) has the covariance
+
+        k(s, s′) = ∑_λ ∑_j 2 cos(k_j · (x − x′)) ∑_c ∑_k ψ_ck(s) ψ_ck(s′),
+        ψ_ck(s) = σ_c w((t − t_k)/τ_c) ∏_d w((x_d − c_d)/h),
+
+    because the cosine and the sine packet of a direction j and a centre c make a wave
+    that depends on x − x′ alone. For each wavelength it is the product of two
+    `kernellib.FeatureKernel`, of the waves and of the envelopes ψ. So an estimate
+    from N points solves an N × N system and never holds the amplitudes, which are
+    many times more.
 
     The layout is the same, but the gates in time are the taper itself, one at their
     centre, so σ is the standard deviation of an amplitude in the units of the field.
@@ -423,7 +388,7 @@ def wave_packet_covariance(
         centers: The centres for a spacing, or ``None`` for `packet_centers`.
 
     Returns:
-        k(targets, sources) on points (t, y, x).
+        k, a kernel on points (t, y, x).
 
     Raises:
         ValueError: If a wavelength or a lifetime is not positive.
@@ -458,7 +423,7 @@ def wave_packet_covariance(
     """
     lattice = centers if centers is not None else lambda s: packet_centers(domain, s)
 
-    def of_one(wavelength: float) -> _PacketScale:
+    def of_one(wavelength: float) -> kl.AbstractKernel:
         if not wavelength > 0.0:
             raise ValueError(
                 f"wave_packet_covariance: the wavelength must be positive, not "
@@ -468,16 +433,17 @@ def wave_packet_covariance(
         places = jnp.asarray(lattice(half_width), dtype=float)
         lifetimes = jnp.asarray(lifetime(wavelength, places), dtype=float)
         shortest = _shortest(lifetimes, wavelength)
-        return _PacketScale(
+        waves = _Waves(jnp.asarray(_wavevectors(wavelength, directions)))
+        envelopes = _Envelopes(
             centers=places,
             half_width=jnp.asarray(half_width),
-            wavevectors=jnp.asarray(_wavevectors(wavelength, directions)),
             std=_per_atom(std(wavelength, places), len(places), 1),
             lifetimes=_per_atom(lifetimes, len(places), 1),
             times=jnp.asarray(_window_centers(start, duration, shortest)),
         )
+        return kl.FeatureKernel(waves) * kl.FeatureKernel(envelopes)
 
-    return WavePacketCovariance(tuple(of_one(float(each)) for each in wavelengths))
+    return kl.Sum(*(of_one(float(each)) for each in wavelengths))
 
 
 class PacketStatistics(NamedTuple):

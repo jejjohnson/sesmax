@@ -7,6 +7,7 @@ from typing import Any
 import equinox as eqx
 import jax
 import jax.numpy as jnp
+import kernellib as kl
 import numpy as np
 import pytest
 
@@ -32,9 +33,9 @@ def _float64() -> Any:
         yield
 
 
-def _gaussian(a: Any, b: Any) -> Any:
-    lags = (a[:, None] - b[None]) / SCALES
-    return jnp.exp(-jnp.sum(lags**2, axis=-1))
+def _gaussian() -> kl.AbstractKernel:
+    """exp(−∑ (lag/scale)²)."""
+    return kl.RBF(lengthscale=SCALES / np.sqrt(2.0))
 
 
 def _observations(count: int = 60, **changes: Any) -> PointObservations:
@@ -74,24 +75,47 @@ def test_each_map_is_the_estimate_from_the_points_near_it() -> None:
     seen = _observations(valid=jnp.asarray(valid), std=std)
     places = np.random.default_rng(1).uniform(0.0, 5.0, (9, 2))
     days = [3.0, 12.0, 25.0]
-    maps = optimal_interpolation(seen, _gaussian, places, days, reach=7.0)
+    maps = optimal_interpolation(seen, _gaussian(), places, days, reach=7.0)
     expected = np.stack([_by_hand(seen, places, day) for day in days])
     np.testing.assert_allclose(maps, expected, rtol=1e-9, atol=1e-12)
+
+
+def test_a_kernel_that_moves_takes_the_time_as_its_last_column() -> None:
+    """An RBF carried by a velocity, which kernellib reads on (y, x, t)."""
+    velocity = np.array([0.3, -0.2])
+    drift = kl.Advected(kl.RBF(), velocity=jnp.asarray(velocity)).select((1, 2, 0))
+    points = np.random.default_rng(0).uniform(0.0, 5.0, (20, 3))
+    lags = points[:, None] - points[None]
+    moved = lags[..., 1:] - velocity * lags[..., :1]
+    expected = np.exp(-0.5 * np.sum(moved**2, axis=-1))
+    np.testing.assert_allclose(drift(points, points), expected, atol=1e-12)
+    # exact at the points when they have no error
+    seen = _observations(
+        count=20,
+        std=1e-6,
+        times=jnp.asarray(points[:, 0]),
+        coords=jnp.asarray(points[:, 1:]),
+    )
+    day = float(points[0, 0])
+    maps = optimal_interpolation(seen, drift, points[:1, 1:], [day], reach=10.0)
+    assert float(maps[0, 0]) == pytest.approx(float(seen.values[0]), abs=1e-5)
 
 
 def test_a_group_of_maps_shares_the_points_of_all_of_them() -> None:
     seen = _observations()
     places = np.array([[1.0, 2.0], [4.0, 3.0]])
     days = np.array([5.0, 6.0, 7.0])
-    together = optimal_interpolation(seen, _gaussian, places, days, reach=30.0, group=3)
-    alone = optimal_interpolation(seen, _gaussian, places, days, reach=30.0)
+    together = optimal_interpolation(
+        seen, _gaussian(), places, days, reach=30.0, group=3
+    )
+    alone = optimal_interpolation(seen, _gaussian(), places, days, reach=30.0)
     np.testing.assert_allclose(together, alone, rtol=1e-9)
     # the points of days (−1, 13), not those within 6 days of each map
     near = np.asarray(seen.times) < 13.0
     kept = _observations(valid=jnp.asarray(near))
     np.testing.assert_allclose(
-        optimal_interpolation(seen, _gaussian, places, days, reach=6.0, group=3),
-        optimal_interpolation(kept, _gaussian, places, days, reach=30.0),
+        optimal_interpolation(seen, _gaussian(), places, days, reach=6.0, group=3),
+        optimal_interpolation(kept, _gaussian(), places, days, reach=30.0),
         rtol=1e-9,
     )
 
@@ -100,10 +124,12 @@ def test_interpolation_refuses_bad_times_and_groups() -> None:
     places = np.zeros((1, 2))
     with pytest.raises(ValueError, match="group must be positive"):
         optimal_interpolation(
-            _observations(), _gaussian, places, [1.0], reach=1.0, group=0
+            _observations(), _gaussian(), places, [1.0], reach=1.0, group=0
         )
     with pytest.raises(ValueError, match="times must increase"):
-        optimal_interpolation(_observations(), _gaussian, places, [2.0, 1.0], reach=1.0)
+        optimal_interpolation(
+            _observations(), _gaussian(), places, [2.0, 1.0], reach=1.0
+        )
 
 
 def test_windows_of_one_series_blend_back_into_it() -> None:
@@ -142,7 +168,7 @@ def test_whole_numbers_blend_without_rounding() -> None:
 def test_a_point_between_two_distant_maps_reaches_neither() -> None:
     seen = _observations(count=1, times=jnp.array([50.0]))
     maps = optimal_interpolation(
-        seen, _gaussian, seen.coords, [0.0, 100.0], reach=1.0, group=2
+        seen, _gaussian(), seen.coords, [0.0, 100.0], reach=1.0, group=2
     )
     assert not maps.any()
 
@@ -276,7 +302,7 @@ def test_what_a_model_leaves_out_has_a_covariance() -> None:
     """With the 15 and 14 days of DYMOST, for which its own formula has none."""
     draw = np.random.default_rng(0)
     points = jnp.asarray(draw.uniform([-20.0, 0.0, 0.0], [20.0, 5.0, 5.0], (80, 3)))
-    left_out = unresolved_covariance(_gaussian, 0.0, 14.0)(points, points)
+    left_out = unresolved_covariance(_gaussian(), 0.0, 14.0)(points, points)
     assert float(jnp.linalg.eigvalsh(left_out).min()) > -1e-10
     share = 1.0 - np.exp(-2.0 * (np.asarray(points[:, 0]) / 14.0) ** 2)
     np.testing.assert_allclose(jnp.diag(left_out), share, atol=1e-12)
@@ -286,7 +312,7 @@ def test_the_fade_has_a_gradient_with_a_point_at_the_reference() -> None:
     points = jnp.array([[0.0, 0.0, 0.0], [3.0, 0.0, 0.0]])
 
     def total(fade: Any) -> Any:
-        return jnp.sum(unresolved_covariance(_gaussian, 0.0, fade)(points, points))
+        return jnp.sum(unresolved_covariance(_gaussian(), 0.0, fade)(points, points))
 
     slope = (total(14.0 + 1e-5) - total(14.0 - 1e-5)) / 2e-5
     assert float(jax.grad(total)(14.0)) == pytest.approx(float(slope), rel=1e-6)
