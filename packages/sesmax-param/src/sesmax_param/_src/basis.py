@@ -105,8 +105,11 @@ class TemporalBasis(eqx.Module):
     """
 
     @abc.abstractmethod
-    def weights(self, t: float) -> Float[Array, " m"]:
-        """Return per-atom temporal weights at time ``t``."""
+    def weights(self, t: float) -> Float[Array, " m"] | Float[Array, "K M"]:
+        """Return per-atom temporal weights at time ``t``.
+
+        A gate that differs from atom to atom in a separable frame returns ``(K, M)``.
+        """
         ...
 
 
@@ -268,8 +271,9 @@ class BasisForcing(ForcingProtocol):
     The coefficients pair with the atoms one to one, ``u(t) = Φ (w ⊙ b(t))``,
     or, given as a ``(K, M)`` array, form a separable frame of ``K`` temporal
     and ``M`` spatial modes, ``u(t) = Φ cᵀ b(t)`` (vardax's ``χ W Φᵀ``), for
-    any temporal gate. Their prior is the per-mode ``std`` of the spatial
-    basis, which :meth:`whiten` and :meth:`regularization` read, or a prior on
+    any temporal gate. A gate with weights ``(K, M)`` gives each spatial mode its own
+    windows, ``u(t) = Φ ∑_k b_k(t) ⊙ c_k``. Their prior is the per-mode ``std`` of the
+    spatial basis, which :meth:`whiten` and :meth:`regularization` read, or a prior on
     the leaf itself (sesmax#268): ``coeffs=with_prior(c, OperatorGaussian(L,
     mean=...))`` with the mean shaped like ``c``. A Kronecker scale
     ``L_t ⊗ L_s`` on a ``(K, M)`` array is then the separable prior
@@ -286,13 +290,14 @@ class BasisForcing(ForcingProtocol):
         coeffs: Learnable control of shape ``(m,)``, or ``(K, M)`` for a
             separable frame (visible to ``jax.grad``).
         spatial: Fixed spatial dictionary and prior std.
-        temporal: Fixed temporal gate, ``m`` weights or ``K`` for a separable
-            frame.
+        temporal: Fixed temporal gate, ``m`` weights, or ``K`` or ``(K, M)`` for a
+            separable frame.
         grid_shape: Field shape ``domain.Nx`` used to reshape the flat synthesis.
 
     Raises:
         ValueError: If a separable frame's ``M`` is not the number of spatial
-            atoms.
+            atoms, or, when called, the gate has weights ``(K, M)`` of another
+            shape than the coefficients.
 
     Examples:
         Two hats in time and three cells in space, with a Kronecker prior:
@@ -340,9 +345,19 @@ class BasisForcing(ForcingProtocol):
 
     def __call__(self, t: float, grid: eqx.Module | None = None) -> Array:
         """Evaluate the forcing field at time ``t`` (shaped to ``grid_shape``)."""
-        b = self.temporal.weights(t)  # (m,) or (K,)
-        # cᵀ b(t), (M,), for a separable frame; w ⊙ b(t), (m,), otherwise
-        active = b @ self.coeffs if jnp.ndim(self.coeffs) == 2 else self.coeffs * b
+        b = self.temporal.weights(t)  # (m,), (K,) or (K, M)
+        if jnp.ndim(b) == 2:
+            if jnp.shape(b) != jnp.shape(self.coeffs):
+                raise ValueError(
+                    f"BasisForcing: the gate has weights of shape {jnp.shape(b)}, and "
+                    f"the coeffs {jnp.shape(self.coeffs)}: they must be the same."
+                )
+            # ∑_k b_k(t) ⊙ c_k, (M,), for windows that differ between the modes
+            active = jnp.sum(b * self.coeffs, axis=0)
+        elif jnp.ndim(self.coeffs) == 2:
+            active = b @ self.coeffs  # cᵀ b(t), (M,), for a separable frame
+        else:
+            active = self.coeffs * b  # w ⊙ b(t), (m,)
         flat = self.spatial.synthesize(active)  # (Ngrid,)
         return flat.reshape(self.grid_shape)  # (Ny, Nx)
 
@@ -386,6 +401,44 @@ class TransformedForcing(ForcingProtocol):
 
     def __call__(self, t: float, grid: eqx.Module | None = None) -> Array:
         return self.inverse(self.base(t, grid))
+
+
+class SumForcing(ForcingProtocol):
+    """The sum of several forcings of one field.
+
+    Each keeps its own control, such as one `BasisForcing` for each wavelength, and
+    :func:`~sesmax_param.priors.priors` finds their priors as ``forcings.0.coeffs``
+    and so on.
+
+    Attributes:
+        forcings: The forcings, at least one, whose fields have one shape.
+
+    Raises:
+        ValueError: If there are no forcings.
+
+    Examples:
+        >>> import jax.numpy as jnp
+        >>> from sesmax_core.forcing import ConstantForcing
+        >>> both = SumForcing(
+        ...     (
+        ...         ConstantForcing(jnp.ones(2)),
+        ...         ConstantForcing(jnp.array([0.5, 1.0])),
+        ...     )
+        ... )
+        >>> both(0.0).tolist()
+        [1.5, 2.0]
+    """
+
+    forcings: tuple[ForcingProtocol, ...] = eqx.field(converter=tuple)
+
+    def __check_init__(self) -> None:
+        if not self.forcings:
+            raise ValueError("SumForcing: give at least one forcing.")
+
+    def __call__(self, t: float, grid: eqx.Module | None = None) -> Array:
+        """The sum of the fields at time ``t``."""
+        first, *rest = (forcing(t, grid) for forcing in self.forcings)
+        return sum(rest, start=first)
 
 
 def control_filter(forcing: BasisForcing) -> BasisForcing:

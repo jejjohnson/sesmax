@@ -16,6 +16,7 @@ from sesmax_core.fields import values
 from sesmax_ocean._src.qg.baroclinic import BaroclinicQG
 from sesmax_ocean._src.qg.barotropic import BarotropicQG
 from sesmax_ocean._src.qg.reparameterized import ReparameterizedQG
+from sesmax_ocean._src.qg.sea_level import SeaLevelQG
 from sesmax_ocean._src.spherical.qg import SphericalQG
 from sesmax_ocean._src.spherical.swm import SphericalSWM
 from sesmax_ocean._src.swm._shared import above_seabed
@@ -141,7 +142,12 @@ def _shallow_water(model: Model) -> dict[str, Callable[[PyTree], CField]]:
     }
 
 
-def ocean_observables(model: Model) -> dict[str, Observable]:
+def _sea_level(model: SeaLevelQG) -> dict[str, Callable[[PyTree], CField]]:
+    """η at T, which is the state."""
+    return {"ssh": _located(lambda state: values(state.sea_level), "T")}
+
+
+def ocean_observables(model: Model | SeaLevelQG) -> dict[str, Observable]:
     """What an ocean model shows: sea-surface height and surface velocity.
 
     Each is an ``Observable``: a reading of the state as a located field, with
@@ -162,14 +168,15 @@ def ocean_observables(model: Model) -> dict[str, Observable]:
     (geophysix's ``STANDARD.standard_gravity``). On the sphere f is the field
     f = 2Ω sin φ, with Ω the rotation rate and φ the latitude. The Cartesian QG
     velocities sit where ``diagnose`` puts them: u from a y-difference of ψ at V,
-    v from an x-difference at U; the spherical ones at U and V.
+    v from an x-difference at U; the spherical ones at U and V. `SeaLevelQG` shows its
+    state, the height, and no velocity.
 
     Args:
         model: The model. One that is not the ocean's, or runs on a mesh, shows
             nothing.
 
     Returns:
-        ``{"ssh": ..., "u": ..., "v": ...}``, or an empty dict.
+        ``{"ssh": ..., "u": ..., "v": ...}``, ``{"ssh": ...}`` or an empty dict.
 
     Examples:
         >>> import jax.numpy as jnp
@@ -206,6 +213,8 @@ def ocean_observables(model: Model) -> dict[str, Observable]:
         reads = _quasi_geostrophic(model)
     elif isinstance(model, _SHALLOW_WATER):
         reads = _shallow_water(model)
+    elif isinstance(model, SeaLevelQG):
+        reads = _sea_level(model)
     else:
         return {}
     grid_owner = model.swm if isinstance(model, ReparameterizedQG) else model

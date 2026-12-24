@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from typing import Literal
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any, Literal
 
 import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.tree_util as jtu
+import numpy as np
 from functax.geometry import Axis, Points, RectilinearGrid
 from functax.interp import Linear, Plan, Policies, Scheme
 from jaxtyping import Array, Bool, Float, PyTree
@@ -71,6 +72,105 @@ class PointObservations(eqx.Module):
     def __check_init__(self) -> None:
         if self.in_time not in ("linear", "nearest"):
             raise ValueError(f"in_time is 'linear' or 'nearest', not {self.in_time!r}")
+
+
+def track_observations(
+    tracks: Sequence[Mapping[Any, Any]],
+    *,
+    value: str,
+    std: float,
+    start: np.datetime64 | str,
+    length: float,
+    place: Callable[[np.ndarray, np.ndarray], tuple[np.ndarray, np.ndarray]],
+    box: tuple[tuple[float, float], tuple[float, float]],
+    block: float | None = None,
+    observable: str | Observable = "ssh",
+    names: tuple[str, str, str] = ("time", "lon", "lat"),
+) -> PointObservations:
+    """Along-track values of several satellites as one set of point observations.
+
+    A track is anything indexed by name, such as an open ``xarray.Dataset``, with one
+    value per time. The points of all the tracks inside the window and the box are
+    joined in the order given, and a value that is not finite is left out.
+
+    With ``block`` each point moves to the nearest multiple of ``block``, as the
+    reduced-order 4D-Var of Le Guillou et al. groups the passes: a model that saves its
+    state at the end of each block is then read at a saved time. A point nearest to
+    the start of the window is left out, because it sees the state before any step.
+
+    Args:
+        tracks: One track per satellite.
+        value: The name of what is observed, such as ``"ssh_model"``.
+        std: The standard deviation of the observation error, in the units of the value.
+        start: The date of the start of the window, t = 0.
+        length: The length of the window (s).
+        place: From longitudes and latitudes (degrees) to the ``(y, x)`` of the grid.
+        box: ``((y_min, y_max), (x_min, x_max))``, the points to keep.
+        block: The length of a block (s), or ``None`` for the times as they are.
+        observable: What the values are of, a name a component registers or an
+            ``Observable``.
+        names: The names of the time, the longitude and the latitude.
+
+    Returns:
+        The observations, with times in seconds since ``start``.
+
+    Raises:
+        ValueError: If no point is left.
+
+    Examples:
+        Two points, an hour and five hours into the day, on a plane in degrees. In
+        blocks of six hours the first belongs to the start:
+
+        >>> import numpy as np
+        >>> track = {
+        ...     "time": np.array(
+        ...         ["2012-10-01T01", "2012-10-01T05"], "datetime64[ns]"
+        ...     ),
+        ...     "lon": np.array([300.0, 301.0]),
+        ...     "lat": np.array([38.0, 39.0]),
+        ...     "ssh": np.array([0.1, 0.2]),
+        ... }
+        >>> observations = track_observations(
+        ...     [track],
+        ...     value="ssh",
+        ...     std=0.01,
+        ...     start="2012-10-01",
+        ...     length=86400.0,
+        ...     place=lambda lon, lat: (lat, lon),
+        ...     box=((33.0, 43.0), (295.0, 305.0)),
+        ...     block=21600.0,
+        ... )
+        >>> observations.times.tolist(), observations.coords.tolist()
+        ([21600.0], [[39.0, 301.0]])
+    """
+    origin = np.datetime64(start)
+    (south, north), (west, east) = box
+    kept: list[np.ndarray] = []
+    for track in tracks:
+        date, lon, lat, seen = (
+            np.ravel(np.asarray(track[name])) for name in (*names, value)
+        )
+        times = (date.astype("datetime64[ns]") - origin) / np.timedelta64(1, "s")
+        keep = (times >= 0.0) & (times <= length) & np.isfinite(seen)
+        if block is not None:
+            times = block * np.round(times / block)
+        y, x = place(lon, lat)
+        inside = (y >= south) & (y <= north) & (x >= west) & (x <= east)
+        # a block's time may round to the start, or past the end of a partial block
+        keep = keep & inside & (times > 0.0) & (times <= length)
+        kept.append(np.stack([times, y, x, seen], axis=-1)[keep])
+    points = np.concatenate(kept) if kept else np.zeros((0, 4))
+    if len(points) == 0:
+        raise ValueError("track_observations: no point is inside the window and box")
+    return PointObservations(
+        values=jnp.asarray(points[:, 3]),
+        std=std,
+        coords=jnp.asarray(points[:, 1:3]),
+        times=jnp.asarray(points[:, 0]),
+        valid=jnp.ones(len(points), dtype=bool),
+        observable=observable,
+        in_time="linear" if block is None else "nearest",
+    )
 
 
 def find_observable(name: str, model: PyTree) -> Observable:

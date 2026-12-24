@@ -20,6 +20,7 @@ from sesmax_param._src.basis import (
     HatInTime,
     PiecewiseConstantInTime,
     SpatialBasis,
+    SumForcing,
     TemporalBasis,
     TransformedForcing,
     VectorBasisForcing,
@@ -39,22 +40,31 @@ from sesmax_param._src.forcing_bank import (
     spatial_from_wavelet,
     tile_in_time,
 )
+from sesmax_param._src.wave_packets import (
+    CosineWindowsInTime,
+    packet_centers,
+    spatial_from_wave_packets,
+    wave_packet_forcing,
+)
 
 
 __all__ = [
     "BasisForcing",
     "ConstantInTime",
+    "CosineWindowsInTime",
     "FourierInTime",
     "GaussianWindowsInTime",
     "HatInTime",
     "PiecewiseConstantInTime",
     "SpatialBasis",
+    "SumForcing",
     "TemporalBasis",
     "TransformedForcing",
     "VectorBasisForcing",
     "VectorSpatialBasis",
     "control_filter",
     "matern_spectral_density",
+    "packet_centers",
     "spatial_from_divfree",
     "spatial_from_eof",
     "spatial_from_fourier",
@@ -62,6 +72,8 @@ __all__ = [
     "spatial_from_graph_laplacian",
     "spatial_from_rbf",
     "spatial_from_spherical_rbf",
+    "spatial_from_wave_packets",
     "spatial_from_wavelet",
     "tile_in_time",
+    "wave_packet_forcing",
 ]

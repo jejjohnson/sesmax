@@ -44,9 +44,10 @@ override-dependencies = [
     "integrix @ git+https://github.com/jejjohnson/integrix@v0.0.11",
     # spectraldiffx 0.1.2 pins functax v0.0.6, geonnax v0.1.0 v0.0.10 and
     # integrix 0.0.11 v0.0.13, and meshax 0.1.0 (sesmax-ocean's [mesh]) needs
-    # v0.0.18 and geophysix v0.0.14, where gridax 0.4.4 sources v0.0.12.
+    # v0.0.18 and geophysix v0.0.14, where gridax 0.4.4 sources v0.0.12. The wave
+    # packets of sesmax-param came with functax v0.0.19.
     "geophysix @ git+https://github.com/jejjohnson/geophysix@v0.0.14",
-    "functax[jax] @ git+https://github.com/jejjohnson/functax@v0.0.18",
+    "functax[jax] @ git+https://github.com/jejjohnson/functax@v0.0.19",
     # vardax (the core's [da] extra) needs geonnax and sources it by tag;
     # v0.5.0 needs v0.1.0, the first with ConvLSTMCell and ConvGRUCell. Hold
     # one URL form across the graph.

@@ -49,7 +49,7 @@ The [capability index](capabilities.md) lists every public name on one page, wit
 
 | Page | Contents |
 |---|---|
-| [Bases](param_basis.md) | `SpatialBasis`, `TemporalBasis`, `BasisForcing`, `TransformedForcing`, `control_filter`, the vector versions; `ConstantInTime`, `FourierInTime`, `HatInTime`, `PiecewiseConstantInTime`, `GaussianWindowsInTime`; the `spatial_from_*` constructors, `tile_in_time`, `matern_spectral_density` |
+| [Bases](param_basis.md) | `SpatialBasis`, `TemporalBasis`, `BasisForcing`, `TransformedForcing`, `control_filter`, the vector versions; `ConstantInTime`, `FourierInTime`, `HatInTime`, `PiecewiseConstantInTime`, `GaussianWindowsInTime`, `CosineWindowsInTime`; `SumForcing`, `wave_packet_forcing`, `packet_centers`; the `spatial_from_*` constructors, `tile_in_time`, `matern_spectral_density` |
 | [Forcing](param_forcing.md) | `WindStress2D`, `WindStress3D`, `WindCurl2D`, `wind_stress_tendency`, `SeasonalWindForcing` |
 | [Model error](param_error.md) | `ModelError`, `bias` |
 | [Model error in vardax](param_da.md) | `to_vardax`, `coloured` (needs vardax) |
@@ -61,7 +61,7 @@ The [capability index](capabilities.md) lists every public name on one page, wit
 
 | Page | Contents |
 |---|---|
-| [QG models](ocean_qg.md) | `BarotropicQG`, `BarotropicMeshQG`, `BaroclinicQG`, `BaroclinicMeshQG`, with their state, parameter, constant and diagnostic classes; `OpenBaroclinicQG`, around a flow that crosses the edges; `ReparameterizedQG` and its diagnostics |
+| [QG models](ocean_qg.md) | `BarotropicQG`, `BarotropicMeshQG`, `BaroclinicQG`, `BaroclinicMeshQG`, with their state, parameter, constant and diagnostic classes; `OpenBaroclinicQG`, around a flow that crosses the edges; `SeaLevelQG`, which steps the sea level in blocks between maps; `ReparameterizedQG` and its diagnostics |
 | [Shallow-water models](ocean_swm.md) | `NonlinearShallowWater2D`, `MultilayerShallowWater2D`, with their state, parameter, constant and diagnostic classes |
 | [Models on the sphere](ocean_spherical.md) | `SphericalSWM`, `SphericalQG`, with their state, parameter, constant and diagnostic classes |
 | [Models as sums of terms](ocean_terms.md) | `LateralViscosity`, `BottomDrag`, `VorticityDrag` |

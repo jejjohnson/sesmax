@@ -37,6 +37,37 @@ Three scripts of `packages/sesmax-ocean/scripts/` use it for a hindcast of the G
 
 Persistence is the first map unchanged, the trend carries on the change of the last two days with a decay of two days, and the fade relaxes the first map to the mean of many years in 30 days. From one day the model beats persistence by 2 to 6 % until day 45, and adds up to 3 % to the fade. The fit improves the first ten days a little, by about 3 % at day 5, and makes the forecast worse after day 15. The gain on the four tuning starts was larger, so do not judge the fit on those. Up to day 5 the trend beats every model. Part of that is the maps themselves: each is an analysis that has seen the satellite passes of the days after it, so a real forecast would do worse at first. Cells of 10 km gave the same ratios on eight starts of 2019.
 
+## The sea level, in blocks
+
+`SeaLevelQG` is the forward model of a reduced-order 4D-Var of altimetry, as in Le Guillou et al. Its state is the sea level $\eta$ of a one-layer QG, what an altimeter sees. A step is a block of a few hours: the open model above carries $\psi = g \eta / f_0$ around the map of the start of the block, and then a flux is added,
+
+$$
+\eta(t + \Delta t) = \mathrm{QG}\big(\eta(t);\ \eta_b(t)\big) + \Delta t\, F(t).
+$$
+
+The edges follow the maps $\eta_b(t)$, such as daily maps in an `InterpolatedForcing`. $F$ is the control, usually [`wave_packet_forcing`](param_basis.md) on `model.domain`. The deformation radius is `wave_speed / coriolis_parameter`, the scheme third-order upwind, and `dynamics=False` leaves the flux alone, the run that says what the flow is worth.
+
+```python
+import equinox as eqx
+from sesmax_core.forcing import InterpolatedForcing
+from sesmax_ocean.qg import SeaLevelQG
+from sesmax_param import wave_packet_forcing
+
+DAY = 86400.0
+maps = InterpolatedForcing.from_data(DAY * days, eta_b)  # (T, y, x), in m
+model = SeaLevelQG.create(nx=100, ny=110, Lx=1.0e6, Ly=1.1e6, background=maps, substeps=18)
+flux = wave_packet_forcing(
+    model.domain,
+    wavelengths=[80e3 * 1.43**j for j in range(8)],
+    lifetime=lambda wavelength, centers: 5 * DAY * (wavelength / 3e5) ** 0.5,
+    std=lambda wavelength, centers: 0.02 * min(1.0, (wavelength / 3e5) ** 2),
+    duration=75 * DAY,
+)
+model = eqx.tree_at(lambda m: m.flux, model, flux, is_leaf=lambda leaf: leaf is None)
+```
+
+The model goes to a [`Problem`](experiment_problem.md) with a window of blocks, `TimeWindow(dt=21600.0, n_steps=300)`, `unknowns=priors(model)` and the tracks from `track_observations`. A gradient costs about five times a run, and holds one sea level per block. On this box, in float64 on four cores, a run took 0.02 s a block and a gradient 0.1 s.
+
 ## The spectral energy budget
 
 `spectral_energy_budget(model, state)` splits the energy of a layered QG state, `E = -(1/2) Σₖ (Hₖ/H) ∫ (ψₖ - ψₖ(wall)) qₖ dA`, over rings of wavenumber, and says how fast each term of the tendency changes each ring: the kinetic and potential energy carried across scales by the Jacobian, the Rossby waves, the wind, the bottom drag and the lateral viscosity. With a `scheme` there is one more term, what that scheme does beyond Arakawa's Jacobian. The basin has walls, so the transform is the sine transform on which the PV inversion works (DST-I, `gridax.solvers.dstn`), not the periodic Fourier transform of pyqg or of diagnostix's spectra.
