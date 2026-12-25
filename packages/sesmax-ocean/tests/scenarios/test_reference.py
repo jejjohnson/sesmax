@@ -37,7 +37,7 @@ def test_every_config_is_compared() -> None:
     stems = {path.stem for path in CONFIG_DIRECTORY.glob("*.yaml")}
     # a mesh depends on Qhull's triangles: tests/qg/test_mesh.py holds that model to
     # the one on a grid instead; and a real basin needs its bundle, which git does
-    # not hold: test_a_config_of_a_real_basin_builds has a placeholder
+    # not hold: test_a_config_of_a_real_basin_runs has a placeholder
     assert stems == set(CONFIGS) | {"doublegyre_bt_qg_mesh"} | set(BASIN_CONFIGS)
 
 
@@ -57,18 +57,24 @@ def test_a_config_matches_its_reference(name: str) -> None:
                 )
 
 
+@pytest.mark.slow
 @pytest.mark.filterwarnings("ignore:.*is a placeholder:UserWarning")
 @pytest.mark.parametrize("name", BASIN_CONFIGS)
-def test_a_config_of_a_real_basin_builds(name: str, tmp_path: Path) -> None:
+def test_a_config_of_a_real_basin_runs(name: str, tmp_path: Path) -> None:
+    """On a small placeholder, because git does not hold the bundles."""
     spec = yaml.safe_load((CONFIG_DIRECTORY / f"{name}.yaml").read_text("utf-8"))
     scenario = spec["scenario"]
-    basin = scenario["name"]
-    bundle = placeholder_bundle(basin, nx=48, ny=24)
-    path = write_bundle(bundle, tmp_path / f"{basin}.zarr")
+    bundle = placeholder_bundle(scenario["name"], nx=24, ny=12)
+    path = write_bundle(bundle, tmp_path / f"{scenario['name']}.zarr")
     scenario["grid"]["bundle"] = str(path)
     if "discretization" in spec:
         pytest.importorskip("meshax")
         spec["discretization"] = {"kind": "mesh", "coast": 1.5e5}
     run = build_ocean_run(spec)
     end = compute_chunk(run.model, run.state0, spec["timestepping"]["dt"])
-    assert all(np.isfinite(values(leaf)).all() for leaf in jax.tree.leaves(end))
+    start, leaves = (
+        [values(leaf) for leaf in jax.tree.leaves(state)] for state in (run.state0, end)
+    )
+    assert all(np.isfinite(leaf).all() for leaf in leaves)
+    # the wind has set the water in motion
+    assert not all(map(np.array_equal, start, leaves))

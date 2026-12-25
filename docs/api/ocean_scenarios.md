@@ -67,7 +67,7 @@ The shallow-water models (`nonlinear_swm`, `multilayer_nonlinear_swm`, `spherica
 
 ## Run configs
 
-The eight run configs of somax, and some of sesmax's own, are in `packages/sesmax-ocean/configs/`. The initial state of each, and its state after 20 steps, are held to stored reference arrays at a relative 1e-12 in float64 (`packages/sesmax-ocean/tests/scenarios/test_reference.py`). `doublegyre_bt_qg_mesh` is a small run on a mesh, 90 days on some 2 200 vertices, held to the model on a grid instead (`packages/sesmax-ocean/tests/qg/test_mesh.py`). The configs of the real basins have no reference arrays: a test builds each on a placeholder and takes the first steps. Run `southern_ocean_swm` in double precision (`JAX_ENABLE_X64=1`): in single precision the rounding of the thickness leaves speckle in the sea level.
+The eight run configs of somax, and some of sesmax's own, are in `packages/sesmax-ocean/configs/`. The initial state of each, and its state after 20 steps, are held to stored reference arrays at a relative 1e-12 in float64 (`packages/sesmax-ocean/tests/scenarios/test_reference.py`). `doublegyre_bt_qg_mesh` is a small run on a mesh, 90 days on some 2 200 vertices, held to the model on a grid instead (`packages/sesmax-ocean/tests/qg/test_mesh.py`). The configs of the real basins have no reference arrays: a slow test takes the first steps of each on a placeholder. Run `southern_ocean_swm` in double precision (`JAX_ENABLE_X64=1`): in single precision the rounding of the thickness leaves speckle in the sea level.
 
 Some things differ from somax:
 
