@@ -56,7 +56,7 @@ dependencies = [
     "integrix @ git+https://github.com/jejjohnson/integrix@v0.0.19",
     # The spherical grid the built-in monitors read (SphericalCGrid2D);
     # sesmax-param's tag.
-    "gridax[jax,pipekit] @ git+https://github.com/jejjohnson/gridax@gridax-v0.4.9#subdirectory=packages/gridax",
+    "gridax[jax,pipekit] @ git+https://github.com/jejjohnson/gridax@58c5acb021348dbfc98b06ccaa1dbfde132976c7#subdirectory=packages/gridax",
 ]
 
 [project.optional-dependencies]

@@ -34,7 +34,7 @@ override-dependencies = [
     "gaussx-infer @ git+https://github.com/jejjohnson/gaussx@gaussx-infer-v0.11.2#subdirectory=packages/gaussx-infer",
     "gaussx @ git+https://github.com/jejjohnson/gaussx@gaussx-infer-v0.11.2#subdirectory=packages/gaussx",
     # diagnostix 0.0.12 sources gridax at gridax-v0.4.3; hold sesmax's tag.
-    "gridax[jax,pipekit] @ git+https://github.com/jejjohnson/gridax@gridax-v0.4.9#subdirectory=packages/gridax",
+    "gridax[jax,pipekit] @ git+https://github.com/jejjohnson/gridax@58c5acb021348dbfc98b06ccaa1dbfde132976c7#subdirectory=packages/gridax",
     # filterax v0.0.10 pins kernellib v0.0.24; hold sesmax-param's v0.0.25.
     "kernellib @ git+https://github.com/jejjohnson/kernellib@v0.0.25",
     # vardax v0.5.2 sources argminax at v0.1.1; hold sesmax-experiment's v0.1.3.

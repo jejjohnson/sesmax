@@ -9,6 +9,7 @@ layer, the drag on the bottom one and the viscosity in all.
 
 from __future__ import annotations
 
+import dataclasses
 import operator
 from collections.abc import Sequence
 from functools import partial
@@ -76,6 +77,12 @@ from sesmax_ocean._src.swm.thin_layers import (
     resting_thickness,
 )
 from sesmax_ocean._src.terms import BottomDrag, LateralViscosity, SumOfTerms
+from sesmax_param import (
+    EddyEnergy,
+    ResolutionFunction,
+    SmoothResolution,
+    deformation_wavenumber,
+)
 
 
 #: Each velocity of a state, with its axis and its point.
@@ -114,6 +121,36 @@ class MultilayerSW2DState(State):
     thickness: Float[Array, "layer y x"] | CField
     zonal_velocity: Float[Array, "layer y x"] | CField
     meridional_velocity: Float[Array, "layer y x"] | CField
+
+
+class MultilayerSW2DEddyState(MultilayerSW2DState):
+    """The state of a layered model that also carries the energy of its eddies.
+
+    What :meth:`MultilayerShallowWater2D.with_eddies` steps.
+
+    Attributes:
+        thickness: The thickness hₖ of each layer, at T-points.
+        zonal_velocity: The velocity uₖ along x of each layer, at U-points.
+        meridional_velocity: The velocity vₖ along y of each layer, at V-points.
+        eddy_energy: The kinetic energy e of the eddies that the grid does not
+            resolve, per unit mass of the column (m²/s²), at T-points.
+
+    Examples:
+        One energy for the whole column:
+
+        >>> from sesmax_ocean.swm import MultilayerShallowWater2D
+        >>> model = MultilayerShallowWater2D.create(nx=8, ny=8).with_eddies()
+        >>> state = model.at_rest()
+        >>> state.thickness.shape, state.eddy_energy.shape
+        ((3, 10, 10), (10, 10))
+    """
+
+    scale_kinds: ClassVar[dict[str, str]] = {
+        **MultilayerSW2DState.scale_kinds,
+        "eddy_energy": "energy",
+    }
+
+    eddy_energy: Float[Array, "y x"] | CField
 
 
 class MultilayerSW2DParams(Params):
@@ -265,6 +302,8 @@ class MultilayerShallowWater2D(SumOfTerms):
             T-points with its ghosts filled, positive up (``None`` = flat).
         thin_layers: What a layer does where it has no room (``None`` = a layer
             cannot thin out).
+        eddies: The energy budget of the unresolved eddies, from
+            :meth:`with_eddies` (``None`` = no eddy closure).
         bc_type: Boundary condition type.
         scheme: Scheme of the face values in the mass equation.
 
@@ -320,6 +359,7 @@ class MultilayerShallowWater2D(SumOfTerms):
     wind_stress_y: Float[Array, "y x"]
     seabed: Float[Array, "y x"] | None = None
     thin_layers: ThinLayers | None = None
+    eddies: EddyEnergy | None = None
     bc_type: str = eqx.field(static=True, default="periodic")
     scheme: Scheme = eqx.field(static=True, default=UPWIND)
 
@@ -419,9 +459,106 @@ class MultilayerShallowWater2D(SumOfTerms):
                 # h_K = H_K − b, in the lowest layer
                 thickness = thickness.at[-1].add(-model.seabed)
         still = jnp.zeros_like(thickness)
-        return MultilayerSW2DState(
-            thickness=thickness, zonal_velocity=still, meridional_velocity=still
+        flow = {"zonal_velocity": still, "meridional_velocity": still}
+        if model.eddies is None:
+            return MultilayerSW2DState(thickness=thickness, **flow)
+        return MultilayerSW2DEddyState(
+            thickness=thickness, **flow, eddy_energy=jnp.zeros_like(thickness[0])
         )
+
+    def with_eddies(
+        self, *, resolution: ResolutionFunction | None = None, **kwargs: Any
+    ) -> MultilayerShallowWater2D:
+        """The model with an energy budget of the eddies that the grid misses.
+
+        :class:`~sesmax_param.EddyEnergy` flattens the interfaces with a
+        diffusivity that follows from the energy of the eddies, a field the state
+        then carries (:class:`MultilayerSW2DEddyState`). It is built here from the
+        layers, the grid, the coasts, the seabed and the rotation of this model:
+
+        - the deformation wavenumber is that of the first baroclinic mode of the
+          layers at rest, k_d² = (f² + 2βc₁)/c₁²;
+        - the gradient of f that bounds the size of an eddy is |β ŷ − f ∇H / H|,
+          with H the depth of the water at rest.
+
+        These are copies. After a change to the layers or the constants of the model,
+        call this again, or the budget books the energy of the old ones.
+
+        Args:
+            resolution: How much of the closure the grid needs
+                (``None`` = :class:`~sesmax_param.SmoothResolution`).
+            **kwargs: The other settings of :class:`~sesmax_param.EddyEnergy`:
+                ``efficiency``, ``drag``, ``biharmonic_viscosity`` and so on. Give
+                ``dt``, the time step of the run, and step it with
+                ``integrix.march.RK3SSP()`` to keep the energy non-negative.
+
+        Returns:
+            The same model with ``eddies``.
+
+        Raises:
+            ConfigurationError: If the model has one layer, which has no interface
+                to flatten, ``thin_layers``, whose cut layers slope at rest, or
+                coasts in a periodic box, which the viscosity does not have.
+
+        Examples:
+            >>> from sesmax_ocean.swm import MultilayerShallowWater2D
+            >>> model = MultilayerShallowWater2D.create(nx=8, ny=8, bc="wall")
+            >>> eddying = model.with_eddies(efficiency=0.6, dt=600.0)
+            >>> state = eddying.apply_boundary_conditions(eddying.at_rest())
+            >>> float(eddying.vector_field(0.0, state).eddy_energy.max())
+            0.0
+        """
+        if self.consts.num_layers < 2:
+            raise ConfigurationError("with_eddies needs two layers or more")
+        if self.thin_layers is not None:
+            raise ConfigurationError(
+                "with_eddies does not take a model with thin_layers: the interfaces "
+                "of the layers that the seabed cuts slope at rest, and the closure "
+                "would flatten them (sesmax#448)"
+            )
+        if self.mask is not None and self.bc_type == "periodic":
+            raise ConfigurationError(
+                "with_eddies does not take a mask in a periodic box; use bc='wall'"
+            )
+        coriolis, beta = self.f_field, self.consts.coriolis_gradient
+        # c₁ = 1/√Λ₁, of the first baroclinic mode
+        wave_speed = 1.0 / jnp.sqrt(self.modal.eigenvalues[1])
+        depth = self.strat.total_depth
+        if self.seabed is not None:
+            depth = depth - self.seabed
+            # β ŷ − f ∇H / H
+            slope_x, slope_y = (
+                self.ops.interpolate(
+                    self._wrap(
+                        self.ops.difference(depth, axis=axis, src="T", dst=at), at
+                    ),
+                    src=at,
+                    dst="T",
+                )
+                for _, axis, at in _COMPONENTS
+            )
+            square = (coriolis * slope_x / depth) ** 2 + (
+                beta - coriolis * slope_y / depth
+            ) ** 2
+            # the square root has no gradient where f does not change
+            curved = square > 0.0
+            beta = jnp.where(curved, jnp.sqrt(jnp.where(curved, square, 1.0)), 0.0)
+        eddies = EddyEnergy(
+            reduced_gravity=self.strat.g_prime,
+            depth=depth,
+            grid=self.grid,
+            beta=beta,
+            resolution=SmoothResolution() if resolution is None else resolution,
+            wavenumber=deformation_wavenumber(
+                wave_speed, coriolis, beta=self.consts.coriolis_gradient
+            ),
+            velocity=("zonal_velocity", "meridional_velocity"),
+            wall="periodic" if self.bc_type == "periodic" else "closed",
+            seabed=self.seabed,
+            mask=self.mask,
+            **kwargs,
+        )
+        return dataclasses.replace(self, eddies=eddies)
 
     def _mass_tendency(self, h: Any, u: Any, v: Any) -> Any:
         """−∇·(h u), with the boundary condition of h at the edge faces."""
@@ -448,7 +585,8 @@ class MultilayerShallowWater2D(SumOfTerms):
     def terms(self) -> Term:
         """The right-hand side as a sum: dynamics + wind + viscosity + drag.
 
-        With ``thin_layers`` the friction of the thin layers is added.
+        With ``thin_layers`` the friction of the thin layers is added, and with
+        ``eddies`` the closure of the eddies.
 
         Each piece is a property that reads the model's leaves, so a subclass
         replaces one law by overriding one property; ``vector_field`` holds the
@@ -462,9 +600,11 @@ class MultilayerShallowWater2D(SumOfTerms):
         ``terms``, whose leaves repeat the model's.
         """
         terms = TermFn(self.dynamics) + self.wind + self.viscosity + self.drag
-        if self.thin_layers is None:
-            return terms
-        return terms + TermFn(self._film_friction)
+        if self.thin_layers is not None:
+            terms = terms + TermFn(self._film_friction)
+        if self.eddies is not None:
+            terms = terms + self.eddies
+        return terms
 
     def dynamics(
         self, t: float, state: PyTree, args: PyTree | None = None
@@ -551,10 +691,13 @@ class MultilayerShallowWater2D(SumOfTerms):
         zonal_tendency = each(operator.sub, turn_x, slope_x)
         # ∂ₜvₖ = −q̄ₖ (h̄ₖ uₖ)‾ − ∂ᵧPₖ
         meridional_tendency = each(operator.sub, turn_y, slope_y)
-        return MultilayerSW2DState(
-            thickness=thickness_tendency,
-            zonal_velocity=zonal_tendency,
-            meridional_velocity=meridional_tendency,
+        return tendency_of(
+            state,
+            {
+                "thickness": thickness_tendency,
+                "zonal_velocity": zonal_tendency,
+                "meridional_velocity": meridional_tendency,
+            },
         )
 
     @property
@@ -687,9 +830,16 @@ class MultilayerShallowWater2D(SumOfTerms):
         zonal = each(partial(guard_finite, where="RHS du/dt"), zonal)
         meridional = each(partial(guard_finite, where="RHS dv/dt"), meridional)
 
-        return MultilayerSW2DState(
-            thickness=thickness, zonal_velocity=zonal, meridional_velocity=meridional
-        )
+        held = {
+            "thickness": thickness,
+            "zonal_velocity": zonal,
+            "meridional_velocity": meridional,
+        }
+        if self.eddies is not None:
+            held["eddy_energy"] = each(
+                partial(guard_finite, where="RHS de/dt"), tendency.eddy_energy
+            )
+        return dataclasses.replace(tendency, **held)
 
     def apply_boundary_conditions(self, state: PyTree) -> MultilayerSW2DState:
         """The state with the ghost ring of every layer filled.

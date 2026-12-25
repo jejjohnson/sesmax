@@ -107,7 +107,9 @@ With $\mathbf{u} = (u, v)$ the horizontal velocity, $\zeta$ the vorticity, $h$ a
 | Biharmonic | $-\kappa_ 4 \nabla^4 q$ | $\kappa_ 4 > 0$ | `gridax.biharmonic` |
 | Smagorinsky | $\nabla \cdot (2 \nu_ \text{S} \mathbf{E})$ | $C_ \text{S}$ | no |
 | Leith | $\nabla \cdot (\nu_ \text{L} \nabla \zeta)$ | $C_ \text{L}$ | no |
-| Gent–McWilliams | an overturning from the slope of the layers | $\kappa_ \text{GM}$ | no |
+| Gent–McWilliams | $\partial_ t h_ k = \nabla \cdot (\kappa \nabla \eta_ k - \kappa \nabla \eta_ {k+1})$ | $\kappa_ \text{GM} \geq 0$ | `ThicknessDiffusion` (sesmax#446) |
+| Eddy energy | the row above with $\kappa = K(e)$, and a budget of $e$ | $c, c_ d$ | `EddyEnergy` (sesmax#447) |
+| Resolution function | a factor $R(\Delta k_ d)$ on a closure | the scale, $\pi$ | `SmoothResolution`, `StepResolution` (sesmax#445) |
 | Backscatter | a negative viscosity, fed by the energy removed | a rate | no |
 | Learned | $g_ \text{net}(\mathbf{x}; \boldsymbol{\theta})$ | weights | `OperatorTerm` |
 
@@ -187,6 +189,26 @@ The discrete closure has to be a difference of fluxes to keep the two constraint
 ```
 
 with $\dot{u}_ i, \dot{v}_ i$ the tendencies of the closure, $E_ n = \partial_ x u - \partial_ y v$ and $E_ s = \partial_ x v + \partial_ y u$ the two strains, and $\nu$ the viscosity at each point. So the energy falls for any $\nu \geq 0$, which the prototype below checks to rounding, for Smagorinsky and (by the same sum) for any network that outputs $\nu$.
+
+**Flattening the layers.**
+Let $\eta_ k = b + \sum_ {j \geq k} h_ j$ be the height of the interface over layer $k$, over a seabed of height $b$. Thickness diffusion moves $\mathbf{F}_ k = -\kappa \nabla \eta_ k$ through each interface but the surface and the seabed, $\partial_ t h_ k = -\nabla \cdot (\mathbf{F}_ k - \mathbf{F}_ {k+1})$, so a column keeps its water. With the gradient on the faces and the divergence its transpose, the potential energy falls by a sum of squares:
+
+```math
+\frac{\mathrm{d}}{\mathrm{d}t} \sum_{i \in \text{T}} \sum_k \frac{1}{2} g'_k \eta_{k,i}^2 = -\sum_{i \in \text{U}, \text{V}} \sum_{k \geq 2} \kappa_i g'_k (\nabla \eta_k)_i^2
+```
+
+**An energy for the eddies.**
+Instead of losing that energy, `EddyEnergy` keeps it as $e$, the kinetic energy of the unresolved eddies per unit mass of the column ([Jansen et al., 2019](https://doi.org/10.1029/2019MS001750)):
+
+```math
+\partial_t e = \dot{e}_\text{GM} + \dot{e}_{\nu_4} - \frac{c_d}{H} \sqrt{e + \Vert \mathbf{u}_\text{bot} \Vert^2 + U_\text{bg}^2} \, e - \frac{1}{H} \nabla \cdot \left( \sum_k h_k \mathbf{u}_k e - H K_e \nabla e \right)
+```
+
+```math
+K = c \sqrt{2 e} \, \min \left( \Delta, \left( \sqrt{2 e} / \beta \right)^{1/2} \right) R(\Delta k_d)
+```
+
+The paper prints the drag without $1 / H$, which leaves a metre too many. With it, $c_ d = 0.03$ is a decay over 15 days in 4000 m of water when the eddies are weak (decided by the owner on 25 December 2026). The gains come from the fluxes that act on the flow, so the books close to rounding. They hold the work of the closures. The water that the thickness flux moves also carries its own kinetic energy along, which the paper leaves out and so does the term.
 
 **The square root at rest.**
 $\Vert \mathbf{S} \Vert$ has no derivative where the strain is zero. Its gradient is NaN at rest, as measured below, and $\sqrt{\Vert \mathbf{S} \Vert^2 + \epsilon^2}$ fixes it, with $\epsilon$ far below the strains of interest. The same holds for $\Vert \mathbf{u} \Vert$ in quadratic drag, which has this guard today (`safe_speed`).
@@ -577,6 +599,7 @@ SP-4 is about the mechanism only. A prior on a leaf means a parameter and its un
 - Gent, P. R. and McWilliams, J. C. (1990). [Isopycnal mixing in ocean circulation models](https://hdl.handle.net/10.1175/1520-0485(1990)020<0150:IMIOCM>2.0.CO;2). *Journal of Physical Oceanography* 20, 150–155.
 - Griffies, S. M. and Hallberg, R. W. (2000). [Biharmonic friction with a Smagorinsky-like viscosity for use in large-scale eddy-permitting ocean models](https://hdl.handle.net/10.1175/1520-0493(2000)128<2935:BFWASL>2.0.CO;2). *Monthly Weather Review* 128, 2935–2946.
 - Jansen, M. F. and Held, I. M. (2014). [Parameterizing subgrid-scale eddy effects using energetically consistent backscatter](https://doi.org/10.1016/j.ocemod.2014.06.002). *Ocean Modelling* 80, 36–48.
+- Jansen, M. F., Adcroft, A., Khani, S. and Kong, H. (2019). [Toward an energetically consistent, resolution aware parameterization of ocean mesoscale eddies](https://doi.org/10.1029/2019MS001750). *Journal of Advances in Modeling Earth Systems* 11, 2844–2860.
 - Kennedy, M. C. and O'Hagan, A. (2001). [Bayesian calibration of computer models](https://doi.org/10.1111/1467-9868.00294). *Journal of the Royal Statistical Society B* 63, 425–464.
 - Kochkov, D. et al. (2024). [Neural general circulation models for weather and climate](https://doi.org/10.1038/s41586-024-07744-y). *Nature* 632, 1060–1066.
 - Leith, C. E. (1996). [Stochastic models of chaotic systems](https://hdl.handle.net/10.1016/0167-2789(96)00107-8). *Physica D* 98, 481–491.

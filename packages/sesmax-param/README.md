@@ -60,6 +60,7 @@ Most of the numerics belongs to other libraries, and this package only composes 
 - 🔒 **A prior on the leaf**: `with_prior` and `lognormal` wrap a coefficient in a `WithPrior`, which a model unwraps before it computes, and `priors(model)` reads every prior back by the path of its leaf. A leaf without one is fixed.
 - 🧱 **Laws you can swap in one line**: drag, Rayleigh relaxation, harmonic, biharmonic and higher-order diffusion, Smagorinsky and a learned viscosity are `Parameterization` terms, so a model is `dynamics + wind + drag + diffusion`, and a coefficient is a leaf that `jax.grad` reaches.
 - 🌀 **Closures that cannot add energy**: `Smagorinsky` and `LearnedViscosity` build the stress from a non-negative viscosity, so the closure conserves momentum in a periodic box and never adds kinetic energy, whatever `C_S` or the network weights are (tests check both).
+- ⚡ **Eddies that pay their way**: `ThicknessDiffusion` flattens the layers of an ocean model, and `EddyEnergy` books the energy it releases, so the diffusivity follows from a budget that closes to rounding instead of a tuned map.
 - 🧠 **A network as a term**: `NeuralTendency` takes any callable, an Equinox module among them, so its weights are leaves of the model and take a prior like a coefficient does.
 - 🗺️ **Forcing as a few coefficients**: `BasisForcing` is a fixed space-time dictionary times coefficients, with eight `spatial_from_*` constructors over functax's bases, five temporal gates and a separable frame with a Kronecker prior.
 - 📏 **Model error in tendency units**: `ModelError` and `bias` keep their prior in units of the tendency, and `to_vardax` folds the step into the temporal modes, so the coefficients mean the same at any step.
@@ -86,6 +87,8 @@ Most of the numerics belongs to other libraries, and this package only composes 
 | `Hyperviscosity` | $`(-1)^{n+1} \nu_n \nabla^{2n} q`$ | $`\nu_n`$ |
 | `Smagorinsky` | $`\nabla \cdot (2 \nu_\text{S} \mathbf{E})`$, $`\nu_\text{S} = (C_\text{S} \Delta)^2 \Vert \mathbf{S} \Vert`$ | $`C_\text{S}`$ |
 | `LearnedViscosity` | $`\nabla \cdot (2 \nu \mathbf{E})`$, $`\nu = \mathrm{softplus}(g(u, v; \boldsymbol{\theta}))`$ | weights of $`g`$ |
+| `ThicknessDiffusion` | $`\partial_t h_k = \nabla \cdot (\kappa \nabla \eta_k - \kappa \nabla \eta_{k+1})`$, $`\eta_k`$ the interface over layer $`k`$ | $`\kappa`$ |
+| `EddyEnergy` | $`\partial_t e`$ of the eddy energy, and the thickness diffusion with $`\kappa = K(e)`$ | $`c`$, $`c_d`$ |
 | `NeuralTendency` | $`g(\mathbf{x}; \boldsymbol{\theta})`$ | weights of $`g`$ |
 
 where $`\mathbf{E}`$ is the strain-rate tensor with its trace removed. Without a grid a term is pointwise, and on a C-grid it uses gridax's stencils, with a mask for the coast.
@@ -213,7 +216,7 @@ Every name below is public in the module named beside it, and importable from `s
 
 | Module | Symbols | Notes |
 |---|---|---|
-| `sesmax_param.parameterizations` | `Parameterization`, `LinearDrag`, `QuadraticDrag`, `RayleighRelaxation`, `HarmonicDiffusion`, `BiharmonicDiffusion`, `Hyperviscosity`, `Smagorinsky`, `LearnedViscosity`, `NeuralTendency` | Terms that read the state; the same numbers as the operators they replaced in `sesmax_core` |
+| `sesmax_param.parameterizations` | `Parameterization`, `LinearDrag`, `QuadraticDrag`, `RayleighRelaxation`, `HarmonicDiffusion`, `BiharmonicDiffusion`, `Hyperviscosity`, `Smagorinsky`, `LearnedViscosity`, `ThicknessDiffusion`, `EddyEnergy`, `NeuralTendency`, `ResolutionFunction`, `SmoothResolution`, `StepResolution`, `deformation_wavenumber` | Terms that read the state; the same numbers as the operators they replaced in `sesmax_core` |
 | `sesmax_param.basis` | `BasisForcing`, `VectorBasisForcing`, `TransformedForcing`, `SpatialBasis`, `VectorSpatialBasis`, `TemporalBasis`, `control_filter` | A forcing as coefficients times a fixed frame |
 | `sesmax_param.basis` | `ConstantInTime`, `FourierInTime`, `HatInTime`, `PiecewiseConstantInTime`, `GaussianWindowsInTime` | The temporal gates, with fixed frequencies, knots and windows |
 | `sesmax_param.basis` | `spatial_from_rbf`, `spatial_from_spherical_rbf`, `spatial_from_fourier`, `spatial_from_gabor`, `spatial_from_wavelet`, `spatial_from_eof`, `spatial_from_graph_laplacian`, `spatial_from_divfree`, `tile_in_time`, `matern_spectral_density` | Spatial dictionaries over functax's bases, a Matérn prior for the spectral ones, and the lift to a space-time frame |
@@ -287,6 +290,8 @@ uv run poe typecheck  # ty on packages/*/src and scripts
 
 ## 🎓 References
 
+- Gent and McWilliams (1990). [Isopycnal mixing in ocean circulation models](https://hdl.handle.net/10.1175/1520-0485%281990%29020%3C0150:IMIOCM%3E2.0.CO;2). *Journal of Physical Oceanography*.
+- Jansen, Adcroft, Khani and Kong (2019). [Toward an energetically consistent, resolution aware parameterization of ocean mesoscale eddies](https://doi.org/10.1029/2019MS001750). *Journal of Advances in Modeling Earth Systems*.
 - Smagorinsky (1963). [General circulation experiments with the primitive equations](https://doi.org/10.1175/1520-0493%281963%29091%3C0099%3AGCEWTP%3E2.3.CO%3B2). *Monthly Weather Review*.
 - Solin and Särkkä (2020). [Hilbert space methods for reduced-rank Gaussian process regression](https://doi.org/10.1007/s11222-019-09886-w). *Statistics and Computing*.
 

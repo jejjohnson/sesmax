@@ -1,7 +1,8 @@
 """Parameterizations: the terms of a right-hand side that read the state.
 
 Drag, Rayleigh relaxation, diffusion, hyperviscosity, the eddy viscosities
-of momentum (Smagorinsky and a learned one) and a network's tendency, each a
+of momentum (Smagorinsky and a learned one), the thickness diffusion of a layered
+model, the budget of eddy energy that sets it, and a network's tendency, each a
 `Term` of the core whose coefficient is a leaf, so a model is a sum such as
 ``dynamics + wind + drag + diffusion`` and a law is replaced in one line.
 They replace the ``AbstractForcing`` operators of sesmax-core (sesmax#262):
@@ -22,7 +23,15 @@ from sesmax_param._src.parameterizations.damping import (
     RayleighRelaxation,
 )
 from sesmax_param._src.parameterizations.drag import LinearDrag, QuadraticDrag
+from sesmax_param._src.parameterizations.eddy_energy import EddyEnergy
 from sesmax_param._src.parameterizations.learned import NeuralTendency
+from sesmax_param._src.parameterizations.resolution import (
+    ResolutionFunction,
+    SmoothResolution,
+    StepResolution,
+    deformation_wavenumber,
+)
+from sesmax_param._src.parameterizations.thickness import ThicknessDiffusion
 from sesmax_param._src.parameterizations.viscosity import (
     LearnedViscosity,
     Smagorinsky,
@@ -31,6 +40,7 @@ from sesmax_param._src.parameterizations.viscosity import (
 
 __all__ = [
     "BiharmonicDiffusion",
+    "EddyEnergy",
     "HarmonicDiffusion",
     "Hyperviscosity",
     "LearnedViscosity",
@@ -39,5 +49,10 @@ __all__ = [
     "Parameterization",
     "QuadraticDrag",
     "RayleighRelaxation",
+    "ResolutionFunction",
     "Smagorinsky",
+    "SmoothResolution",
+    "StepResolution",
+    "ThicknessDiffusion",
+    "deformation_wavenumber",
 ]

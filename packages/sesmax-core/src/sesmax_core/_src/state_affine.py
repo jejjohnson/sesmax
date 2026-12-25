@@ -35,6 +35,8 @@ SCALE_KIND_RULES: dict[str, Callable[[Scales], tuple[float, float]]] = {
     "height_anomaly": lambda s: (0.0, s.eta),
     "vorticity": lambda s: (0.0, s.vorticity),
     "streamfunction": lambda s: (0.0, s.streamfunction),
+    # an energy per unit mass
+    "energy": lambda s: (0.0, s.U**2),
     # A transported scalar has no scale in ``Scales`` — its amplitude
     # is set by the initial condition, not by the flow — so it is left
     # alone. Declared rather than left unknown so it does not warn.

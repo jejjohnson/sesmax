@@ -19,8 +19,10 @@ out of ``sesmax_core`` (sesmax#261) and the parameterizations:
 - :mod:`sesmax_param.parameterizations`: the terms that read the state, as
   :class:`Parameterization` subclasses: linear and quadratic drag, Rayleigh
   relaxation, harmonic and biharmonic diffusion (sesmax#262), and
-  hyperviscosity of any order (sesmax#106), and the Smagorinsky and learned
-  eddy viscosities of momentum (sesmax#265).
+  hyperviscosity of any order (sesmax#106), the Smagorinsky and learned
+  eddy viscosities of momentum (sesmax#265), the thickness diffusion of a layered
+  model with its resolution functions (sesmax#445, sesmax#446), and the budget of
+  eddy energy that sets it (sesmax#447).
 - :mod:`sesmax_param.priors`: priors on leaves (:func:`with_prior`,
   :func:`lognormal`) and :func:`priors`, which reads them by path
   (sesmax#263).
@@ -75,6 +77,7 @@ from sesmax_param.forcing import (
 from sesmax_param.multiscale import residual
 from sesmax_param.parameterizations import (
     BiharmonicDiffusion,
+    EddyEnergy,
     HarmonicDiffusion,
     Hyperviscosity,
     LearnedViscosity,
@@ -83,7 +86,12 @@ from sesmax_param.parameterizations import (
     Parameterization,
     QuadraticDrag,
     RayleighRelaxation,
+    ResolutionFunction,
     Smagorinsky,
+    SmoothResolution,
+    StepResolution,
+    ThicknessDiffusion,
+    deformation_wavenumber,
 )
 from sesmax_param.priors import (
     Gaussian,
@@ -104,6 +112,7 @@ __all__ = [
     "BiharmonicDiffusion",
     "ConstantInTime",
     "CosineWindowsInTime",
+    "EddyEnergy",
     "FourierInTime",
     "Gaussian",
     "GaussianWindowsInTime",
@@ -121,11 +130,15 @@ __all__ = [
     "PiecewiseConstantInTime",
     "QuadraticDrag",
     "RayleighRelaxation",
+    "ResolutionFunction",
     "SeasonalWindForcing",
     "Smagorinsky",
+    "SmoothResolution",
     "SpatialBasis",
+    "StepResolution",
     "SumForcing",
     "TemporalBasis",
+    "ThicknessDiffusion",
     "TransformedForcing",
     "VectorBasisForcing",
     "VectorSpatialBasis",
@@ -136,6 +149,7 @@ __all__ = [
     "__version__",
     "bias",
     "control_filter",
+    "deformation_wavenumber",
     "flux_series",
     "lognormal",
     "matern_spectral_density",

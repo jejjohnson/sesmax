@@ -15,7 +15,7 @@ from sesmax_core.component import Labelled, Layout
 from sesmax_core.fields import values
 from sesmax_ocean._src.basins.mercator import PLANE_ATTRS, latitude_of, northing
 from sesmax_ocean._src.scenarios.types import Geometry
-from sesmax_ocean._src.swm._shared import POINTS
+from sesmax_ocean._src.swm._shared import points_of
 
 
 #: What each field of a state is, in SI units.
@@ -24,6 +24,7 @@ _FIELDS = {
     "thickness": {"long_name": "layer thickness", "units": "m"},
     "zonal_velocity": {"long_name": "zonal velocity", "units": "m s-1"},
     "meridional_velocity": {"long_name": "meridional velocity", "units": "m s-1"},
+    "eddy_energy": {"long_name": "eddy kinetic energy", "units": "m2 s-2"},
 }
 _LON = {
     "long_name": "longitude",
@@ -128,7 +129,7 @@ def _on_a_grid(model: Any, state: State, geometry: Geometry) -> _Parts:
         # the models on a plane have it on the corners, where their walls are nodes
         points = {"potential_vorticity": "T" if on_sphere else "X"}
     else:
-        points = dict(POINTS)
+        points = points_of(state)
     swm = getattr(model, "swm", model)
     if on_sphere:
         wraps = "x"
