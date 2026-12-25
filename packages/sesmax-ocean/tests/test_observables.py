@@ -156,10 +156,10 @@ def test_the_currents_of_a_sea_level_are_its_slopes() -> None:
         for name, axis, sign in (("u", 0, -1.0), ("v", 1, 1.0)):
             here = nodes(shown[name].loc)
             slope = -(here[axis] - (2.5e5, 3.0e5)[axis]) / width**2 * eddy(*here)
-            # the ghost nodes have no neighbour to take a slope with
-            inside = np.s_[1:-1, 1:-1]
+            # up to the open edges, but for the faces beyond the ghost nodes
+            faces = np.s_[:-1, :-1]
             np.testing.assert_allclose(
-                shown[name].data[inside], (sign * factor * slope)[inside], atol=2e-4
+                shown[name].data[faces], (sign * factor * slope)[faces], atol=2e-4
             )
         assert float(jnp.abs(shown["u"].data).max()) > 0.1
 

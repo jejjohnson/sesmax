@@ -387,6 +387,10 @@ def test_a_current_needs_a_field_with_a_slope_and_a_name() -> None:
         optimal_interpolation(seen, rough, slopes=geostrophic_slopes(1e-4), **settings)
     with pytest.raises(ValueError, match="slopes"):
         optimal_interpolation(seen, _gaussian(), **settings)
+    with pytest.raises(ValueError, match="1 coordinates"):
+        optimal_interpolation(
+            seen[0], _gaussian(), **{**settings, "places": [[0.0], [1.0]]}
+        )
 
 
 def test_a_row_that_does_not_count_may_hold_anything() -> None:
@@ -577,6 +581,35 @@ def test_dynamic_interpolation_is_the_estimate_of_a_linear_model() -> None:
     np.testing.assert_allclose(
         variance.ravel(), np.einsum("nk,kl,nl->n", modes, spread, modes), rtol=1e-8
     )
+
+
+def test_the_variance_takes_a_state_in_single_precision() -> None:
+    """Points in double with an error of 1 mm on modes of 1 m."""
+    draw = np.random.default_rng(0)
+    nodes = np.arange(60)
+    modes = np.cos(np.pi * np.outer(nodes + 0.5, np.arange(20)) / 60.0)
+    rows = draw.integers(0, 60, 80)
+    values = (modes @ draw.normal(size=20))[rows]
+
+    def variance_in(precision: Any) -> Any:
+        _, variance = dynamic_interpolation(
+            _Growth(rate=1.0),
+            jnp.zeros((2, 60), precision),
+            modes,
+            np.ones(20),
+            lambda x: x[0][rows],
+            values,
+            1e-6 * np.eye(80),
+            reference=0,
+            dt=1.0,
+            fade=10.0,
+            return_variance=True,
+        )
+        return variance
+
+    fine = variance_in(jnp.float64)
+    np.testing.assert_allclose(variance_in(jnp.float32), fine, rtol=1e-3)
+    assert float(fine.min()) > 0.0
 
 
 def test_dynamic_interpolation_refuses_a_time_that_is_not_there() -> None:

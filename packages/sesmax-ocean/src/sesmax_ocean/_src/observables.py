@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 import einx
+import jax.numpy as jnp
 import paramax
 from geophysix.constants import STANDARD
 from gridax import CField, ssh_to_streamfn
@@ -15,7 +16,6 @@ from sesmax_core.component import Observable
 from sesmax_core.fields import values
 from sesmax_ocean._src.qg.baroclinic import BaroclinicQG
 from sesmax_ocean._src.qg.barotropic import BarotropicQG
-from sesmax_ocean._src.qg.geostrophic import geostrophic_velocity
 from sesmax_ocean._src.qg.reparameterized import ReparameterizedQG
 from sesmax_ocean._src.qg.sea_level import SeaLevelQG
 from sesmax_ocean._src.spherical.qg import SphericalQG
@@ -156,7 +156,14 @@ def _sea_level(model: SeaLevelQG) -> dict[str, Callable[[PyTree], CField]]:
             box.consts.coriolis_parameter,
             box.strat.g_prime[0],
         )
-        return geostrophic_velocity(streamfunction, box.ops)
+        # water crosses the edges, so the slopes along them count too, unlike in
+        # `geostrophic_velocity`, whose box has walls. A face next to land is dry
+        rise = jnp.diff(streamfunction, axis=0) / box.grid.spacing("y")
+        climb = jnp.diff(streamfunction, axis=1) / box.grid.spacing("x")
+        # the last faces lie beyond the ghost nodes, and take the value before them
+        return -jnp.pad(rise, ((0, 1), (0, 0)), "edge"), jnp.pad(
+            climb, ((0, 0), (0, 1)), "edge"
+        )
 
     return {
         "ssh": _located(lambda state: values(state.sea_level), "T"),
