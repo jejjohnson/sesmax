@@ -619,7 +619,7 @@ Counted at sesmax `a34e46c`: 6,992 lines of source, 497 test functions in 37 fil
 | a seabed under the shallow-water models | built | `seabed=` (sesmax#465) |
 | layers that thin out over a shelf | built | `thin_layers=` (sesmax#448) |
 | four scenarios on real basins | built | sesmax#115; the run configs are sesmax#226 |
-| four basin bundles, with `sesmax-ocean data` and DVC | the North Atlantic is real, made by geotoolz; the DVC stages of the others write placeholders (sesmax#225) | `sesmax_ocean.basins` |
+| four basin bundles, with `sesmax-ocean data` and DVC | built from real data by geotoolz (sesmax#225) | `sesmax_ocean.basins` |
 | the resolution checks, `check_pv_inversion`, `check_static_stability` | merged | `sesmax_ocean.resolution`, `sesmax_ocean.checks` |
 | the metrics of one state | merged | `sesmax_ocean.eval` |
 | reduced-order forcings for SSH, SST, SSS and currents | merged | `sesmax_ocean.forcing` |

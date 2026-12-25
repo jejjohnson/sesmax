@@ -47,7 +47,7 @@ discretization: {kind: mesh, coast: 2.0e4, offshore: 4.0e4, band: 2.0e5}
 | `discretization.offshore` | the length away from it, `coast` times 2, 4, …; the same as `coast` unless given |
 | `discretization.band` | how far from the coast the finer edges reach (m), needed with `offshore` |
 
-A run on a mesh starts at rest and has no dimensionless form or `scheme`. The coast of a real basin is the line where the depth of its bundle crosses `scenario.grid.coast_depth`, islands included. Straits and headlands narrower than one and a half edges are left out, and so are the smallest islands. The curl of the wind is read at the vertices. A snapshot has one value per vertex, along `x`; the positions and the triangles are those of `build_ocean_run(spec).model.mesh`, which the spec alone decides.
+A run on a mesh starts at rest and has no dimensionless form or `scheme`. The coast of a real basin is the line where the depth of its bundle crosses `scenario.grid.coast_depth`, islands included. Straits and headlands narrower than one and a half edges are left out, and so are the smallest islands. The curl of the wind is read at the vertices. A snapshot has one value per vertex, and [its positions and the triangles](io.md#what-a-store-says) beside it.
 
 ## Real basins
 
@@ -67,7 +67,7 @@ The shallow-water models (`nonlinear_swm`, `multilayer_nonlinear_swm`, `spherica
 
 ## Run configs
 
-The eight run configs of somax, and some of sesmax's own, are in `packages/sesmax-ocean/configs/`. The initial state of each, and its state after 20 steps, are held to stored reference arrays at a relative 1e-12 in float64 (`packages/sesmax-ocean/tests/scenarios/test_reference.py`). `doublegyre_bt_qg_mesh` is a small run on a mesh, 90 days on some 2 200 vertices, held to the model on a grid instead (`packages/sesmax-ocean/tests/qg/test_mesh.py`).
+The eight run configs of somax, and some of sesmax's own, are in `packages/sesmax-ocean/configs/`. The initial state of each, and its state after 20 steps, are held to stored reference arrays at a relative 1e-12 in float64 (`packages/sesmax-ocean/tests/scenarios/test_reference.py`). `doublegyre_bt_qg_mesh` is a small run on a mesh, 90 days on some 2 200 vertices, held to the model on a grid instead (`packages/sesmax-ocean/tests/qg/test_mesh.py`). The configs of the real basins have no reference arrays: a slow test takes the first steps of each on a placeholder. Run `southern_ocean_swm` in double precision (`JAX_ENABLE_X64=1`): in single precision the rounding of the thickness leaves speckle in the sea level.
 
 Some things differ from somax:
 
