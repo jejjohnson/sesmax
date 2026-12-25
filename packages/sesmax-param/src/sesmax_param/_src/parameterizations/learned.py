@@ -26,25 +26,6 @@ def _points(points: tuple[str, ...], fields: tuple[str, ...]) -> tuple[str, ...]
     return points * len(fields) if len(points) == 1 else points
 
 
-def _zero_walls(y: Array, at: str) -> Array:
-    """Zero the faces of a closed box that sit on its walls.
-
-    With the ghost ring zero, the west, south and bottom wall faces are
-    already zero (index 0); the east, north and top ones are the last
-    interior index, ``-2``, of the axis the point is staggered along.
-    """
-    if at in ("U", "X"):
-        # u[..., j, Nx-2] = 0   (east wall)
-        y = y.at[..., -2].set(0.0)
-    if at in ("V", "X"):
-        # v[..., Ny-2, i] = 0   (north wall)
-        y = y.at[..., -2, :].set(0.0)
-    if at == "W":
-        # w[Nz-2, j, i] = 0   (top wall)
-        y = y.at[..., -2, :, :].set(0.0)
-    return y
-
-
 class NeuralTendency(Parameterization):
     """A network's tendency ``g(x; θ)`` of the named fields of the state.
 
@@ -187,7 +168,11 @@ class NeuralTendency(Parameterization):
             # zero ghost ring   (C_out, *grid)
             y = interior(gridax.interior(y, self.grid), y)
             # zero wall faces   (*grid) each
-            y = [_zero_walls(yc, a) for yc, a in zip(y, at_out, strict=True)]
+            still = gridax.BC.wall_tendency(*self.grid.axes)
+            y = [
+                gridax.fill_ghosts(yc, self.grid, still, stagger=a)
+                for yc, a in zip(y, at_out, strict=True)
+            ]
         if self.mask is not None:
             # y_c = 0 at the dry points of its location   (*grid) each
             y = [

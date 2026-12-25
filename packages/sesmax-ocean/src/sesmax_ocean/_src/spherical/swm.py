@@ -447,20 +447,22 @@ class SphericalSWM(SumOfTerms):
     ) -> SphericalSWMState:
         """The tendency: the sum :attr:`terms`, held at the walls."""
         tendency = self.terms(t, state, args)
-
-        def hold(dv: Float[Array, "y x"]) -> Float[Array, "y x"]:
-            # Hold the constrained rows fixed. ``apply_boundary_conditions``
-            # zeroes the wall-normal v before each evaluation, but the
-            # integrator projects only the RHS *input* (the returned and
-            # saved states are not projected), so a nonzero ∂ₜv on those
-            # rows would accumulate there and the snapshots would show
-            # through-flow at a wall the model says is closed.
-            return dv.at[0, :].set(0.0).at[-2, :].set(0.0).at[-1, :].set(0.0)
-
+        # Hold the constrained rows fixed. ``apply_boundary_conditions``
+        # zeroes the wall-normal v before each evaluation, but the
+        # integrator projects only the RHS *input* (the returned and
+        # saved states are not projected), so a nonzero ∂ₜv on those
+        # rows would accumulate there and the snapshots would show
+        # through-flow at a wall the model says is closed.
+        meridional = fill_ghosts(
+            tendency.meridional_velocity,
+            self.grid,
+            BC.wall_tendency("y"),
+            stagger="V",
+        )
         return SphericalSWMState(
             thickness=tendency.thickness,
             zonal_velocity=tendency.zonal_velocity,
-            meridional_velocity=each(hold, tendency.meridional_velocity),
+            meridional_velocity=meridional,
         )
 
     def apply_boundary_conditions(self, state: PyTree) -> SphericalSWMState:

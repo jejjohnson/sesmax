@@ -64,9 +64,8 @@ def hold_walls(
 
     The integrator applies the boundary conditions to the input of a
     tendency, not to the state it returns, so a tendency on a wall face would
-    add up there (sesmax#202). gridax's wall fill sets the normal velocity on
-    the wall faces to zero; it leaves every interior value as it is, and
-    fills the outermost ghost face, which is refilled before every tendency.
+    add up there (sesmax#202). gridax writes zero on the wall faces and in the
+    ghost beyond them, and leaves every other value as it is.
 
     Args:
         du: The tendency of ``u``, at U.
@@ -79,7 +78,7 @@ def hold_walls(
     """
     if bc_type != "wall":
         return du, dv
-    walls = BC.wall_normal()
+    walls = BC.wall_tendency()
     return (
         fill_ghosts(du, grid, walls, stagger="U"),
         fill_ghosts(dv, grid, walls, stagger="V"),
