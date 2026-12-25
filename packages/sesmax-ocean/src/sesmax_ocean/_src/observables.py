@@ -158,8 +158,8 @@ def _sea_level(model: SeaLevelQG) -> dict[str, Callable[[PyTree], CField]]:
         )
         # water crosses the edges, so the slopes along them count too, unlike in
         # `geostrophic_velocity`, whose box has walls. A face next to land is dry
-        rise = jnp.diff(streamfunction, axis=0) / box.grid.spacing("y")
-        climb = jnp.diff(streamfunction, axis=1) / box.grid.spacing("x")
+        rise = (streamfunction[1:] - streamfunction[:-1]) / box.grid.spacing("y")
+        climb = (streamfunction[:, 1:] - streamfunction[:, :-1]) / box.grid.spacing("x")
         # the last faces lie beyond the ghost nodes, and take the value before them
         return -jnp.pad(rise, ((0, 1), (0, 0)), "edge"), jnp.pad(
             climb, ((0, 0), (0, 1)), "edge"
