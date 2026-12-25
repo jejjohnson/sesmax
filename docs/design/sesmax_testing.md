@@ -185,7 +185,7 @@ What was missing went upstream, before the step here that needed it, and is rele
 - **An observed order of convergence**, $p = \log_ 2 (e(\Delta) / e(\Delta / 2))$ over a sequence of refinements, in `pipekit_array.testing`.
 - **A measurement next to each assertion**, in `pipekit_array.testing`. Every check there raises, so a notebook has nothing to print. A twin that returns the value and the tolerance, called by the assertion, settles ST-1 upstream.
 
-One candidate was not a gap. `hold_walls` of `sesmax-ocean`, which the toys need too (sesmax#202), is what `gridax.fill_ghosts(tendency, grid, BC.wall_normal(), stagger="U")` already does: the same wall faces are zero and the interior is identical (measured with gridax 0.3.2). So sesmax#202 tries gridax first. The ghost beyond the wall differs: `BC.wall_normal()` puts the mirrored flow there, and `BC.wall_tendency()`, released in gridax 0.4.9, zero, which is what `sesmax-ocean` uses.
+One candidate was not a gap. `hold_walls` of `sesmax-ocean`, which the toys need too (sesmax#202), is what `gridax.fill_ghosts(tendency, grid, BC.wall_normal(), stagger="U")` already does: the same wall faces are zero and the interior is identical (measured with gridax 0.3.2). So sesmax#202 tries gridax first. The ghost beyond the wall differs: `BC.wall_normal()` puts the mirrored flow there, and `BC.wall_tendency()`, released in gridax 0.4.9, zero, which is what `sesmax-ocean`, the toys and the network term of `sesmax-param` use.
 
 What stays here is small: the toys; `Case`, which says how to flatten a model's state, where its ghosts are and what its invariants are; `Report`; and one function per check that turns a `Case` into the arguments of the check upstream.
 

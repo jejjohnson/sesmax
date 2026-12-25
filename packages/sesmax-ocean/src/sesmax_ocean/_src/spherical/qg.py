@@ -16,6 +16,7 @@ from geophysix.earth import SPHERE
 from gridax import (
     BC,
     CField,
+    Constant,
     Dirichlet,
     GridOps,
     Mask2D,
@@ -42,7 +43,7 @@ from sesmax_core import (
     TermFn,
     as_parameter,
 )
-from sesmax_core.fields import each, placed, values
+from sesmax_core.fields import placed, values
 from sesmax_core.forcing import ConstantForcing, ForcingTerm, add_to
 from sesmax_core.validation import require_non_negative, require_positive
 from sesmax_ocean._src.spherical._geometry import (
@@ -58,6 +59,8 @@ from sesmax_ocean._src.terms import BottomDrag, LateralViscosity, SumOfTerms
 # the last cell centre and its ghost.
 _STREAMFUNCTION = BC(x=Periodic(), y=Dirichlet(0.0))
 _WRAP = BC(x=Periodic())
+#: The tendency of the vorticity on the polar rows, which hold still.
+_STILL = BC(y=Constant(0.0))
 # No flux of vorticity through the walls.
 _FLAT = BC(x=Periodic(), y=Neumann())
 
@@ -467,18 +470,13 @@ class SphericalQG(SumOfTerms):
         self, t: float, state: PyTree, args: PyTree | None = None
     ) -> SphericalQGState:
         """The tendency of the vorticity, the sum :attr:`terms`."""
-
-        def hold(dq_dt: Float[Array, "y x"]) -> Float[Array, "y x"]:
-            # Same reason as the shallow-water model: the polar rows carry
-            # a Dirichlet condition that the integrator does not reapply to
-            # the returned state, so the tendency there has to be zero for
-            # the condition to survive a step.
-            return dq_dt.at[0, :].set(0.0).at[-1, :].set(0.0)
-
+        # Same reason as the shallow-water model: the polar rows carry
+        # a Dirichlet condition that the integrator does not reapply to
+        # the returned state, so the tendency there has to be zero for
+        # the condition to survive a step.
+        tendency = self.terms(t, state, args).potential_vorticity
         return SphericalQGState(
-            potential_vorticity=each(
-                hold, self.terms(t, state, args).potential_vorticity
-            )
+            potential_vorticity=fill_ghosts(tendency, self.grid, _STILL, stagger="T")
         )
 
     def apply_boundary_conditions(self, state: PyTree) -> SphericalQGState:
