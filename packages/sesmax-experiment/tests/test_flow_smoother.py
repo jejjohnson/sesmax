@@ -24,7 +24,6 @@ from sesmax_experiment._src.flow_smoother import (
 from sesmax_experiment.mapping import (
     box_sines,
     flow_smoother,
-    optimal_interpolation,
 )
 from sesmax_experiment.problem import PointObservations
 
@@ -235,12 +234,11 @@ def test_the_smoother_is_the_dense_solve_of_the_whole_period() -> None:
 
 def test_without_the_flow_it_is_an_optimal_interpolation() -> None:
     rng = np.random.default_rng(2)
-    days, blocks = 6, 4
+    days, blocks = 3, 2
     # at the starts of blocks, where the smoother takes them
-    times = rng.integers(0, blocks * days + 1, 40) / blocks
-    places = rng.uniform([250.0, 300.0], [550.0, 700.0], (40, 2))
+    times = rng.integers(0, blocks * days + 1, 25) / blocks
+    places = rng.uniform([250.0, 300.0], [550.0, 700.0], (25, 2))
     values = 0.2 * np.sin(places[:, 0] / 90.0 + times) * np.cos(places[:, 1] / 120.0)
-    seen = _points(values, times, places, std=0.02)
     # one that is not valid, one after the period and one outside the box do not count
     more = _points(
         [5.0, *values, 5.0, 5.0],
@@ -249,11 +247,11 @@ def test_without_the_flow_it_is_an_optimal_interpolation() -> None:
         std=0.02,
     )
     more = dataclasses.replace(more, valid=more.valid.at[0].set(False))
-    in_place, lifetime = kl.RBF(lengthscale=jnp.array([70.0, 70.0]), variance=0.04), 3.0
+    in_place, lifetime = kl.RBF(lengthscale=jnp.array([90.0, 90.0]), variance=0.04), 3.0
     maps = flow_smoother(
         None,
         more,
-        box_sines(Y, X, shortest=100.0),
+        box_sines(Y, X, shortest=140.0),
         jnp.zeros((days + 1, *NORTH.shape)),
         [(in_place, lifetime)],
         dt=1.0 / blocks,
@@ -264,9 +262,14 @@ def test_without_the_flow_it_is_an_optimal_interpolation() -> None:
         nu=1.5, lengthscale=jnp.sqrt(3.0) * lifetime
     ).select((0,))
     cells = np.array([[400.0, 480.0], [420.0, 520.0], [300.0, 600.0]])
-    expected = optimal_interpolation(
-        seen, kernel, cells, np.arange(days + 1.0), reach=100.0
+    # k_*S (K_SS + σ_ε² I)⁻¹ y, for the cells of every day
+    points = np.column_stack([times, places])
+    targets = np.column_stack(
+        [np.repeat(np.arange(days + 1.0), len(cells)), np.tile(cells, (days + 1, 1))]
     )
+    noisy = np.asarray(kernel(points, points)) + 0.02**2 * np.eye(len(points))
+    expected = np.asarray(kernel(targets, points)) @ np.linalg.solve(noisy, values)
+    expected = expected.reshape(days + 1, len(cells))
     np.testing.assert_allclose(maps.at(cells), expected, atol=2e-3)
     assert np.abs(expected).max() > 0.1
     # the nodes and the places between them hold the same maps

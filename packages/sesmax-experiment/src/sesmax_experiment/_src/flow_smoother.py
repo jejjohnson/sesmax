@@ -85,6 +85,7 @@ class BoxSines(eqx.Module):
         """k_y and k_x of each sine, in radians per unit of length."""
         return jnp.pi * self.orders / jnp.stack(self.sides)
 
+    @eqx.filter_jit
     def at(self, places: Float[Array, "point 2"]) -> Float[Array, "point mode"]:
         """The sines at places (y, x)."""
         along = []
@@ -168,6 +169,7 @@ class FlowMaps(eqx.Module):
     amplitudes: Float[Array, "map mode"]
     edges: Float[Array, "map y x"]
 
+    @eqx.filter_jit
     def on_nodes(self) -> Float[Array, "map y x"]:
         """The maps on the nodes."""
         inside = einx.dot(
@@ -175,6 +177,7 @@ class FlowMaps(eqx.Module):
         )
         return self.edges + inside.reshape(self.edges.shape)
 
+    @eqx.filter_jit
     def at(self, places: Float[Array, "place 2"]) -> Float[Array, "map place"]:
         """The maps at places (y, x) in the box: the sines there, and L on lines."""
         places = jnp.asarray(places, self.edges.dtype)
@@ -331,6 +334,7 @@ class _Seen(eqx.Module):
     variance: Float[Array, "block point"]
 
 
+@eqx.filter_jit
 def _read_nodes(
     sines: BoxSines, places: Float[Array, "point 2"], fields: Float[Array, "*map y x"]
 ) -> Float[Array, "*map point"]:
@@ -341,6 +345,7 @@ def _read_nodes(
     return plan(fields.reshape(*fields.shape[:-2], -1))
 
 
+@eqx.filter_jit
 def _amplitude_process(
     sines: BoxSines, scales: Sequence[tuple[kl.AbstractKernel, float]]
 ) -> tuple[Float[Array, " mode"], Float[Array, " mode"]]:
@@ -355,6 +360,7 @@ def _amplitude_process(
     return variance, jnp.sqrt(curvature / variance)
 
 
+@eqx.filter_jit
 def _faded_edges(
     sines: BoxSines, maps: Float[Array, "map y x"], fade: float
 ) -> Float[Array, "map y x"]:
@@ -423,7 +429,7 @@ def _by_block(
             variance=jnp.where(some, variance[rows], 1.0),
         )
 
-    return jax.vmap(of_one)(edges, index, some)
+    return eqx.filter_jit(jax.vmap(of_one))(edges, index, some)
 
 
 @eqx.filter_jit
