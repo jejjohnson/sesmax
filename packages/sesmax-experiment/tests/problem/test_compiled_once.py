@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from typing import Any, ClassVar
 
 import diffrax as dfx
@@ -77,3 +78,28 @@ def test_windows_of_one_shape_compile_once(method: Any) -> None:
         mean = (values[0] + powers @ values / 0.5**2) / precision
         np.testing.assert_allclose(found.estimate["state"], mean, rtol=1e-6)
         np.testing.assert_allclose(jnp.diag(found.covariance), 1.0 / precision)
+
+
+@pytest.mark.parametrize(
+    "method",
+    [
+        Minimise(optx.BFGS(rtol=1e-8, atol=1e-8)),
+        LeastSquares(optx.LevenbergMarquardt(rtol=1e-8, atol=1e-8)),
+    ],
+    ids=["minimise", "least squares"],
+)
+def test_the_control_is_the_same_inside_a_jit_and_outside(method: Any) -> None:
+    """A jit sorts the keys of a dict, and here "state" comes before "rate"."""
+    with jax.enable_x64(True):
+        values = 2.0 * 0.8 ** np.arange(1, 5)[:, None] * np.ones((1, 3))
+        problem = _window(values)
+        priors = {"state": problem.unknowns["state"], "rate": Gaussian(0.9, 0.1)}
+        problem = dataclasses.replace(problem, unknowns=priors)
+        assert list(problem.unknowns) == ["state", "rate"]
+        found = estimate(problem, method=method)
+        np.testing.assert_allclose(problem.cost(found.white), found.cost_end)
+        decoded = problem.decode(found.white)
+        np.testing.assert_allclose(decoded["state"], found.estimate["state"])
+        spread = problem.unknown_covariance(found.white, found.covariance)
+        assert spread["state"].shape == (3, 3)
+        assert spread["rate"].shape == (1, 1)

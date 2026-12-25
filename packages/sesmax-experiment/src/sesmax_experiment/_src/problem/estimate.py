@@ -322,7 +322,8 @@ def estimate(problem: Problem, *, method: EstimationMethod) -> EstimateResult:
 
     ``Minimise`` and ``LeastSquares`` compile once for all problems of the same shapes
     and settings, such as the windows of a year. Pad the observations of the windows
-    to one length for that (``PointObservations.valid``), and give them the same
+    to one length for that (``PointObservations.valid``), count the time from the start
+    of each window, since a ``TimeWindow`` is a setting, and give them the same
     functions, not a new ``lambda`` each time.
 
     Args:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections import OrderedDict
 from collections.abc import Callable, Mapping, Sequence
 from itertools import pairwise
 from typing import Any, Protocol, runtime_checkable
@@ -568,6 +569,17 @@ def default_priors(
     return merged
 
 
+def _in_order(
+    unknowns: Mapping[str, Unknown] | None,
+) -> OrderedDict[str, Unknown] | None:
+    """The unknowns in a mapping whose order a ``jit`` keeps.
+
+    It hands a plain dict back with its keys sorted, and the blocks of the control
+    would then be in another order inside a compiled method than outside it.
+    """
+    return None if unknowns is None else OrderedDict(unknowns)
+
+
 class Problem(eqx.Module):
     """What is known, what is unknown and how well.
 
@@ -643,7 +655,9 @@ class Problem(eqx.Module):
         | Sequence[Observations | PointObservations]
         | None
     )
-    unknowns: Mapping[str, Unknown] | None = None
+    unknowns: Mapping[str, Unknown] | None = eqx.field(
+        default=None, converter=_in_order
+    )
     adjoint: Any = eqx.field(static=True, default=dfx.RecursiveCheckpointAdjoint())
 
     def __check_init__(self) -> None:
