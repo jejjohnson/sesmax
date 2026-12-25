@@ -33,6 +33,7 @@ from sesmax_core.validation import (
     require_positive,
 )
 from sesmax_ocean._src.errors import ConfigurationError
+from sesmax_ocean._src.qg.coast import CoastInversion
 from sesmax_ocean._src.resolution import (
     check_deformation_radius,
     check_munk_width,
@@ -143,6 +144,8 @@ class ReparameterizedQG(SumOfTerms):
     Attributes:
         swm: The underlying multilayer shallow water model.
         poisson_bc: Spectral solver BC type for Helmholtz.
+        coast: The inversion with p = 0 on the coasts of the mask, islands included,
+            or ``None`` if it has no land inside the walls.
 
     Examples:
         A three-layer double gyre: the state it steps is the shallow-water one,
@@ -170,6 +173,7 @@ class ReparameterizedQG(SumOfTerms):
 
     swm: MultilayerShallowWater2D
     poisson_bc: str = eqx.field(static=True, default="dst")
+    coast: CoastInversion | None = None
 
     # --- Delegate properties for convenience ---
     @property
@@ -222,13 +226,16 @@ class ReparameterizedQG(SumOfTerms):
         # q̃ = C_lm q
         modal_vorticity = self.modal.to_modal(q)
         # (∇² − f₀² λₘ) p̃ₘ = q̃ₘ
-        modal_pressure = pv_inversion(
-            modal_vorticity,
-            self.grid.spacing("x"),
-            self.grid.spacing("y"),
-            lambda_=self.helmholtz_lambdas,
-            bc=self.poisson_bc,
-        )
+        if self.coast is not None:
+            modal_pressure = self.coast(modal_vorticity, self.helmholtz_lambdas)
+        else:
+            modal_pressure = pv_inversion(
+                modal_vorticity,
+                self.grid.spacing("x"),
+                self.grid.spacing("y"),
+                lambda_=self.helmholtz_lambdas,
+                bc=self.poisson_bc,
+            )
         # p = C_ml p̃
         pressure = self.modal.to_layer(modal_pressure)
         # p = 0 on the ghost ring
@@ -603,13 +610,18 @@ class ReparameterizedQG(SumOfTerms):
             bc: Boundary condition type (must be ``"wall"``).
             scheme: Scheme of the face values in the mass equation.
             poisson_bc: Spectral solver BC type for Helmholtz.
-            mask: Optional Arakawa C-grid mask (``None`` = all-ocean).
+            mask: Optional Arakawa C-grid mask (``None`` = all-ocean). Its coasts are
+                walls: p = 0 on each corner that touches a dry cell. The inversion is
+                factorised for them here, for this ``f₀`` and stratification, so call
+                ``create`` outside a transformation and differentiate the leaves of the
+                model.
 
         Returns:
             A ``ReparameterizedQG`` model instance.
 
         Raises:
-            ConfigurationError: If ``bc`` is not ``"wall"``.
+            ConfigurationError: If ``bc`` is not ``"wall"``, or the mask has land and
+                ``poisson_bc`` is not ``"dst"``.
 
         Examples:
             >>> from sesmax_ocean.qg import ReparameterizedQG
@@ -655,7 +667,12 @@ class ReparameterizedQG(SumOfTerms):
             mask=mask,
         )
 
+        coast = CoastInversion.of_modes(
+            mask, swm.grid, swm.modal, coriolis_parameter, poisson_bc
+        )
+
         return ReparameterizedQG(
             swm=swm,
             poisson_bc=poisson_bc,
+            coast=coast,
         )

@@ -33,10 +33,10 @@ LAYERS = {"H": [500.0, 3500.0], "g_prime": [9.81, 0.025]}
 THICK = {"H": [1000.0, 3000.0], "g_prime": [9.81, 0.025]}
 LAYERED = {"multilayer_nonlinear_swm", "multilayer_qg", "reparam_multilayer_qg"}
 PERIODIC = {"multilayer_nonlinear_swm", "nonlinear_swm"}
-#: These say that they get the coast wrong, which one test looks for.
-LEAKY = {"barotropic_qg", "reparam_multilayer_qg", "spherical_qg"}
+#: This one says that it gets the coast wrong, which one test looks for.
+LEAKY = {"spherical_qg"}
 #: These have a flat bottom.
-FLAT = LEAKY | {"multilayer_qg"}
+FLAT = {"barotropic_qg", "multilayer_qg", "reparam_multilayer_qg", "spherical_qg"}
 pytestmark = pytest.mark.filterwarnings("ignore:.*the land of a real:UserWarning")
 PAIRS = [(basin, model) for basin in BASINS for model in compatible_models(basin)]
 
