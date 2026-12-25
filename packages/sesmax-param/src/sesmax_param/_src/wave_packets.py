@@ -339,6 +339,30 @@ class _Envelopes(eqx.Module):
         )
 
 
+class _Tapers(eqx.Module):
+    """σ_c ∏_d w((x_d − c_d)/h), for one wavelength."""
+
+    centers: Float[Array, "location 2"]
+    half_width: Float[Array, ""]
+    std: Float[Array, " location"]
+
+    def __call__(self, point: Float[Array, " 3"]) -> Float[Array, " location"]:
+        """The tapers at one point (t, y, x)."""
+        apart = (point[1:] - self.centers) / self.half_width
+        return self.std * jnp.prod(raised_cosine(apart), axis=-1)
+
+
+class _Windows(eqx.Module):
+    """w((t − t_k)/τ), for one lifetime."""
+
+    lifetime: Float[Array, ""]
+    times: Float[Array, " window"]
+
+    def __call__(self, point: Float[Array, " 3"]) -> Float[Array, " window"]:
+        """The windows at one point (t, y, x)."""
+        return raised_cosine((point[0] - self.times) / self.lifetime)
+
+
 def wave_packet_covariance(
     domain: Domain,
     *,
@@ -375,8 +399,10 @@ def wave_packet_covariance(
     a field near the end has one window less over it and a prior variance about a sixth
     smaller. Give a ``duration`` one lifetime longer where that matters.
 
-    The cost of a call grows with the number of windows, so build one covariance per
-    window of a long series, with its ``start`` and ``duration``.
+    With one lifetime per wavelength the sum over c and k is a product of a sum over
+    places and one over windows, so the features are P + K and not P K. The cost of a
+    call still grows with the number of windows, so build one covariance per window of
+    a long series, with its ``start`` and ``duration``.
 
     To fit σ and τ by gradient, give ``shortest``: the number of windows depends on
     the shortest lifetime, which has no value inside ``jit`` or ``grad``. The windows
@@ -459,12 +485,21 @@ def wave_packet_covariance(
                 "wave_packet_covariance: a lifetime is below `shortest`",
             )
         waves = _Waves(jnp.asarray(_wavevectors(wavelength, directions)))
+        sizes = _per_atom(std(wavelength, places), len(places), 1)
+        times = jnp.asarray(_window_centers(start, duration, least))
+        if lifetimes.ndim == 0:
+            tapers = _Tapers(places, jnp.asarray(half_width), sizes)
+            return (
+                kl.FeatureKernel(waves)
+                * kl.FeatureKernel(tapers)
+                * kl.FeatureKernel(_Windows(lifetimes, times))
+            )
         envelopes = _Envelopes(
             centers=places,
             half_width=jnp.asarray(half_width),
-            std=_per_atom(std(wavelength, places), len(places), 1),
+            std=sizes,
             lifetimes=_per_atom(lifetimes, len(places), 1),
-            times=jnp.asarray(_window_centers(start, duration, least)),
+            times=times,
         )
         return kl.FeatureKernel(waves) * kl.FeatureKernel(envelopes)
 
