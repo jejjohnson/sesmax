@@ -10,6 +10,8 @@ windows, and :func:`blend_windows` joins windows that overlap into one series.
 :func:`dynamic_interpolation` fits the map at one time that a model carries to the
 points before and after it, with an :func:`unresolved_covariance` for what the model
 leaves out, and :func:`blend_places` joins such maps around several centres.
+:func:`flow_smoother` fits all the maps of a period at once, on the :func:`box_sines` of
+a box, with a model that carries them and an error of the model that lasts for days.
 """
 
 from __future__ import annotations
@@ -28,6 +30,12 @@ from sesmax_experiment._src.covariance_pull import (
     CovariancePull,
     PassPulls,
     pass_pulls,
+)
+from sesmax_experiment._src.flow_smoother import (
+    BoxSines,
+    FlowMaps,
+    box_sines,
+    flow_smoother,
 )
 from sesmax_experiment._src.mapping import (
     GriddedPulls,
@@ -49,9 +57,11 @@ from sesmax_experiment._src.nudging_ensemble import (
 
 
 __all__ = [
+    "BoxSines",
     "CovarianceFit",
     "CovariancePull",
     "Explained",
+    "FlowMaps",
     "GriddedPulls",
     "MappedEnsemble",
     "Nudgeable",
@@ -61,10 +71,12 @@ __all__ = [
     "back_and_forth_ensemble",
     "blend_places",
     "blend_windows",
+    "box_sines",
     "drift_covariance",
     "dynamic_interpolation",
     "explained_by",
     "fit_covariance",
+    "flow_smoother",
     "gridded_pulls",
     "log_evidence",
     "mean_correction",
