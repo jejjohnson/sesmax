@@ -344,7 +344,7 @@ Every public name in `sesmax_core`, `sesmax_experiment`, `sesmax_ocean`, `sesmax
 | `PassPulls` | class | The points that a model meets at each step of a window, padded to one number. |
 | `pass_pulls` | function | The points of the passes at the nearest step of a window. |
 
-### Maps of a whole period by one fit that a flow carries: the variant of DYMOST that won. (`sesmax_experiment._src.flow_smoother`)
+### Maps of a whole period by one fit that a flow carries, a variant of DYMOST. (`sesmax_experiment._src.flow_smoother`)
 
 | Name | Kind | What it does |
 |---|---|---|

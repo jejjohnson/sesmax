@@ -1,4 +1,4 @@
-"""Maps of a whole period by one fit that a flow carries: the variant of DYMOST that won.
+"""Maps of a whole period by one fit that a flow carries, a variant of DYMOST.
 
 `dynamic_interpolation` fits each map alone, and trusts the model less and less away
 from it. Here one Kalman filter and smoother runs over the period: a model carries the
@@ -18,8 +18,10 @@ import jax.numpy as jnp
 import kernellib as kl
 import numpy as np
 from functax.basis.fourier import fourier_basis_1d
+from functax.geometry import Axis, Points, RectilinearGrid
+from functax.interp import Linear
 from jax.scipy.linalg import cho_solve
-from jax.scipy.ndimage import map_coordinates
+from jax.scipy.special import gammainc
 from jaxtyping import Array, Float, Int, PyTree, ScalarLike
 from spectraldiffx import solve_helmholtz_2d
 
@@ -38,6 +40,8 @@ class _Steppable(Protocol):
         ...
 
 
+#: The points of a block are padded to a multiple of this.
+ROUND = 8
 #: From maps (map, y, x) and the steps in a call to the model around those maps.
 ModelAround = Callable[[Float[Array, "map y x"], int], _Steppable]
 
@@ -179,10 +183,7 @@ class FlowMaps(eqx.Module):
             self.amplitudes,
             self.sines.at(places),
         )
-        rows, columns = _node_numbers(self.sines, places)
-        return inside + jax.vmap(
-            lambda edge: map_coordinates(edge, [rows, columns], order=1)
-        )(self.edges)
+        return inside + _read_nodes(self.sines, places, self.edges)
 
 
 def flow_smoother(
@@ -281,6 +282,7 @@ def flow_smoother(
             f"more, not {blocks}, {substeps} and {repeats}"
         )
     maps = jnp.asarray(first_maps)
+    maps = maps.astype(jnp.result_type(maps, jnp.float32))
     beside = jnp.zeros(maps.shape[1:], maps.dtype) if mean is None else mean
     edges = _faded_edges(sines, maps, fade)
     variance, rate = _amplitude_process(sines, scales)
@@ -329,15 +331,14 @@ class _Seen(eqx.Module):
     variance: Float[Array, "block point"]
 
 
-def _node_numbers(
-    sines: BoxSines, places: Float[Array, "point 2"]
-) -> tuple[Float[Array, " point"], Float[Array, " point"]]:
-    """The fractional row and column of places."""
-    rows, columns = (
-        (places[:, axis] - nodes[0]) / (nodes[1] - nodes[0])
-        for axis, nodes in enumerate((sines.y, sines.x))
+def _read_nodes(
+    sines: BoxSines, places: Float[Array, "point 2"], fields: Float[Array, "*map y x"]
+) -> Float[Array, "*map point"]:
+    """Fields on the nodes at places, on straight lines."""
+    plan = Linear().plan(
+        RectilinearGrid((Axis(sines.y), Axis(sines.x))), Points(places)
     )
-    return rows, columns
+    return plan(fields.reshape(*fields.shape[:-2], -1))
 
 
 def _amplitude_process(
@@ -400,18 +401,26 @@ def _by_block(
         held &= (places[:, axis] > nodes[0]) & (places[:, axis] < nodes[-2])
     nearest = np.round(when).astype(int)
     rows = [np.flatnonzero(held & (nearest == block)) for block in range(len(edges))]
-    index, some = (jnp.asarray(each) for each in padded_rows(rows))
+    index, some = padded_rows(rows)
+    # to a round width, so that patches with about as many points share compiled code
+    spare = [(0, 0), (0, -index.shape[1] % ROUND)]
+    index, some = (jnp.asarray(np.pad(each, spare)) for each in (index, some))
 
     std = jnp.broadcast_to(observations.std, observations.values.shape)
+    # one row more for the rows that pad, which an empty set of points needs
+    coords, values, variance = (
+        jnp.pad(each, [(0, 1)] + [(0, 0)] * (each.ndim - 1))
+        for each in (observations.coords, observations.values, std**2)
+    )
+    index = jnp.where(some, index, len(values) - 1)
 
     def of_one(edge: Array, rows: Array, some: Array) -> _Seen:
-        here = observations.coords[rows]
-        around = map_coordinates(edge, list(_node_numbers(sines, here)), order=1)
+        here = coords[rows]
         return _Seen(
             sines=some[:, None] * sines.at(here),
-            misfit=some * (observations.values[rows] - around),
+            misfit=some * (values[rows] - _read_nodes(sines, here, edge)),
             # a row that pads sees nothing, and any error does
-            variance=jnp.where(some, std[rows] ** 2, 1.0),
+            variance=jnp.where(some, variance[rows], 1.0),
         )
 
     return jax.vmap(of_one)(edges, index, some)
@@ -553,12 +562,14 @@ def _smoothed(
     """
     kind = carry.dtype
     keep = jnp.exp(-rate)
-    # at rest, and what a block without a flow would forget
+    # at rest, and what a block without a flow would forget. With r = 2λ Δt that is
+    # σ² (1 − e⁻ʳ (1 + r + r²/2)) for w, an incomplete gamma function, which keeps its
+    # digits where r is small
     rest_w, rest_wv, rest_v = variance, rate * variance, 2.0 * rate**2 * variance
-    added_w = jnp.diag(rest_w - keep**2 * (rest_w + 2.0 * rest_wv + rest_v))
-    added_wv = jnp.diag(rest_wv - keep**2 * (rest_wv + rest_v))
-    added_v = jnp.diag((1.0 - keep**2) * rest_v)
-    added = tuple(each.astype(kind) for each in (added_w, added_wv, added_v))
+    added = tuple(
+        jnp.diag(rest * gammainc(order, 2.0 * rate)).astype(kind)
+        for order, rest in ((3.0, rest_w), (2.0, rest_wv), (1.0, rest_v))
+    )
     kept = einx.multiply("mode, other -> mode other", keep, keep).astype(kind)
     zero = jnp.zeros_like(variance)
     # one step more than there are, whose result no block reads

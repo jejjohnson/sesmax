@@ -164,7 +164,7 @@ The error of a model that starts from a good map grows about linearly with the t
 
 With one fit per centre, `blend_places` joins their maps into one.
 
-`flow_smoother` is the variant of DYMOST that made the best maps of the Gulf Stream on real tracks: 5.9 cm on a satellite that was left out, against 7.5 cm with one fit per day. It fits all the maps of a period at once. The model carries the map in blocks of a few hours, and what it gets wrong is a process in time that the next blocks carry on. The map is $x_b = L_b + \Phi w_b$, with the edges $L_b$ of an earlier map and $\Phi$ the `box_sines`, which vanish on the edges:
+`flow_smoother` is the variant of DYMOST that made the best maps of the Gulf Stream on real tracks: 5.9 cm on a satellite that was left out, against 7.5 cm for one fit per day with the published settings (geobench, `dymost_improved` and `dymost_plain` of `gulf_stream_2017`). It fits all the maps of a period at once. The model carries the map in blocks of a few hours, and what it gets wrong is a process in time that the next blocks carry on. The map is $x_b = L_b + \Phi w_b$, with the edges $L_b$ of an earlier map and $\Phi$ the `box_sines`, which vanish on the edges:
 
 $$
 w_{b+1} = \rho \odot (P_b w_b + c_b + \Delta t\, v_b) + \eta_{w,b},

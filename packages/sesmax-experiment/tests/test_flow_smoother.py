@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from typing import Any
 
 import equinox as eqx
@@ -240,13 +241,14 @@ def test_without_the_flow_it_is_an_optimal_interpolation() -> None:
     places = rng.uniform([250.0, 300.0], [550.0, 700.0], (40, 2))
     values = 0.2 * np.sin(places[:, 0] / 90.0 + times) * np.cos(places[:, 1] / 120.0)
     seen = _points(values, times, places, std=0.02)
-    # one point after the period and one outside the box do not count
+    # one that is not valid, one after the period and one outside the box do not count
     more = _points(
-        [*values, 5.0, 5.0],
-        [*times, days + 0.5, 1.0],
-        [*places, [400.0, 400.0], [810.0, 400.0]],
+        [5.0, *values, 5.0, 5.0],
+        [1.0, *times, days + 0.5, 1.0],
+        [[np.nan, 400.0], *places, [400.0, 400.0], [810.0, 400.0]],
         std=0.02,
     )
+    more = dataclasses.replace(more, valid=more.valid.at[0].set(False))
     in_place, lifetime = kl.RBF(lengthscale=jnp.array([70.0, 70.0]), variance=0.04), 3.0
     maps = flow_smoother(
         None,
@@ -318,3 +320,19 @@ def test_a_period_needs_two_maps_and_whole_numbers() -> None:
         flow_smoother(None, seen, sines, maps, [], dt=1.0, fade=80.0)
     with pytest.raises(ValueError, match="repeats"):
         flow_smoother(None, seen, sines, maps, scales, dt=1.0, fade=80.0, repeats=-1)
+
+
+def test_without_a_point_the_maps_are_the_edges() -> None:
+    first = jnp.asarray(np.stack([EAST / 1e3] * 2))
+    maps = flow_smoother(
+        None,
+        _points(np.zeros(0), np.zeros(0), np.zeros((0, 2))),
+        box_sines(Y, X, shortest=300.0),
+        first,
+        [(kl.RBF(lengthscale=jnp.array([90.0, 90.0])), 4.0)],
+        dt=1.0,
+        blocks=1,
+        fade=80.0,
+    )
+    np.testing.assert_allclose(maps.on_nodes(), maps.edges)
+    np.testing.assert_allclose(maps.edges[:, 5, 0], first[:, 5, 0])
