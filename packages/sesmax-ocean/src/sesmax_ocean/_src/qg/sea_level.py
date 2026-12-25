@@ -32,7 +32,7 @@ from sesmax_ocean._src.qg.open_edges import OpenBaroclinicQG
 from sesmax_param.basis import flux_series
 
 
-__all__ = ["SeaLevelQG", "SeaLevelQGState"]
+__all__ = ["SeaLevelQG", "SeaLevelQGState", "following_flux"]
 
 #: The default scheme of the total PV, that of Le Guillou et al.
 UPWIND3 = Upwind(3)
@@ -355,6 +355,82 @@ class SeaLevelQG(eqx.Module):
         # a plain loop: its gradient took two thirds of the time of a diffrax solve
         end = jax.lax.fori_loop(0, self.substeps, advance, start)
         return streamfn_to_ssh(flow._invert_pv(end)[0], f0, gravity)
+
+
+@eqx.filter_jit
+def following_flux(
+    model: SeaLevelQG,
+    *,
+    n_blocks: int,
+    dt: ScalarLike,
+    share: ScalarLike,
+    t0: ScalarLike = 0.0,
+) -> InterpolatedForcing:
+    """A share of the flux that would keep the model on the maps at its edges.
+
+    Left alone, one-layer QG drifts away from the ocean within days. With η_b the maps
+    of ``model.background`` and a the share, the flux of the block from t_k to t_k + Δt
+
+        F_k = a (η_b(t_k + Δt) − QG(η_b(t_k))) / Δt
+
+    makes the model step to QG(η) + a (η_b(t_k + Δt) − QG(η_b(t_k))). With a share of
+    zero it is free. With one it stays on the maps if it starts there, and QG carries
+    only what differs from them.
+
+    The share is a setting to tune. A half helped a 4D-Var and a nudging run on the
+    tracks of the Gulf Stream, while a share of one left the 4D-Var almost nothing to
+    correct.
+
+    Args:
+        model: The model, whose own ``flux`` is left out of QG here.
+        n_blocks: The number of blocks of the window, two or more.
+        dt: Δt, the length of a block (s).
+        share: a, from 0 to 1.
+        t0: The start of the window (s).
+
+    Returns:
+        F (m/s), one map per block at its start. Step the model from these times only,
+        because between them the flux is read in a straight line. Put it in
+        ``model.flux``, or beside another control in a `sesmax_param.SumForcing`.
+
+    Raises:
+        ConfigurationError: If there are fewer than two blocks.
+
+    Examples:
+        An eddy that stands still in the maps, where QG alone would move it:
+
+        >>> import equinox as eqx
+        >>> import jax.numpy as jnp
+        >>> from sesmax_core.forcing import ConstantForcing
+        >>> from sesmax_ocean.qg import SeaLevelQG, SeaLevelQGState, following_flux
+        >>> y, x = jnp.meshgrid(jnp.arange(22), jnp.arange(22), indexing="ij")
+        >>> eddy = 0.3 * jnp.exp(-((x - 10) ** 2 + (y - 10) ** 2) / 4.0)
+        >>> model = SeaLevelQG.create(
+        ...     nx=20, ny=20, Lx=1e6, Ly=1e6, background=ConstantForcing(eddy)
+        ... )
+        >>> held = eqx.tree_at(
+        ...     lambda m: m.flux,
+        ...     model,
+        ...     following_flux(model, n_blocks=2, dt=21600.0, share=1.0),
+        ...     is_leaf=lambda leaf: leaf is None,
+        ... )
+        >>> later = held.step(SeaLevelQGState(sea_level=eddy), 21600.0)
+        >>> bool(jnp.allclose(later.sea_level, eddy, atol=1e-6))
+        True
+    """
+    if n_blocks < 2:
+        raise ConfigurationError(
+            f"following_flux: a flux in time takes two blocks or more, not {n_blocks}"
+        )
+    free = replace(model, flux=None)
+
+    def missed(start: Float[Array, ""]) -> Float[Array, "y x"]:
+        here, there = (free.background(t, free.grid) for t in (start, start + dt))
+        moved = free.step(SeaLevelQGState(sea_level=here), dt, t0=start)
+        return share * (there - moved.sea_level) / dt
+
+    starts = t0 + dt * jnp.arange(n_blocks, dtype=jnp.result_type(float))
+    return InterpolatedForcing.from_data(starts, jax.lax.map(missed, starts))
 
 
 def _minus(value: Float[Array, "*shape"]) -> Float[Array, "*shape"]:

@@ -60,20 +60,30 @@ class LeastSquares(eqx.Module):
     def __call__(self, problem: Problem) -> EstimateResult:
         """Solve the problem: the minimum, its cost and its posterior."""
         _needs_observations(problem, "LeastSquares")
-        solution = optx.least_squares(
-            lambda w, _: problem.residual(w),
-            self.solver,
-            jnp.zeros(problem.size),
-            max_steps=self.max_steps,
-            throw=False,
-        )
+        white, converged, count = _least_squares(problem, self.solver, self.max_steps)
         return gauss_newton_result(
             problem,
-            solution.value,
-            converged=solution.result == optx.RESULTS.successful,
-            n_evaluations=int(solution.stats["num_steps"]),
+            white,
+            converged=converged,
+            n_evaluations=int(count),
             posterior=self.posterior,
         )
+
+
+@eqx.filter_jit
+def _least_squares(
+    problem: Problem, solver: optx.AbstractLeastSquaresSolver, max_steps: int
+) -> tuple[Array, Array, Array]:
+    """The control at the minimum, whether the solver converged, and its steps."""
+    solution = optx.least_squares(
+        lambda w, _: problem.residual(w),
+        solver,
+        jnp.zeros(problem.size),
+        max_steps=max_steps,
+        throw=False,
+    )
+    converged = solution.result == optx.RESULTS.successful
+    return solution.value, converged, solution.stats["num_steps"]
 
 
 class _Codec(eqx.Module):

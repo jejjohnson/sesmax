@@ -440,6 +440,7 @@ def back_and_forth(
     dt: float,
     t0: float = 0.0,
     sweeps: int = 2,
+    both_ways: bool = False,
     return_increments: bool = False,
 ) -> PyTree:
     """Run a window forth and back under a pull to the tracks, and return the maps.
@@ -462,12 +463,16 @@ def back_and_forth(
         dt: Δt, the length of a step.
         t0: The start of the window.
         sweeps: How many forward runs.
+        both_ways: Whether to run back once more from the end, and return the mean of
+            the last run forth and that run back, ½ (x_forth + x_back). The run forth
+            knows the passes before a time better, and the run back those after it.
         return_increments: Whether to return the pulls of the last forward run too.
 
     Returns:
         The K + 1 states of the last forward run, on a new leading axis. The first is
-        where the last backward run ended. With ``return_increments``, a pair: those
-        states, and what the pull added to the state after each of the K steps, whose
+        where the last backward run ended. With ``both_ways`` they are the mean of the
+        two runs. With ``return_increments``, a pair: those
+        states, and what the pull of the forward run added after each step, whose
         `mean_correction` shows what the model leaves out.
 
     Raises:
@@ -490,9 +495,10 @@ def back_and_forth(
         state = pulled(moved, step)
         return state, (state, jax.tree.map(jnp.subtract, state, moved))
 
-    def back(state: PyTree, step: Any) -> tuple[PyTree, None]:
+    def back(state: PyTree, step: Any) -> tuple[PyTree, PyTree]:
         moved = model.step_back(state, dt, t0=t0 + step * dt)
-        return pulled(moved, step - 1), None
+        state = pulled(moved, step - 1)
+        return state, state
 
     for sweep in range(sweeps):
         end, (path, increments) = jax.lax.scan(forth, start, steps)
@@ -501,6 +507,15 @@ def back_and_forth(
     path = jax.tree.map(
         lambda first, rest: jnp.concatenate([first[None], rest]), start, path
     )
+    if both_ways:
+        # the step k arrives at k − 1, so reverse keeps the order of time
+        _, returned = jax.lax.scan(back, end, steps, reverse=True)
+        path = jax.tree.map(
+            lambda one, other, last: 0.5 * (one + jnp.concatenate([other, last[None]])),
+            path,
+            returned,
+            end,
+        )
     return (path, increments) if return_increments else path
 
 
