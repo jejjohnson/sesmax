@@ -72,9 +72,9 @@ On the Lorenz-96 twin of the tests (40 variables, 20 steps of 0.05, 400 observat
 | `Minimise(BFGS)` | 308 | 199.98 | 7.649 ± 0.108 | 0.330 |
 | `LeastSquares(LevenbergMarquardt)` | 19 | 199.98 | 7.649 ± 0.108 | 0.330 |
 | `LeastSquares(GaussNewtonCG)` | 18 | 199.98 | 7.649 ± 0.108 | 0.330 |
-| `Ensemble(EKI, n_members=50)` | 50 | 2164 | 7.77 ± 0.42 | 0.876 |
+| `Ensemble(EKI, n_members=50)` | 5 | 356.09 | 7.896 ± 0.059 | 0.818 |
 
-The three gradient methods find the same minimum of $\mathcal{J}$, the Gauss–Newton ones in a sixteenth of the steps of BFGS, because they see the least-squares structure of the cost. The ensemble inversion uses no gradient: on this nonlinear window, with filterax's default `DataMisfitController`, it had not reached a pseudo-time of 1 after its default 50 iterations, so it ends ten times above the minimum (2164 against 199.98), with a state barely closer to the truth than the background (0.93); its F is within its spread of the truth. For the state alone with F = 8, `Variational(StrongFourDVar)` finds the minimum of `Minimise(BFGS)` (cost 204.65, whitened controls equal to $2 \times 10^{-8}$), and `Variational(WeakFourDVar)` with $\sigma_\eta = 10^{-3}$ is $1.4 \times 10^{-3}$ RMS away from it in the initial state, the part the model error absorbs.
+The three gradient methods find the same minimum of $\mathcal{J}$, the Gauss–Newton ones in a sixteenth of the steps of BFGS, because they see the least-squares structure of the cost. The ensemble inversion uses no gradient: filterax's default `DataMisfitController` reaches a pseudo-time of 1 in 5 iterations, and on this nonlinear window it ends above the minimum (356.09 against 199.98), with a state only a little closer to the truth than the background (0.818 against 0.932); its F is within two of its spreads of the truth. For the state alone with F = 8, `Variational(StrongFourDVar)` finds the minimum of `Minimise(BFGS)` (cost 204.65, whitened controls equal to $2 \times 10^{-8}$), and `Variational(WeakFourDVar)` with $\sigma_\eta = 10^{-3}$ is $1.4 \times 10^{-3}$ RMS away from it in the initial state, the part the model error absorbs.
 
 ## A control in a basis or a decoder
 

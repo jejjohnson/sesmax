@@ -1,0 +1,42 @@
+# The Gulf Stream region of gulf_stream_bc_qg.yaml on a mesh of triangles: the coast is
+# the 250 m isobath as a line, with edges of 12 km near it and 24 km offshore. Build or
+# fetch its bundle first:
+#
+#   sesmax-ocean data fetch gulf_stream
+#   sesmax-experiment simulate --config configs/gulf_stream_bc_qg_mesh.yaml --output-dir <folder>
+#
+# The mesh needs the extra: sesmax-ocean[mesh].
+scenario:
+  name: gulf_stream
+  grid:
+    bottom: flat
+    coast_depth: 250.0
+model:
+  name: multilayer_qg
+  stratification:
+    H: [400.0, 1100.0, 2600.0]
+    g_prime: [9.81, 0.025, 0.0125]
+  params:
+    lateral_viscosity: 500.0
+    bottom_drag: 1.0e-07
+discretization:
+  kind: mesh
+  coast: 12000.0
+  offshore: 24000.0
+  band: 120000.0
+timestepping:
+  t0: 0.0
+  t1: 31557600.0
+  dt: 3600.0
+  save_interval: 2629800.0
+output:
+  write_snapshots: true
+  write_metrics: true
+debug:
+  discretization:
+    coast: 60000.0
+    offshore: 120000.0
+    band: 300000.0
+  timestepping:
+    t1: 86400.0
+    save_interval: 43200.0

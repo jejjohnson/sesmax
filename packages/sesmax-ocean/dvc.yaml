@@ -3,27 +3,19 @@
 #   sesmax-ocean data build med_sea     # or: dvc repro build-basin@med_sea
 #   dvc repro simulate-bc-qg            # the spinup, then a year from its end
 #
-# The North Atlantic is real (scripts/real_basin.py, which needs uv and the network);
-# the other bundles are placeholders until sesmax#225 brings theirs. The arguments of a
-# real one are those of its `Basin` in src/sesmax_ocean/_src/basins/bundle.py.
+# The basins are real: scripts/real_basin.py needs uv and the network. Its arguments are
+# those of a `Basin` in src/sesmax_ocean/_src/basins/bundle.py. For a placeholder without
+# the network, use `sesmax-ocean data write <basin>`.
 stages:
   build-basin:
     foreach:
-      gulf_stream:
-        cmd: sesmax-ocean data write gulf_stream --out
-        source: src/sesmax_ocean/_src/basins/bundle.py
-      med_sea:
-        cmd: sesmax-ocean data write med_sea --out
-        source: src/sesmax_ocean/_src/basins/bundle.py
-      north_atlantic:
-        cmd: uv run --script scripts/real_basin.py north_atlantic --lon -80 0 --lat 10 70 --ref-lat 40 --cells 256 256 --out
-        source: scripts/real_basin.py
-      southern_ocean:
-        cmd: sesmax-ocean data write southern_ocean --out
-        source: src/sesmax_ocean/_src/basins/bundle.py
+      gulf_stream: uv run --script scripts/real_basin.py gulf_stream --lon -82 -40 --lat 25 45 --ref-lat 35 --cells 256 128 --out
+      med_sea: uv run --script scripts/real_basin.py med_sea --lon -6 36.5 --lat 30 46 --ref-lat 38 --cells 128 64 --out
+      north_atlantic: uv run --script scripts/real_basin.py north_atlantic --lon -80 0 --lat 10 70 --ref-lat 40 --cells 256 256 --out
+      southern_ocean: uv run --script scripts/real_basin.py southern_ocean --lon 0 360 --lat -70 -30 --cells 360 90 --out
     do:
-      cmd: ${item.cmd} data/basin/${key}.zarr
-      deps: ["${item.source}"]
+      cmd: ${item} data/basin/${key}.zarr
+      deps: [scripts/real_basin.py]
       outs: ["data/basin/${key}.zarr"]
 
   simulate:

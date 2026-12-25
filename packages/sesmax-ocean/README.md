@@ -211,6 +211,11 @@ The package registers its models as a component, so [`sesmax-experiment`](../ses
 | `swm_jet` | `multilayer_nonlinear_swm`, 2 layers | 64² | 30 days |
 | `north_atlantic_bc_qg` | `multilayer_qg`, 3 layers, inside the real coast and under the real mean wind | 256² | 1 year |
 | `north_atlantic_bc_qg_mesh` | the same on a mesh, whose coast is the 250 m isobath as a line | edges of 15 and 30 km | 1 year |
+| `gulf_stream_bc_qg` | `multilayer_qg`, 3 layers, in a closed box around the real Gulf Stream region | 256 × 128 | 1 year |
+| `gulf_stream_bc_qg_mesh` | the same on a mesh | edges of 12 and 24 km | 1 year |
+| `med_sea_bc_qg` | `multilayer_qg`, 3 layers, inside the 100 m isobath of the Mediterranean | 128 × 64 | 1 year |
+| `med_sea_bc_qg_mesh` | the same on a mesh | edges of 10 and 20 km | 1 year |
+| `southern_ocean_swm` | `spherical_swm`, 1 layer over the real bottom, all the way round | 360 × 90 | 90 days |
 
 ```bash
 uv sync
@@ -222,7 +227,7 @@ uv run sesmax-experiment restart --config packages/sesmax-ocean/configs/doublegy
 
 ### 🗺️ Basin data
 
-`sesmax-ocean data` builds and fetches the bundles of four basins with [DVC](https://dvc.org), from a remote of your own. The North Atlantic is real: the coast and depths of ETOPO1 and the mean wind stress of ten years of QuikSCAT, which `scripts/real_basin.py` downloads with no account and [geotoolz](https://github.com/jejjohnson/geotoolz) puts on the grid. The other three are placeholders, with the layout of a real bundle and made-up coasts, depths and wind ([sesmax#225](https://github.com/jejjohnson/sesmax/issues/225) brings the real ones). `dvc.yaml` has the stages, with those of four reference runs, so the commands run in this directory:
+`sesmax-ocean data` builds and fetches the bundles of four basins with [DVC](https://dvc.org), from a remote of your own. All four are real: the coast and depths of ETOPO1 and the mean wind stress of ten years of QuikSCAT, which `scripts/real_basin.py` downloads with no account and [geotoolz](https://github.com/jejjohnson/geotoolz) puts on the grid. `sesmax-ocean data write <basin>` puts a placeholder in place of the bundle without the network, with the layout of a real bundle and made-up coasts, depths and wind. `dvc.yaml` has the stages, with those of four reference runs, so the commands run in this directory:
 
 ```bash
 uv pip install 'dvc[azure]'

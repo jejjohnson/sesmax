@@ -149,7 +149,7 @@ def write(
     ny: Annotated[int | None, Parameter(help="Cells in latitude.")] = None,
     min_depth: Annotated[float, Parameter(help="Smallest wet depth (m).")] = 20.0,
 ) -> None:
-    """Write the bundle of a basin without DVC; what its stage runs.
+    """Write a placeholder of a basin, in place of the bundle that is there.
 
     Examples:
         From a shell, a small bundle in a store of one's own::
