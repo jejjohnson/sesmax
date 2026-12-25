@@ -57,6 +57,8 @@ dependencies = [
     # The spherical grid the built-in monitors read (SphericalCGrid2D);
     # sesmax-param's tag.
     "gridax[jax,pipekit] @ git+https://github.com/jejjohnson/gridax@gridax-v0.4.10#subdirectory=packages/gridax",
+    # The Helmholtz solve of the edges of a map (flow_smoother); gridax's tag.
+    "spectraldiffx @ git+https://github.com/jejjohnson/spectraldiffx.git@0.1.2",
 ]
 
 [project.optional-dependencies]

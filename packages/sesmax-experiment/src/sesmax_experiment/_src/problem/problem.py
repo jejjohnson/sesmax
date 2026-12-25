@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections import OrderedDict
 from collections.abc import Callable, Mapping, Sequence
 from itertools import pairwise
 from typing import Any, Protocol, runtime_checkable
@@ -36,6 +37,7 @@ from sesmax_param.priors import (
 
 STATE = "state"
 OBSERVATIONS = "observations"
+REST = "rest"
 
 
 #: A save time within this many steps of a step of the grid is on the grid.
@@ -568,6 +570,15 @@ def default_priors(
     return merged
 
 
+def _in_order(entries: Mapping[str, Any] | None) -> OrderedDict[str, Any] | None:
+    """The entries of a mapping in one whose order a ``jit`` keeps.
+
+    It hands a plain dict back with its keys sorted, and the blocks of the control
+    would then be in another order inside a compiled method than outside it.
+    """
+    return None if entries is None else OrderedDict(entries)
+
+
 class Problem(eqx.Module):
     """What is known, what is unknown and how well.
 
@@ -620,6 +631,13 @@ class Problem(eqx.Module):
     leaf of the model, which is never run: the unknowns name the state or the
     observations.
 
+    ``rest`` is what the observations see and the model cannot make. For each path
+    of a field of the state it holds a function of time, such as a ``BasisForcing``,
+    whose value is added to that field before it is compared:
+    ``y_t ≈ h(x_t(z) + Φ_t w_δ)``. The model never sees it, so it does not move the
+    rest. Its coefficients are unknowns like any other, on paths that start with
+    ``"rest"``, and ``rest_path`` gives the field back.
+
     Attributes:
         model: The model, or ``None`` for a retrieval with ``TimeWindow.at``.
         state: The state the window starts from, and the background.
@@ -632,6 +650,38 @@ class Problem(eqx.Module):
             the defaults.
         adjoint: The adjoint of each step's solve; the default gives reverse
             mode, which a gradient method needs.
+        rest: A path in the state (``"sea_level"``) to a function of time that gives
+            an array of the shape of that field, or ``None`` for no rest.
+
+    Examples:
+        A sea level that rises evenly, which a model at rest cannot make. The rest is
+        one flat shape whose amplitude is unknown, and half of the misfit goes into
+        it, because its prior and the error are equally wide:
+
+        >>> import jax.numpy as jnp
+        >>> from sesmax_param import BasisForcing, ConstantInTime, SpatialBasis
+        >>> rise = BasisForcing(
+        ...     coeffs=jnp.zeros(1),
+        ...     spatial=SpatialBasis.from_array(jnp.ones((1, 1))),
+        ...     temporal=ConstantInTime(1),
+        ...     grid_shape=(1,),
+        ... )
+        >>> problem = Problem(
+        ...     model=None,
+        ...     state={"sea_level": jnp.zeros(1)},
+        ...     window=TimeWindow.at(),
+        ...     observations=Observations(
+        ...         values=jnp.array([[2.0]]),
+        ...         std=1.0,
+        ...         operator=lambda x: x["sea_level"],
+        ...     ),
+        ...     unknowns={"rest.sea_level.coeffs": Gaussian(jnp.zeros(1), 1.0)},
+        ...     rest={"sea_level": rise},
+        ... )
+        >>> problem.misfit(jnp.array([1.0])).tolist()
+        [1.0]
+        >>> problem.rest_path(jnp.array([1.0]))["sea_level"].tolist()
+        [[1.0]]
     """
 
     model: Any
@@ -643,8 +693,13 @@ class Problem(eqx.Module):
         | Sequence[Observations | PointObservations]
         | None
     )
-    unknowns: Mapping[str, Unknown] | None = None
+    unknowns: Mapping[str, Unknown] | None = eqx.field(
+        default=None, converter=_in_order
+    )
     adjoint: Any = eqx.field(static=True, default=dfx.RecursiveCheckpointAdjoint())
+    rest: Mapping[str, Callable[[Any], Array]] | None = eqx.field(
+        default=None, converter=_in_order
+    )
 
     def __check_init__(self) -> None:
         if self.model is not None:
@@ -656,7 +711,7 @@ class Problem(eqx.Module):
                 "A Problem with no model cannot run a window of steps: give a "
                 "model, or TimeWindow.at(t0) for a retrieval at one time."
             )
-        if self.unknowns is None:
+        if self.unknowns is None and not self.resolved_unknowns():
             raise ValueError(
                 "A Problem with no model has no default priors: give the "
                 "unknowns, such as {'state': Gaussian(background, std)}."
@@ -672,7 +727,7 @@ class Problem(eqx.Module):
         # the misfit of a one-time window reads the state and the observations
         # alone, so a leaf of the model would have a zero gradient
         for path in self.resolved_unknowns():
-            if _parts(path)[0] not in (STATE, OBSERVATIONS):
+            if _parts(path)[0] not in (STATE, OBSERVATIONS) and not self._of_rest(path):
                 raise ValueError(
                     f"The unknown {path!r} is a leaf of the model, and a window "
                     "of one time (TimeWindow.at, n_steps=0) never runs the model, so "
@@ -682,10 +737,20 @@ class Problem(eqx.Module):
                 )
 
     def resolved_unknowns(self) -> dict[str, Unknown]:
-        """The unknowns: the given ones, or ``priors(model, state)``."""
+        """The unknowns: the given ones, or the priors that the parts carry.
+
+        Those are ``default_priors(model, state)`` and the priors on the leaves of the
+        rest.
+        """
         if self.unknowns is None:
-            return default_priors(self.model, self.state)
+            retrieval = self.model is None
+            declared = {} if retrieval else default_priors(self.model, self.state)
+            return {**declared, **term_priors({REST: self.rest})}
         return dict(self.unknowns)
+
+    def _of_rest(self, path: str) -> bool:
+        """Whether a path names a leaf of the rest, and not one of a model's own."""
+        return self.rest is not None and _parts(path)[0] == REST
 
     def _target(self, path: str) -> Any:
         parts = _parts(path)
@@ -693,6 +758,8 @@ class Problem(eqx.Module):
             root, parts = self.state, parts[1:]
         elif parts[0] == OBSERVATIONS:
             root, parts = self.observations, parts[1:]
+        elif self._of_rest(path):
+            root, parts = self.rest, self._rest_parts(path)
         else:
             if self.model is None:
                 raise ValueError(
@@ -846,28 +913,77 @@ class Problem(eqx.Module):
             start += size
         return out
 
-    def _placed(self, white: Float[Array, " control"]) -> tuple[Any, PyTree, Any]:
-        """The model, the initial state and the observations, the control in place."""
+    def _rest_parts(self, path: str) -> list[str]:
+        """``rest.<field>.<leaf>`` as the key of the field and the parts of the leaf."""
+        assert self.rest is not None
+        inside = path.removeprefix(f"{REST}.")
+        for field in self.rest:
+            if inside == field or inside.startswith(f"{field}."):
+                return [field, *_parts(inside.removeprefix(field))]
+        raise ValueError(
+            f"The unknown {path!r} names no field of the rest, which holds "
+            f"{list(self.rest)}."
+        )
+
+    def _placed(self, white: Float[Array, " control"]) -> tuple[Any, PyTree, Any, Any]:
+        """The model, the first state, the observations and the rest, as decoded."""
         model, state, observations = self.model, self.state, self.observations
+        rest = self.rest
         for path, value in self.decode(white).items():
             parts = _parts(path)
             if parts[0] == STATE:
                 state = _set(state, parts[1:], value)
             elif parts[0] == OBSERVATIONS:
                 observations = _set(observations, parts[1:], value)
+            elif self._of_rest(path):
+                rest = _set(rest, self._rest_parts(path), value)
             else:
                 model = _set(model, parts, value)
-        return model, state, observations
+        return model, state, observations, rest
 
     def apply(self, white: Float[Array, " control"]) -> tuple[Any, PyTree]:
         """The model and the initial state with the decoded control in place."""
-        model, state, _ = self._placed(white)
+        model, state, _, _ = self._placed(white)
         return model, state
 
     def run(self, white: Float[Array, " control"]) -> PyTree:
-        """``x_t(z)`` at the ``T`` saved times, stacked along a leading axis."""
+        """``x_t(z)`` at the ``T`` saved times, stacked along a leading axis.
+
+        The path of the model alone: `rest_path` gives what is added to it.
+        """
         model, state = self.apply(white)
         return self.window.run(model, state, adjoint=self.adjoint)
+
+    def rest_path(self, white: Float[Array, " control"]) -> dict[str, Array]:
+        """``Φ_t w_δ``, the rest at the saved times, by the path of its field.
+
+        Args:
+            white: The control ``w``, shape ``(D_z,)``.
+
+        Returns:
+            For each field of the rest its values, ``(T, ...)``; empty without a rest.
+        """
+        return self._rest_at_times(self._placed(white)[3])
+
+    def _rest_at_times(self, rest: Any) -> dict[str, Array]:
+        # a leaf that carries a prior holds its stored value
+        return {
+            path: jax.vmap(paramax.unwrap(part))(self.window.times)
+            for path, part in (rest or {}).items()
+        }
+
+    def _with_rest(self, trajectory: PyTree, rest: Any) -> PyTree:
+        """``x_t + Φ_t w_δ``, the states that the observations see."""
+        for path, added in self._rest_at_times(rest).items():
+            parts = _parts(path)
+            field = _get(trajectory, parts)
+            if jnp.shape(added) != jnp.shape(field):
+                raise ValueError(
+                    f"The rest of {path!r} has the shape {jnp.shape(added)[1:]} at one "
+                    f"time, and that field of the state {jnp.shape(field)[1:]}."
+                )
+            trajectory = _set(trajectory, parts, field + added)
+        return trajectory
 
     def observation_sets(
         self, observations: Any = None
@@ -898,33 +1014,43 @@ class Problem(eqx.Module):
                 total += int(jnp.sum(reading.weight(self.state)))
         return total
 
-    def misfit(self, white: Float[Array, " control"]) -> Float[Array, " stacked"]:
-        """``r = (y - h(x(z))) / sigma_eps``, stacked over the sets, 0 where masked."""
-        model, state, observations = self._placed(white)
-        sets = self.observation_sets(observations)
-        if not sets:
-            raise ValueError("Problem.misfit needs observations.")
+    def _differences(
+        self, white: Float[Array, " control"]
+    ) -> list[tuple[Array, Array | None, Array]]:
+        """For each set: ``y - h(x(z))``, 0 without weight, the weight and the error.
+
+        The weight is ``None`` where every value has some, and the error is 1 where
+        there is none.
+        """
+        model, state, observations, rest = self._placed(white)
         trajectory = self.window.run(model, state, adjoint=self.adjoint)
-        pieces = []
-        for obs in sets:
+        trajectory = self._with_rest(trajectory, rest)
+        found: list[tuple[Array, Array | None, Array]] = []
+        for obs in self.observation_sets(observations):
             if isinstance(obs, Observations):
                 predicted = jax.vmap(obs.operator)(trajectory)
-                if obs.mask is None:
-                    scaled = (obs.values - predicted) / obs.std
-                else:
-                    # std is 1 where a row has no weight (it may be 0 there),
-                    # so the cotangent of the dropped branch stays finite
-                    std = jnp.where(obs.mask, obs.std, 1.0)
-                    scaled = jnp.where(obs.mask, (obs.values - predicted) / std, 0.0)
+                weight = obs.mask
             else:
                 reading = observation_operator(obs, model, self.window)
+                predicted = reading(trajectory)
                 weight = reading.weight(self.state)
-                std = jnp.where(weight, obs.std, 1.0)
-                scaled = jnp.where(
-                    weight, (obs.values - reading(trajectory)) / std, 0.0
-                )
-            pieces.append(jnp.ravel(scaled))
-        return jnp.concatenate(pieces)
+            difference = obs.values - predicted
+            if weight is None:
+                found.append((difference, None, obs.std))
+                continue
+            # std may be 0 and the difference NaN where a row has no weight: replaced
+            # here, so the cotangent of the dropped branch stays finite
+            std = jnp.where(weight, obs.std, 1.0)
+            found.append((jnp.where(weight, difference, 0.0), weight, std))
+        return found
+
+    def misfit(self, white: Float[Array, " control"]) -> Float[Array, " stacked"]:
+        """``r = (y - h(x(z))) / sigma_eps``, stacked over the sets, 0 where masked."""
+        if not self.observation_sets():
+            raise ValueError("Problem.misfit needs observations.")
+        return jnp.concatenate(
+            [jnp.ravel(diff / std) for diff, _, std in self._differences(white)]
+        )
 
     def residual(self, white: Float[Array, " control"]) -> Float[Array, " stacked"]:
         """``(w, r)``: the least-squares form, with ``J = 1/2 ||(w, r)||^2``."""

@@ -21,6 +21,7 @@ from sesmax_ocean.qg import (
     OpenBaroclinicQG,
     SeaLevelQG,
     SeaLevelQGState,
+    following_flux,
 )
 from sesmax_param import wave_packet_forcing
 
@@ -152,7 +153,7 @@ def test_the_edges_follow_the_map_of_the_start_of_each_block() -> None:
 def test_the_rollout_reads_the_state_as_ssh() -> None:
     model = _model(_jet())
     shown = ocean_observables(model)
-    assert list(shown) == ["ssh"]
+    assert list(shown) == ["ssh", "u", "v"]
     field = shown["ssh"].read(SeaLevelQGState(sea_level=jnp.asarray(_eddy())))
     assert field.loc == "T"
     np.testing.assert_array_equal(field.data, _eddy())
@@ -310,3 +311,62 @@ def test_a_flux_computed_ahead_gives_the_same_run() -> None:
     still = _model(_jet())
     assert still.sampled_at(BLOCK * jnp.arange(5.0)) is still
     assert model.sampled_at(jnp.zeros(1)) is model
+
+
+def _moving_maps(count: int) -> tuple[InterpolatedForcing, np.ndarray]:
+    """An eddy that drifts east in a jet, as one map per block."""
+    maps = np.stack([_jet() + _eddy(east=2.0e5 + 8e3 * k) for k in range(count)])
+    times = BLOCK * jnp.arange(count, dtype=float)
+    return InterpolatedForcing.from_data(times, jnp.asarray(maps)), maps
+
+
+def _held_run(share: float, count: int = 4) -> tuple[np.ndarray, np.ndarray]:
+    background, maps = _moving_maps(count + 1)
+    # a flux of the model itself is not part of QG
+    model = _model(maps[0], background=background, flux=ConstantForcing(1e-7))
+    flux = following_flux(model, n_blocks=count, dt=BLOCK, share=share)
+    held = eqx.tree_at(lambda m: m.flux, model, flux)
+    start = SeaLevelQGState(sea_level=jnp.asarray(maps[0]))
+    path = rollout(held, start, dt=BLOCK, n_steps=count)
+    return np.asarray(path.sea_level), maps
+
+
+def test_a_model_held_all_the_way_returns_the_maps() -> None:
+    path, maps = _held_run(1.0)
+    np.testing.assert_allclose(path, maps[1:], atol=1e-12)
+
+
+def test_a_model_held_none_of_the_way_is_free() -> None:
+    path, maps = _held_run(0.0)
+    background, _ = _moving_maps(5)
+    free = _model(maps[0], background=background)
+    start = SeaLevelQGState(sea_level=jnp.asarray(maps[0]))
+    expected = rollout(free, start, dt=BLOCK, n_steps=4).sea_level
+    np.testing.assert_allclose(path, expected, atol=1e-14)
+    assert np.abs(path - maps[1:]).max() > 1e-3
+
+
+def test_grad_of_a_held_run_with_respect_to_the_share() -> None:
+    background, maps = _moving_maps(4)
+    model = _model(maps[0], background=background)
+    start = SeaLevelQGState(sea_level=jnp.asarray(_jet()))
+
+    def end(share: Any) -> Any:
+        flux = following_flux(model, n_blocks=3, dt=BLOCK, share=share)
+        held = eqx.tree_at(
+            lambda m: m.flux, model, flux, is_leaf=lambda leaf: leaf is None
+        )
+        path = rollout(held, start, dt=BLOCK, n_steps=3).sea_level
+        return jnp.sum((path[-1] - maps[-1]) ** 2)
+
+    step = 1e-5
+    by_hand = (end(0.5 + step) - end(0.5 - step)) / (2 * step)
+    slope = jax.grad(end)(0.5)
+    assert float(slope) < 0.0
+    # central differences: O(step²) and round-off over the step
+    np.testing.assert_allclose(slope, by_hand, rtol=1e-6)
+
+
+def test_holding_takes_two_blocks_or_more() -> None:
+    with pytest.raises(ConfigurationError, match="two blocks"):
+        following_flux(_model(_jet()), n_blocks=1, dt=BLOCK, share=0.5)

@@ -2992,6 +2992,7 @@ dependencies = [
     { name = "pipekit-ops" },
     { name = "sesmax-core" },
     { name = "sesmax-param" },
+    { name = "spectraldiffx" },
 ]
 
 [package.optional-dependencies]
@@ -3044,6 +3045,7 @@ requires-dist = [
     { name = "sesmax-core", editable = "packages/sesmax-core" },
     { name = "sesmax-core", extras = ["da"], marker = "extra == 'da'", editable = "packages/sesmax-core" },
     { name = "sesmax-param", editable = "packages/sesmax-param" },
+    { name = "spectraldiffx", git = "https://github.com/jejjohnson/spectraldiffx.git?rev=0.1.2" },
     { name = "vardax", marker = "extra == 'da'", git = "https://github.com/jejjohnson/vardax?rev=v0.5.2" },
     { name = "xarray", marker = "extra == 'sim'", specifier = ">=2026.4.0" },
     { name = "zarr", marker = "extra == 'sim'", specifier = ">=3.1.6" },

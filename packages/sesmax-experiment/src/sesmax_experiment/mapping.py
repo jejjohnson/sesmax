@@ -2,25 +2,33 @@
 
 :func:`optimal_interpolation` maps scattered points in moving windows under any
 covariance, whose scales :func:`fit_covariance` finds from the points of several
-windows, and :func:`blend_windows` joins windows that overlap into one series.
+windows, faster if its parts are :class:`SeparableParts`, and :func:`blend_windows`
+joins windows that overlap into one series. The points may be currents too, through the
+:func:`geostrophic_slopes`.
 :func:`back_and_forth` runs a model over a window both ways while the
 :func:`gridded_pulls` of the tracks draw it to them, or the :func:`pass_pulls` of a
 :class:`CovariancePull`. :func:`back_and_forth_ensemble` gives it error bars, and the
-:func:`mean_correction` of such a run, or of a 4D-Var, shows what the model leaves out.
+:func:`mean_correction` of such a run, or of a 4D-Var, shows what the model leaves out,
+and :func:`correction_pattern` which part of it to change next.
 :func:`dynamic_interpolation` fits the map at one time that a model carries to the
 points before and after it, with an :func:`unresolved_covariance` for what the model
 leaves out, and :func:`blend_places` joins such maps around several centres.
+:func:`flow_smoother` fits all the maps of a period at once, on the :func:`box_sines` of
+a box, with a model that carries them and an error of the model that lasts for days.
 """
 
 from __future__ import annotations
 
 from sesmax_experiment._src.corrections import (
+    CorrectionPattern,
     Explained,
+    correction_pattern,
     explained_by,
     mean_correction,
 )
 from sesmax_experiment._src.covariance_fit import (
     CovarianceFit,
+    SeparableParts,
     fit_covariance,
     log_evidence,
 )
@@ -28,6 +36,12 @@ from sesmax_experiment._src.covariance_pull import (
     CovariancePull,
     PassPulls,
     pass_pulls,
+)
+from sesmax_experiment._src.flow_smoother import (
+    BoxSines,
+    FlowMaps,
+    box_sines,
+    flow_smoother,
 )
 from sesmax_experiment._src.mapping import (
     GriddedPulls,
@@ -38,6 +52,7 @@ from sesmax_experiment._src.mapping import (
     blend_windows,
     drift_covariance,
     dynamic_interpolation,
+    geostrophic_slopes,
     gridded_pulls,
     optimal_interpolation,
     unresolved_covariance,
@@ -49,22 +64,30 @@ from sesmax_experiment._src.nudging_ensemble import (
 
 
 __all__ = [
+    "BoxSines",
+    "CorrectionPattern",
     "CovarianceFit",
     "CovariancePull",
     "Explained",
+    "FlowMaps",
     "GriddedPulls",
     "MappedEnsemble",
     "Nudgeable",
     "PassPulls",
     "Reversible",
+    "SeparableParts",
     "back_and_forth",
     "back_and_forth_ensemble",
     "blend_places",
     "blend_windows",
+    "box_sines",
+    "correction_pattern",
     "drift_covariance",
     "dynamic_interpolation",
     "explained_by",
     "fit_covariance",
+    "flow_smoother",
+    "geostrophic_slopes",
     "gridded_pulls",
     "log_evidence",
     "mean_correction",

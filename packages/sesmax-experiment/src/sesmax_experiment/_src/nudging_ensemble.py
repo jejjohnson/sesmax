@@ -39,6 +39,7 @@ def back_and_forth_ensemble(
     key: PRNGKeyArray,
     t0: float = 0.0,
     sweeps: int = 2,
+    both_ways: bool = False,
 ) -> MappedEnsemble:
     """The mean and the spread of `back_and_forth` over perturbed starts and tracks.
 
@@ -68,6 +69,7 @@ def back_and_forth_ensemble(
         key: The key of the noise.
         t0: The start of the window.
         sweeps: How many forward runs.
+        both_ways: Whether a member is the mean of a run forth and one back.
 
     Returns:
         The mean and the standard deviation of the K + 1 states.
@@ -94,7 +96,9 @@ def back_and_forth_ensemble(
         noise = observations.std * jax.random.normal(draw, values.shape, values.dtype)
         pulls = pulls_of(dataclasses.replace(observations, values=values + noise))
         start = jax.tree.map(lambda leaf, member=member: leaf[member], starts)
-        path = back_and_forth(each, start, pulls, dt=dt, t0=t0, sweeps=sweeps)
+        path = back_and_forth(
+            each, start, pulls, dt=dt, t0=t0, sweeps=sweeps, both_ways=both_ways
+        )
         if mean is None:
             mean, squares = path, jax.tree.map(jnp.zeros_like, path)
             continue

@@ -9,7 +9,7 @@ optax transform steps nu from the host, one compiled outer step at a time.
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any
 
 import equinox as eqx
@@ -20,7 +20,12 @@ from jax.core import Tracer
 from jaxtyping import Array, Bool, Float
 
 from sesmax_experiment._src.problem.estimate import Minimise
-from sesmax_experiment._src.problem.problem import Observations, Problem
+from sesmax_experiment._src.problem.observations import PointObservations
+from sesmax_experiment._src.problem.problem import (
+    OBSERVATIONS,
+    Observations,
+    Problem,
+)
 from sesmax_param.priors import Gaussian
 
 
@@ -116,70 +121,105 @@ def with_prior_std(problem: Problem, path: str, std: Float[Array, "*shape"]) -> 
 
 
 def misfit(
-    problem: Problem, white: Float[Array, " control"], mask: Bool[Array, "time obs"]
+    problem: Problem,
+    white: Float[Array, " control"],
+    mask: Bool[Array, "time obs"] | None = None,
+    *,
+    held_out: Observations
+    | PointObservations
+    | Sequence[Observations | PointObservations]
+    | None = None,
 ) -> Float[Array, ""]:
-    """The mean of (y_t - h(x_t(z_hat)))² over the observations that ``mask`` selects.
+    """The mean of (y - h(x(z_hat)))² over observations that the fit does not see.
 
     This is the mean squared misfit on held-out values in observation units,
-    not ``Problem.misfit``, the stacked whitened residual.
+    not ``Problem.misfit``, the stacked whitened residual. It is the square of
+    ``diagnostix.skill.rmse`` over the same values, not divided by sigma_eps.
 
-    The values are those of the problem's one ``Observations`` set, whatever
-    its own mask: a held-out misfit reads the values the inner cost leaves
-    out (the set's mask is ``~mask`` there). It is the square of
-    ``diagnostix.skill.rmse`` over the same values, in their units, not
-    divided by sigma_eps.
+    The values are said in one of two ways:
+
+    - ``mask`` selects them among those of the problem's one ``Observations`` set,
+      whatever its own mask: the inner cost leaves them out there (``~mask``).
+    - ``held_out`` is a set of its own, such as the track of a satellite that the
+      problem does not have. The mean is over the values that carry weight in it.
 
     Args:
-        problem: The problem, with one ``Observations`` set.
+        problem: The problem.
         white: The whitened control w_hat of the estimate, such as
             ``EstimateResult.white``.
-        mask: Which values count, shape ``(T, D_y)``.
+        mask: Which values of the problem's own set count, shape ``(T, D_y)``.
+        held_out: One set of observations or several, not among the problem's.
 
     Returns:
-        The mean squared misfit, a scalar.
+        The mean squared misfit, a scalar. It is NaN if no value of ``held_out``
+        carries weight.
 
     Raises:
-        TypeError: If the problem has not exactly one ``Observations`` set.
+        TypeError: If neither or both of ``mask`` and ``held_out`` are given, or with
+            ``mask`` the problem has not exactly one ``Observations`` set.
         ValueError: If ``mask`` does not have the shape of the values, or
-            (when concrete) selects nothing.
+            (when concrete) selects nothing, or ``held_out`` is an empty sequence, or
+            it is given and an unknown is a leaf of the problem's observations.
 
     Examples:
         >>> import jax.numpy as jnp
         >>> import sesmax_experiment.problem as sxe
+        >>> def seen(values):
+        ...     return sxe.Observations(
+        ...         values=values, std=1.0, operator=lambda x: x
+        ...     )
         >>> problem = sxe.Problem(
         ...     model=None,
         ...     state=jnp.zeros(2),
         ...     window=sxe.TimeWindow.at(),
-        ...     observations=sxe.Observations(
-        ...         values=jnp.array([[1.0, 3.0]]), std=1.0, operator=lambda x: x
-        ...     ),
+        ...     observations=seen(jnp.array([[1.0, 3.0]])),
         ...     unknowns={"state": sxe.Gaussian(jnp.zeros(2), 1.0)},
         ... )
         >>> sxe.misfit(problem, jnp.zeros(2), jnp.array([[False, True]]))
         Array(9., dtype=float32)
+        >>> sxe.misfit(
+        ...     problem, jnp.zeros(2), held_out=seen(jnp.array([[1.0, 2.0]]))
+        ... )
+        Array(2.5, dtype=float32)
     """
-    sets = problem.observation_sets()
-    if len(sets) != 1 or not isinstance(sets[0], Observations):
-        raise TypeError(
-            "misfit reads one Observations set; the problem has "
-            f"{[type(obs).__name__ for obs in sets]}."
-        )
-    model, state, observations = problem._placed(white)
-    obs = problem.observation_sets(observations)[0]
-    if mask.shape != obs.values.shape:
-        raise ValueError(
-            f"'mask' has shape {mask.shape}, but the values have shape "
-            f"{obs.values.shape}."
-        )
-    if not isinstance(mask, Tracer) and not _any_concrete(mask):
-        raise ValueError("'mask' selects no value: the mean misfit is undefined.")
-    trajectory = problem.window.run(model, state, adjoint=problem.adjoint)
-    # h(x_t(z_hat)), shape (T, D_y)
-    predicted = jax.vmap(obs.operator)(trajectory)
-    # a value outside the mask may be NaN: drop it before squaring, so that
-    # the cotangent of the dropped branch stays finite
-    diff = jnp.where(mask, obs.values - predicted, 0.0)
-    return jnp.sum(diff**2) / jnp.sum(mask)
+    if (mask is None) == (held_out is None):
+        raise TypeError("misfit takes a mask or a held_out set, and not both.")
+    if held_out is not None:
+        if any(
+            path.split(".")[0] == OBSERVATIONS for path in problem.resolved_unknowns()
+        ):
+            raise ValueError(
+                "misfit: an unknown of the observations of the problem says nothing "
+                "about those held out."
+            )
+        unseen = dataclasses.replace(problem, observations=held_out)
+        if not unseen.observation_sets():
+            raise ValueError("misfit: held_out has no set of observations.")
+    else:
+        sets = problem.observation_sets()
+        if len(sets) != 1 or not isinstance(sets[0], Observations):
+            raise TypeError(
+                "misfit with a mask reads one Observations set; the problem has "
+                f"{[type(obs).__name__ for obs in sets]}: give held_out."
+            )
+        if mask.shape != sets[0].values.shape:
+            raise ValueError(
+                f"'mask' has shape {mask.shape}, but the values have shape "
+                f"{sets[0].values.shape}."
+            )
+        if not isinstance(mask, Tracer) and not _any_concrete(mask):
+            raise ValueError("'mask' selects no value: the mean misfit is undefined.")
+        one = dataclasses.replace(sets[0], mask=mask)
+        alone = isinstance(problem.observations, Observations)
+        # a sequence stays one: a path of the unknowns counts its sets
+        unseen = dataclasses.replace(problem, observations=one if alone else (one,))
+    differences = unseen._differences(white)
+    total = sum(jnp.sum(diff**2) for diff, _, _ in differences)
+    count = sum(
+        diff.size if weight is None else jnp.sum(weight)
+        for diff, weight, _ in differences
+    )
+    return total / count
 
 
 def bilevel(
@@ -217,13 +257,19 @@ def bilevel(
     Each outer step is compiled once (``eqx.filter_jit``) and stepped from the
     host, as a watched ``Minimise`` is. The formula holds at a stationary
     point, so tighten the solver's tolerances: the error of the gradient is
-    of the order of the inner gradient norm at w_hat.
+    of the order of the inner gradient norm at w_hat. In a made-up ocean of 432
+    corrections it was within 5 % once the inner gradient had fallen to 0.3 % of
+    its first norm, and 40 to 160 % off at 0.6 to 3 %, where a fit stopped after a
+    few tens of iterations may well be.
+
+    One window is mostly weather. To learn on several, step each with ``n_steps=1``
+    and join the gradients, or put the windows in one problem.
 
     Args:
         problem: The inner problem, with observations and a forward-mode
             adjoint.
         outer: L, of the problem at nu and the whitened inner estimate w_hat, such
-            as ``lambda p, w: misfit(p, w, held_out)``.
+            as ``lambda p, w: misfit(p, w, held_out=left_out_tracks)``.
         over: The problem at nu, such as ``lambda p, nu: with_prior_std(p,
             "state", jnp.exp(nu))``.
         nu0: The starting scales nu_0, shape ``(D_nu,)``.

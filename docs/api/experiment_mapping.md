@@ -79,6 +79,26 @@ maps = optimal_interpolation(tracks, two_scales(fit.scales), places, days, reach
 
 `fit.noise` is a factor on the errors that the observations were given, here not yet applied to `tracks`.
 
+Where a part of the covariance costs much and the fit does not change it, `SeparableParts` computes it once per window: the pattern in place of the wave packets of each wavelength, while their sizes and lifetimes are fitted.
+
+`optimal_interpolation` has three more uses of the same solve:
+
+- `return_variance=True` returns the variance of each map beside it. The bar is right only if the covariance is.
+- `target_kernel` maps one part of a sum of covariances: the eddies without the broad signal, or without a tide that a satellite samples as a wave of 62 days. The parts add up to the full map.
+- Currents, from drifters or a radar, go beside the heights. They are slopes of the sea level, so they need no new scale.
+
+```python
+eddies, broad = two_scales(fit.scales).kernels
+maps, variance = optimal_interpolation(
+    tracks, eddies + broad, places, days, reach=15 * DAY, target_kernel=eddies, return_variance=True
+)
+
+# drifters: two PointObservations, with the observables "u" and "v" (m/s), on places in km
+maps = optimal_interpolation(
+    [tracks_in_km, u, v], kernel, places, days, reach=15 * DAY, slopes=geostrophic_slopes(9e-5, length=1000.0)
+)
+```
+
 On the four satellites of the 2020a challenge, in float64 on four cores, a daily map from the 7900 points within 7 days of it took 2.5 s on a ¼° grid. One solve of MIOST with two maps, from 9000 points and packets of eight wavelengths (38 000 amplitudes), took 16 s.
 
 `back_and_forth` is the back-and-forth nudging of Auroux and Blum: the model runs over a window forth, back and forth again, and after each step `gridded_pulls` draw it to the passes of the satellites within `fade` of that time. The model is any `Nudgeable`, such as [`SeaLevelQG`](ocean_qg.md), whose edges follow the maps of an optimal interpolation. The taper of the pulls is $\cos^2$ by default; filterax's `localization_matrix` holds the one of Gaspari and Cohn.
@@ -91,6 +111,8 @@ path = back_and_forth(nudged, start, pass_pulls(tracks, times), dt=dt)
 ```
 
 Use it when you can say how wide the errors of the model are, or can tune the width on a made-up ocean: it reaches the nodes beside a track, and it gave the smaller error on the three made-up oceans that we tried (6.0 against 6.7 mm on average, each at its best of nine settings on those same oceans). `gridded_pulls` need no covariance, cost less where a step has thousands of points, and leave the spread away from a track to the `nudged` of the model.
+
+The last run forth knows the passes before a time better than those after it. `both_ways=True` runs back once more from the end and returns the mean of the two.
 
 `back_and_forth_ensemble` gives the maps error bars: each member starts from its own draw of the errors of the first guess and sees the tracks with a noise of its own.
 
@@ -120,6 +142,18 @@ drift = jnp.mean(
     (jax.vmap(step_with_beta)(states) - jax.vmap(step_without)(states)) / dt, axis=0
 )
 correlation, ratio = explained_by(mean, drift, rim=5)
+```
+
+`correction_pattern` reads three more patterns, each as one number:
+
+| Pattern in the corrections | Number | What it points to |
+|---|---|---|
+| large only on the first days | `early` well above 1 | the starting map |
+| the same over the whole box | `uniform` near 1 | a signal that QG can not make: give the problem a [rest](experiment_problem.md) |
+| a pattern that stays for days | `persistence` longer than in draws from the prior | an error that lasts, which the prior should say |
+
+```python
+found = correction_pattern(corrections, dt, first=4)
 ```
 
 A window of a few days with a few eddies has few independent parts. In our test on made-up oceans of 600 km and five days, the drift by a β five times too large stood out (correlations of 0.87, 0.92 and 0.62 without it in the model, and 0.49, 0.07 and -0.23 with it), and that of the real β did not. A 4D-Var of the first two of these oceans gave 0.92 and 0.97 without β, and 0.35 and 0.21 with it. Look for the same sign in several windows.
@@ -161,5 +195,43 @@ path = dynamic_interpolation(
 The error of a model that starts from a good map grows about linearly with the time from it, with opposite signs before and after. `drift_covariance` says so, where `unresolved_covariance` has the same sign on both sides: measure its two rates from runs of the model against a reference. `first_guess` starts the fit at given amplitudes, so that one iteration, whose cost is a run of the linearised model per mode, may be enough.
 
 With one fit per centre, `blend_places` joins their maps into one.
+
+`flow_smoother` is the variant of DYMOST that made the best maps of the Gulf Stream on real tracks: 5.9 cm on a satellite that was left out, against 7.5 cm for one fit per day with the published settings (geobench, `dymost_improved` and `dymost_plain` of `gulf_stream_2017`). It fits all the maps of a period at once. The model carries the map in blocks of a few hours, and what it gets wrong is a process in time that the next blocks carry on. The map is $x_b = L_b + \Phi w_b$, with the edges $L_b$ of an earlier map and $\Phi$ the `box_sines`, which vanish on the edges:
+
+$$
+w_{b+1} = \rho \odot (P_b w_b + c_b + \Delta t\, v_b) + \eta_{w,b},
+\qquad
+v_{b+1} = \rho \odot v_b + \eta_{v,b},
+\qquad
+\rho = e^{-\lambda \Delta t} .
+$$
+
+With `None` in place of the model it is an optimal interpolation, the run that says what the flow is worth.
+
+```python
+def qg_around(maps, substeps):  # the model around some maps
+    background = InterpolatedForcing.from_data(DAY * jnp.arange(len(maps)), maps)
+    return SeaLevelQG.create(**box, background=background, substeps=substeps)
+
+
+sines = box_sines(*domain.coords_axis, shortest=80e3)
+found = flow_smoother(
+    qg_around,
+    tracks,  # the anomaly, in metres and seconds from the first map
+    sines,
+    first_maps,  # daily, by optimal interpolation, with some days before and after
+    [
+        (kl.RBF(lengthscale=jnp.array([84e3, 84e3]), variance=0.207**2), 12.0 * DAY),
+        (kl.RBF(lengthscale=jnp.array([41e3, 41e3]), variance=0.07**2), 4.4 * DAY),
+    ],
+    state_of=SeaLevelQGState,
+    dt=DAY / 4,
+    fade=80e3,
+    mean=mean_topography,
+)
+maps = found.at(places)  # (T, M)
+```
+
+The work grows as the cube of the number of sines. A large or very fine box is cheaper as patches that overlap, one call for each. With land, pass the model without it as `model_on_open_water` too.
 
 ::: sesmax_experiment.mapping

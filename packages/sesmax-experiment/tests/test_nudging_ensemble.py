@@ -105,3 +105,14 @@ def test_an_ensemble_refuses_one_member_and_a_wrong_number_of_models() -> None:
         back_and_forth_ensemble(
             [_Drift(0.0)] * 3, jnp.ones((2, 3)), _seen(0.1), _pulls, **settings
         )
+
+
+def test_a_member_may_be_the_mean_of_both_ways() -> None:
+    model, start = _Drift(0.3), jnp.ones(3)
+    settings = {"dt": 1.0, "sweeps": 2, "both_ways": True}
+    starts, key = jnp.stack([start] * 2), jax.random.key(0)
+    found = back_and_forth_ensemble(
+        model, starts, _seen(0.0), _pulls, key=key, **settings
+    )
+    alone = back_and_forth(model, start, _pulls(_seen(0.0)), **settings)
+    np.testing.assert_allclose(found.mean, alone, rtol=1e-14)

@@ -14,14 +14,18 @@ from __future__ import annotations
 import dataclasses
 
 import diffrax as dfx
+import equinox as eqx
+import gridax
 import jax
 import jax.numpy as jnp
+import numpy as np
 import optax
 import optimistix as optx
 import pytest
 from argminax import ValidationError
 from diagnostix.skill import rmse
 
+from sesmax_core.component import Observable
 from sesmax_core.train import rollout
 from sesmax_experiment.problem import (
     BilevelResult,
@@ -29,11 +33,13 @@ from sesmax_experiment.problem import (
     MaskedGaussian,
     Minimise,
     Observations,
+    PointObservations,
     Problem,
     TimeWindow,
     bilevel,
     estimate,
     misfit,
+    observation_operator,
     with_prior_std,
 )
 from sesmax_testing import L96State, Lorenz96
@@ -145,7 +151,6 @@ def test_with_prior_std_refuses_a_non_positive_sigma():
 
 def test_misfit_reads_an_unknown_placed_in_the_observations():
     """A shift on the operator is applied, and the misfit has a gradient in it."""
-    import equinox as eqx
 
     class Shifted(eqx.Module):
         shift: jax.Array
@@ -171,7 +176,7 @@ def test_misfit_reads_an_unknown_placed_in_the_observations():
         adjoint=dfx.DirectAdjoint(),
     )
     white = jnp.array([0.4, -0.2, 0.7])
-    _, _, placed = problem._placed(white)
+    _, _, placed, _ = problem._placed(white)
     predicted = jax.vmap(placed.operator)(problem.run(white))
     expected = jnp.sum(
         jnp.where(held, (problem.observations.values - predicted) ** 2, 0.0)
@@ -307,3 +312,139 @@ def test_bilevel_refuses_bad_arguments(method, n_steps, error):
             optimiser=optax.sgd(0.1),
             n_steps=n_steps,
         )
+
+
+GRID = gridax.CartesianCGrid2D.from_interior(10, 10, 10.0, 10.0)
+#: The model error of the made-up ocean, one value per node and block.
+TRUE_STD, NOISE = 0.8, 0.3
+
+
+class _Pushed(eqx.Module):
+    """A map that keeps still, with a correction after each step."""
+
+    pushes: jax.Array
+
+    def step(self, state, dt, *, t0=0.0, adjoint=None):
+        del adjoint
+        return state + self.pushes[jnp.asarray(jnp.round(t0 / dt), int)]
+
+
+@eqx.filter_jit
+def _read(points: PointObservations, path) -> jax.Array:
+    window = TimeWindow(dt=1.0, n_steps=3)
+    return observation_operator(points, None, window)(path)
+
+
+def _pass(seed: int, field, n: int = 90) -> PointObservations:
+    """Values of a path at ``n`` random places and saved times, with noise."""
+    rng = np.random.default_rng(seed)
+    points = PointObservations(
+        values=jnp.zeros(n),
+        std=NOISE,
+        coords=jnp.asarray(rng.uniform(0.5, 10.5, (n, 2))),
+        times=jnp.asarray(rng.integers(1, 4, n), dtype=float),
+        valid=jnp.ones(n, bool),
+        observable=Observable(
+            read=lambda s: gridax.CField(s, dims=("y", "x"), loc="T"), grid=GRID
+        ),
+        in_time="nearest",
+    )
+    return dataclasses.replace(
+        points, values=_read(points, field) + NOISE * rng.normal(size=n)
+    )
+
+
+def _pushed_twin(seed: int) -> tuple[Problem, PointObservations]:
+    """Five satellites over a made-up ocean, and a sixth that the fit does not see."""
+    shape = (3, *GRID.shape)
+    pushes = TRUE_STD * np.random.default_rng(seed).normal(size=shape)
+    truth = jnp.asarray(np.cumsum(pushes, axis=0))
+    problem = Problem(
+        model=_Pushed(jnp.zeros(shape)),
+        state=jnp.zeros(GRID.shape),
+        window=TimeWindow(dt=1.0, n_steps=3),
+        observations=tuple(_pass(100 * seed + k, truth) for k in range(5)),
+        unknowns={"pushes": Gaussian(jnp.zeros(shape), 1.0)},
+        adjoint=dfx.DirectAdjoint(),
+    )
+    return problem, _pass(100 * seed + 9, truth, 600)
+
+
+def test_misfit_reads_a_track_that_the_problem_does_not_have():
+    problem, unseen = _pushed_twin(1)
+    white = 0.1 * jnp.ones(problem.size)
+    mean = eqx.filter_jit(lambda points: misfit(problem, white, held_out=points))
+    found = mean(unseen)
+    expected = rmse(_read(unseen, problem.run(white)), unseen.values) ** 2
+    assert jnp.allclose(found, expected, rtol=1e-12)
+    # an error bar does not weigh the points, and a row that is not valid is left out
+    louder = dataclasses.replace(unseen, std=jnp.asarray(7.0))
+    assert jnp.allclose(mean(louder), found, rtol=1e-12)
+    broken = dataclasses.replace(
+        unseen,
+        values=unseen.values.at[0].set(jnp.nan),
+        valid=unseen.valid.at[0].set(False),
+    )
+    assert jnp.isfinite(mean(broken))
+
+
+def test_misfit_takes_a_mask_or_a_set_and_no_unknown_of_the_observations():
+    problem = _problem()
+    white, sets = jnp.zeros(problem.size), problem.observations
+    for given in ({}, {"mask": _held_out(), "held_out": sets}):
+        with pytest.raises(TypeError, match="not both"):
+            misfit(problem, white, **given)
+    with pytest.raises(ValueError, match="no set"):
+        misfit(problem, white, held_out=())
+    shifted = dataclasses.replace(
+        problem, unknowns={"observations.std": Gaussian(jnp.asarray(0.5), 0.1)}
+    )
+    with pytest.raises(ValueError, match="held out"):
+        misfit(shifted, jnp.zeros(1), held_out=sets)
+
+
+def _with_louder_pushes(problem: Problem, log_std: jax.Array) -> Problem:
+    return with_prior_std(problem, "pushes", jnp.exp(log_std[0]))
+
+
+#: The cost is quadratic, which the conjugate gradients of Polak and Ribiere suit.
+ITERATIVE = Minimise(optx.NonlinearCG(rtol=1e-9, atol=1e-9), posterior=False)
+
+
+@pytest.mark.slow
+def test_the_size_of_the_corrections_is_learned_from_a_left_out_track():
+    """The learned size is within 20 % of the true one, from a start 2.7 times off."""
+    problem, unseen = _pushed_twin(1)
+    tuned = bilevel(
+        problem,
+        outer=lambda p, w: misfit(p, w, held_out=unseen),
+        over=_with_louder_pushes,
+        nu0=jnp.log(jnp.asarray([TRUE_STD / 2.7])),
+        method=ITERATIVE,
+        optimiser=optax.adam(0.2),
+        n_steps=20,
+    )
+    assert float(jnp.exp(tuned.nu[0])) == pytest.approx(TRUE_STD, rel=0.2)
+
+
+@pytest.mark.slow
+def test_the_gradient_of_a_left_out_track_matches_a_central_difference():
+    problem, unseen = _pushed_twin(2)
+
+    def loss(log_std: float) -> float:
+        inner = _with_louder_pushes(problem, jnp.asarray([log_std]))
+        result = estimate(inner, method=ITERATIVE)
+        assert bool(result.converged)
+        return float(misfit(inner, result.white, held_out=unseen))
+
+    tuned = bilevel(
+        problem,
+        outer=lambda p, w: misfit(p, w, held_out=unseen),
+        over=_with_louder_pushes,
+        nu0=jnp.zeros(1),
+        method=ITERATIVE,
+        optimiser=optax.sgd(0.0),
+        n_steps=1,
+    )
+    central = (loss(1e-3) - loss(-1e-3)) / 2e-3
+    assert float(tuned.gradient[0, 0]) == pytest.approx(central, rel=0.01)

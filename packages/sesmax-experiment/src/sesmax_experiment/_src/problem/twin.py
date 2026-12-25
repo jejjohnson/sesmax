@@ -125,7 +125,7 @@ def twin(
 
     Raises:
         ValueError: If ``truth`` is the problem's model, the problem has no
-            observations, a retrieval is given a truth model or a spin-up,
+            observations or has a rest, a retrieval is given a truth model or a spin-up,
             the window is one time (``TimeWindow.at``) and a ``spinup`` is given,
             the state is an unknown and neither ``start``
             nor a ``spinup`` is given, or ``leave_out`` is not one of two or more
@@ -148,6 +148,11 @@ def twin(
         raise ValueError(
             "twin needs a truth model that is not the assimilating one: the "
             "twin would show the method in its best case."
+        )
+    if problem.rest is not None:
+        raise ValueError(
+            "twin draws its observations from the truth model alone, so it takes no "
+            "problem with a rest."
         )
     sets = problem.observation_sets()
     if not sets:

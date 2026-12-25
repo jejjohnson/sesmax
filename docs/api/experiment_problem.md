@@ -42,7 +42,7 @@ print(result.estimate["params.F"], result.dof_signal)
 
 ## Compare methods on the same problem
 
-One problem goes to every method, so a difference in the answer is a difference in the method. `LeastSquares` takes the residual $(w, r)$ of `Problem.residual` with optimistix's `LevenbergMarquardt` or argminax's `GaussNewtonCG`; both need forward-mode products through the window, so the problem gets `adjoint=diffrax.DirectAdjoint()`. `Ensemble` hands the problem to a filterax process such as `filterax.EKI`, which moves members drawn from the whitened prior to fit $G(w) = -r(w)$ to zero, so the prior enters once, through the draw, and for a linear $r$ the members at pseudo-time 1 are the posterior; the members come back in `EstimateResult.members` and there is no covariance. `VariationalMethod` hands a problem whose one unknown is the initial state to vardax's `StrongFourDVar` or `WeakFourDVar` (with `model_err_cov_op`), through `sesmax_core.da.VardaxForwardModel`; it needs `sesmax-experiment[da]`.
+One problem goes to every method, so a difference in the answer is a difference in the method. `LeastSquares` takes the residual $(w, r)$ of `Problem.residual` with optimistix's `LevenbergMarquardt` or argminax's `GaussNewtonCG`; both need forward-mode products through the window, so the problem gets `adjoint=diffrax.DirectAdjoint()`. `Ensemble` hands the problem to a filterax process such as `filterax.EKI`, which moves members drawn from the whitened prior to fit $G(w) = -r(w)$ to zero, so the prior enters once, through the draw, and for a linear $r$ the members at pseudo-time 1 are the posterior; the members come back in `EstimateResult.members` and there is no covariance. `VariationalMethod` hands a problem whose one unknown is the initial state to vardax's `StrongFourDVar` or `WeakFourDVar` (with `model_err_cov_op`), through `sesmax_core.da.VardaxForwardModel`; it needs `sesmax-experiment[da]`. Over the windows of a year, `Minimise` and `LeastSquares` compile in the first one only, if the observations of every window are padded to one length, its time counts from its own start and its functions are the same objects.
 
 ```python
 import diffrax as dfx
@@ -201,9 +201,38 @@ observations = sxe.track_observations(
 
 Fit a large control with `Minimise(optx.OptaxMinimiser(optax.lbfgs(), rtol=1e-3, atol=1e-3), posterior=False)`: optax shortens the first step by the size of the gradient, where optimistix's own `LBFGS` tries the whole gradient, which can be long enough to blow the model up. `posterior=False` skips the dense covariance.
 
+## A field beside the model
+
+Not every signal is one that the model can make. A summer that warms the water lifts the sea level of a whole region by centimetres, and one-layer QG has no way to do that, so a 4D-Var puts the rise into its corrections, where QG then moves it like an eddy. `rest` adds a field to the path of the model before it is compared with the observations, $y_t \approx h(x_t(w) + \Phi_t w_\delta)$. The model never sees it.
+
+```python
+# a plane over the box, with a hat every 20 days
+rise = BasisForcing(
+    coeffs=jnp.zeros((K, 3)),
+    spatial=SpatialBasis.from_array(jnp.stack([jnp.ones_like(x), x, y], axis=1)),
+    temporal=HatInTime(knots=days * 86400.0),
+    grid_shape=state.sea_level.shape,
+)
+problem = sxe.Problem(
+    ...,
+    rest={"sea_level": rise},
+    unknowns={
+        **priors(model),
+        "rest.sea_level.coeffs": sxe.Gaussian(jnp.zeros((K, 3)), 0.1),
+    },
+)
+result = sxe.estimate(problem, method=method)
+problem.run(result.white).sea_level  # x_t, the eddies
+problem.rest_path(result.white)["sea_level"]  # Φ_t w_δ, the rise
+```
+
+- Only the width of its shapes separates the rest from the eddies, so make them much broader than the corrections of the model. The knots set how long it lasts.
+- A start or an edge of QG from a map holds the rest too. Take it out of them first, or it counts twice.
+- `Minimise`, `LeastSquares` and an `Ensemble` with a process such as `filterax.EKI` take a rest. `VariationalMethod`, the latent filters and `twin` step the model themselves and refuse it.
+
 ## Learn a prior scale
 
-`bilevel` learns scales $\nu$ of a problem (a prior standard deviation, an error variance) by the gradient of an outer loss $\mathcal{L}(\hat{z}(\nu))$ through the estimate $\hat{z}(\nu) = \mathrm{argmin}_z \mathcal{J}(z; \nu)$, with argminax's `hypergradient` and an optax transform for $\nu$. The gradient is implicit, one linear solve with the inner Hessian per outer step, so the window needs forward-mode products: give the problem `adjoint=diffrax.DirectAdjoint()`, or argminax raises a `ValidationError` that names the default `RecursiveCheckpointAdjoint`. A gradient through an inner solve that did not converge is refused. Here $\nu$ is the logarithm of the prior standard deviation of the state, and the outer loss is the misfit on the observations held out of the inner cost; `misfit` is the square of `diagnostix.skill.rmse` over them.
+`bilevel` learns scales $\nu$ of a problem (a prior standard deviation, an error variance) by the gradient of an outer loss $\mathcal{L}(\hat{z}(\nu))$ through the estimate $\hat{z}(\nu) = \mathrm{argmin}_z \mathcal{J}(z; \nu)$, with argminax's `hypergradient` and an optax transform for $\nu$. The gradient is implicit, one linear solve with the inner Hessian per outer step, so the window needs forward-mode products: give the problem `adjoint=diffrax.DirectAdjoint()`, or argminax raises a `ValidationError` that names the default `RecursiveCheckpointAdjoint`. A gradient through an inner solve that did not converge is refused. Here $\nu$ is the logarithm of the prior standard deviation of the state, and the outer loss is the misfit on the observations held out of the inner cost; `misfit` is the square of `diagnostix.skill.rmse` over them. With `misfit(p, w, held_out=track)` it reads observations that the problem does not have, such as the track of a satellite that was left out.
 
 ```python
 import optax
