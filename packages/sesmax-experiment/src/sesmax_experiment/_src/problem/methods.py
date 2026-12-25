@@ -230,6 +230,11 @@ class Ensemble(eqx.Module):
                 "A latent filter needs filterax: install sesmax-experiment[da]."
             ) from exc
         unknowns = problem.resolved_unknowns()
+        if problem.rest is not None:
+            raise ValueError(
+                "A latent filter compares the states of the model alone, so it takes "
+                "no rest: use Minimise or LeastSquares."
+            )
         if list(unknowns) != [STATE]:
             raise ValueError(
                 "A latent filter estimates the state only: give "
@@ -360,6 +365,11 @@ class VariationalMethod(eqx.Module):
                 "VariationalMethod needs vardax: install sesmax-experiment[da]."
             ) from exc
         unknowns = problem.resolved_unknowns()
+        if problem.rest is not None:
+            raise ValueError(
+                "VariationalMethod compares the states of the model alone, so it takes "
+                "no rest: use Minimise or LeastSquares."
+            )
         if list(unknowns) != [STATE]:
             raise ValueError(
                 "VariationalMethod estimates the initial state only: give "
