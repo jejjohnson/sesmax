@@ -144,6 +144,18 @@ drift = jnp.mean(
 correlation, ratio = explained_by(mean, drift, rim=5)
 ```
 
+`correction_pattern` reads three more patterns, each as one number:
+
+| Pattern in the corrections | Number | What it points to |
+|---|---|---|
+| large only on the first days | `early` well above 1 | the starting map |
+| the same over the whole box | `uniform` near 1 | a signal that QG can not make: give the problem a [rest](experiment_problem.md) |
+| a pattern that stays for days | `persistence` longer than in draws from the prior | an error that lasts, which the prior should say |
+
+```python
+found = correction_pattern(corrections, dt, first=4)
+```
+
 A window of a few days with a few eddies has few independent parts. In our test on made-up oceans of 600 km and five days, the drift by a β five times too large stood out (correlations of 0.87, 0.92 and 0.62 without it in the model, and 0.49, 0.07 and -0.23 with it), and that of the real β did not. A 4D-Var of the first two of these oceans gave 0.92 and 0.97 without β, and 0.35 and 0.21 with it. Look for the same sign in several windows.
 
 `dynamic_interpolation` is DYMOST (Ubelmann et al.): one map, at the middle of a few weeks, that the model run both ways carries to every point. The model is trusted less and less away from that time, and `unresolved_covariance` is the covariance of what it leaves out. The formula of the paper for it, as we read it, is not a covariance at the paper's own 15 and 14 days; this one has the same variance and always is.

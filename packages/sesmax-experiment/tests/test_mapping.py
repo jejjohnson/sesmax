@@ -16,6 +16,7 @@ from sesmax_experiment.mapping import (
     back_and_forth,
     blend_places,
     blend_windows,
+    correction_pattern,
     drift_covariance,
     dynamic_interpolation,
     explained_by,
@@ -790,3 +791,59 @@ def test_a_model_that_reverses_exactly_comes_back_the_way_it_went() -> None:
         for both in (False, True)
     ]
     np.testing.assert_allclose(runs[1], runs[0], rtol=1e-12)
+
+
+def _made_up_corrections(seen: str) -> jnp.ndarray:
+    """60 random maps, one pattern per block, with one more thing in them."""
+    rng = np.random.default_rng(0)
+    corrections = rng.normal(size=(60, 16, 16))
+    if seen == "early":
+        corrections[:4] *= 5.0
+    if seen == "uniform":
+        # the whole box rises all the time
+        corrections += 2.0
+    if seen == "persistence":
+        kept = np.exp(-1.0 / 8.0)
+        for block in range(1, 60):
+            corrections[block] *= np.sqrt(1.0 - kept**2)
+            corrections[block] += kept * corrections[block - 1]
+    return jnp.asarray(corrections)
+
+
+def test_each_pattern_of_the_corrections_moves_its_own_number() -> None:
+    dt = 0.25
+    found = {
+        seen: correction_pattern(_made_up_corrections(seen), dt)
+        for seen in ("nothing", "early", "uniform", "persistence")
+    }
+    for name, pattern in found.items():
+        # 4 blocks with a square of 25 and 56 with 1, against a share of 4 in 60
+        expected = 15.0 * 100.0 / 156.0 if name == "early" else 1.0
+        np.testing.assert_allclose(pattern.early, expected, rtol=0.1, atol=0.05)
+        # a rise of 2 has a square of 4, beside a noise of 1
+        share = 0.8 if name == "uniform" else 0.0
+        np.testing.assert_allclose(pattern.uniform, share, atol=0.05)
+        lasts = 8.0 * dt if name == "persistence" else 0.63 * dt
+        np.testing.assert_allclose(pattern.persistence, lasts, rtol=0.2)
+
+
+def test_corrections_that_never_change_last_the_whole_window() -> None:
+    pattern = jnp.asarray(np.random.default_rng(1).normal(size=(5, 5)))
+    kept = correction_pattern(jnp.stack([pattern] * 6), 2.0)
+    np.testing.assert_allclose(kept.persistence, 10.0)
+    level = correction_pattern(jnp.full((6, 7, 7), 0.1), 2.0)
+    assert jnp.isnan(level.persistence)
+    with pytest.raises(ValueError, match="between 1 and 5"):
+        correction_pattern(jnp.ones((6, 5, 5)), 2.0, first=6)
+
+
+def test_blocks_without_a_correction_do_not_count_as_a_pattern_that_lasts() -> None:
+    maps = np.random.default_rng(2).normal(size=(8, 16, 16))
+    one = correction_pattern(jnp.asarray(maps).at[1:].set(0.0), 1.0, first=1)
+    assert jnp.isnan(one.persistence)
+    # nothing is known of a lag of one block, and at two the maps are strangers
+    every_other = jnp.asarray(maps).at[1::2].set(0.0)
+    found = correction_pattern(every_other, 1.0)
+    np.testing.assert_allclose(found.persistence, 1.26, atol=0.1)
+    slope = jax.grad(lambda c: correction_pattern(c, 1.0).persistence)(every_other)
+    assert jnp.isfinite(slope).all()

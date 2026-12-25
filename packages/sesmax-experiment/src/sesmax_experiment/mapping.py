@@ -8,7 +8,8 @@ joins windows that overlap into one series. The points may be currents too, thro
 :func:`back_and_forth` runs a model over a window both ways while the
 :func:`gridded_pulls` of the tracks draw it to them, or the :func:`pass_pulls` of a
 :class:`CovariancePull`. :func:`back_and_forth_ensemble` gives it error bars, and the
-:func:`mean_correction` of such a run, or of a 4D-Var, shows what the model leaves out.
+:func:`mean_correction` of such a run, or of a 4D-Var, shows what the model leaves out,
+and :func:`correction_pattern` which part of it to change next.
 :func:`dynamic_interpolation` fits the map at one time that a model carries to the
 points before and after it, with an :func:`unresolved_covariance` for what the model
 leaves out, and :func:`blend_places` joins such maps around several centres.
@@ -19,7 +20,9 @@ a box, with a model that carries them and an error of the model that lasts for d
 from __future__ import annotations
 
 from sesmax_experiment._src.corrections import (
+    CorrectionPattern,
     Explained,
+    correction_pattern,
     explained_by,
     mean_correction,
 )
@@ -62,6 +65,7 @@ from sesmax_experiment._src.nudging_ensemble import (
 
 __all__ = [
     "BoxSines",
+    "CorrectionPattern",
     "CovarianceFit",
     "CovariancePull",
     "Explained",
@@ -77,6 +81,7 @@ __all__ = [
     "blend_places",
     "blend_windows",
     "box_sines",
+    "correction_pattern",
     "drift_covariance",
     "dynamic_interpolation",
     "explained_by",

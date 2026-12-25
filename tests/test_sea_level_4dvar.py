@@ -9,6 +9,7 @@ Here, and not with a package: the ocean and the experiment do not import each ot
 
 from __future__ import annotations
 
+import dataclasses
 from typing import Any
 
 import equinox as eqx
@@ -38,6 +39,9 @@ from sesmax_experiment.mapping import (
 )
 from sesmax_ocean.qg import SeaLevelQG, SeaLevelQGState
 from sesmax_param import (
+    BasisForcing,
+    HatInTime,
+    SpatialBasis,
     packet_centers,
     priors,
     spatial_from_wave_packets,
@@ -170,6 +174,60 @@ def test_the_flux_brings_the_sea_level_to_the_truth() -> None:
     with_flux = _error(window.run(fitted, start).sea_level, path)
     assert without > 0.03
     assert with_flux < 0.4 * without
+
+
+def _rise(domain: Any) -> BasisForcing:
+    """A plane over the box, whose height and slopes change over days (m)."""
+    y, x = (domain.coords.T - 3e5) / 3e5
+    return BasisForcing(
+        coeffs=jnp.zeros((3, 3)),
+        spatial=SpatialBasis.from_array(jnp.stack([jnp.ones_like(x), x, y], axis=1)),
+        temporal=HatInTime(knots=DAY * jnp.asarray([0.0, 2.5, 5.0])),
+        grid_shape=(26, 26),
+    )
+
+
+@pytest.mark.integration
+def test_a_rise_beside_the_model_leaves_the_eddies_alone() -> None:
+    """The sea warms by up to 10 cm, which QG can not make."""
+    problem, path = _twin()
+    rise = _rise(problem.model.domain)
+    heights = jnp.asarray([[0.02, 0.01, 0.0], [0.06, 0.02, 0.01], [0.10, 0.02, 0.02]])
+    warmed = eqx.tree_at(lambda r: r.coeffs, rise, heights)
+    raised = jax.vmap(warmed)(problem.window.times)
+    points = problem.observations
+    read = sxe.observation_operator(points, problem.model, problem.window)
+    seen = eqx.tree_at(
+        lambda s: s.values,
+        points,
+        points.values + read(SeaLevelQGState(sea_level=raised)),
+    )
+    method = sxe.Minimise(
+        optx.OptaxMinimiser(optax.lbfgs(), rtol=1e-3, atol=1e-3),
+        max_steps=60,
+        posterior=False,
+    )
+
+    def fit(**beside: Any) -> tuple[sxe.Problem, Any]:
+        whole = dataclasses.replace(problem, observations=seen, **beside)
+        return whole, sxe.estimate(whole, method=method).white
+
+    alone, white = fit()
+    without = _error(alone.run(white).sea_level, path)
+    both, white = fit(
+        rest={"sea_level": rise},
+        unknowns={
+            **problem.unknowns,
+            "rest.sea_level.coeffs": sxe.Gaussian(jnp.zeros((3, 3)), 0.1),
+        },
+    )
+    eddies = _error(both.run(white).sea_level, path)
+    found = both.rest_path(white)["sea_level"]
+    rest = _error(found, SeaLevelQGState(sea_level=raised))
+    size = float(jnp.sqrt(jnp.mean(raised[8:] ** 2)))
+    # 7.6 cm without the rest and 2.0 cm with it; the rise is found to 0.2 of 8.2 cm
+    assert eddies < 0.4 * without
+    assert rest < 0.1 * size
 
 
 @pytest.mark.integration
