@@ -7,6 +7,7 @@ from collections.abc import Callable, Iterable, Mapping
 from types import MappingProxyType
 from typing import Any, Literal
 
+from sesmax_core._src.layout import Layout
 from sesmax_core._src.model import Model
 from sesmax_core._src.observable import Observable
 from sesmax_core._src.types import State
@@ -25,11 +26,14 @@ class BuiltRun:
         state0: Its initial state.
         coordinates: Whether time and state are in SI units or in the units of
             the model's scales.
+        layout: The dimensions, the coordinates and the units of the state, for the
+            files of the run, or ``None`` for dimensions named by rank alone.
     """
 
     model: Model
     state0: State
     coordinates: Literal["si", "nondimensional"] = "si"
+    layout: Layout | None = None
 
 
 #: Builds a run from the ``scenario`` and ``model`` mappings of a run spec, and its

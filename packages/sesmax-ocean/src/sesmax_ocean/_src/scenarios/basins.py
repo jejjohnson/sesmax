@@ -13,6 +13,7 @@ import numpy as np
 from geophysix.rotation import beta_plane
 from gridax.solvers import wet_components
 
+from sesmax_ocean._src.basins.mercator import northing
 from sesmax_ocean._src.errors import BundleError, ConfigurationError
 from sesmax_ocean._src.scenarios.blocks import known, read
 from sesmax_ocean._src.scenarios.types import (
@@ -216,9 +217,8 @@ def _beta_plane(bundle: xr.Dataset) -> dict[str, float]:
     attrs = bundle.attrs
     if attrs["geometry_kind"] != "real_basin":
         return {}
-    latitudes = np.deg2rad([*attrs["lat_bounds"], attrs["ref_lat_deg"]])
-    # ψ = asinh(tan φ)
-    south, north, middle = np.arcsinh(np.tan(latitudes))
+    latitudes = np.array([*attrs["lat_bounds"], attrs["ref_lat_deg"]])
+    south, north, middle = northing(latitudes)
     length, beta = float(attrs["Ly_m"]), float(attrs["beta"])
     reference = length * (middle - south) / (north - south)
     f0 = beta_plane(length / 2.0, f0=float(attrs["f0"]), beta=beta, y0=reference)
