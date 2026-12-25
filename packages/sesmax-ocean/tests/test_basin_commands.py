@@ -14,8 +14,6 @@ from sesmax_ocean.basins import BASINS
 
 
 PACKAGE = Path(__file__).resolve().parents[1]
-#: The basins whose stage downloads real data.
-REAL = ["north_atlantic"]
 #: Writes its arguments down, and knows a remote once one is added.
 DVC = """#!/bin/sh
 echo "$@" >> calls.txt
@@ -62,18 +60,18 @@ def test_the_stages_are_the_commands() -> None:
     assert set(stage["foreach"]) == set(BASINS)
     written = str(bundle_path("${key}"))
     assert stage["do"]["outs"] == [written]
-    assert stage["do"]["cmd"] == f"${{item.cmd}} {written}"
-    for name, item in stage["foreach"].items():
-        assert (PACKAGE / item["source"]).exists()
-        if name not in REAL:
-            assert item["cmd"] == f"sesmax-ocean data write {name} --out"
+    assert stage["do"]["cmd"] == f"${{item}} {written}"
+    assert [(PACKAGE / path).exists() for path in stage["do"]["deps"]] == [True]
+    script = f"uv run --script {stage['do']['deps'][0]}"
+    for name, command in stage["foreach"].items():
+        assert command.startswith(f"{script} {name} ")
 
 
-@pytest.mark.parametrize("name", REAL)
+@pytest.mark.parametrize("name", list(BASINS))
 def test_a_real_basin_is_built_on_its_own_grid(name: str) -> None:
     """The script cannot import `BASINS`, so the stage repeats them."""
     stages = yaml.safe_load((PACKAGE / "dvc.yaml").read_text("utf-8"))["stages"]
-    command = stages["build-basin"]["foreach"][name]["cmd"]
+    command = stages["build-basin"]["foreach"][name]
     basin = BASINS[name]
     numbers = {
         flag: [float(word) for word in values.split()]
@@ -82,8 +80,9 @@ def test_a_real_basin_is_built_on_its_own_grid(name: str) -> None:
     assert numbers == {
         "lon": list(basin.lon_bounds),
         "lat": list(basin.lat_bounds),
-        "ref-lat": [basin.ref_lat],
         "cells": [basin.nx, basin.ny],
+        # on a plane alone
+        **({} if basin.ref_lat is None else {"ref-lat": [basin.ref_lat]}),
     }
 
 

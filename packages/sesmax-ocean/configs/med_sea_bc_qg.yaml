@@ -7,7 +7,7 @@
 # The bottom is flat, and the coast is the 100 m isobath: at 250 m little is left of
 # the Strait of Sicily on these cells, 29 km by 28 km. The layers are the surface water,
 # the Levantine intermediate water and the deep water, and add up to the mean depth. The
-# first deformation radius is about 14 km, half a cell, so there are gyres and no eddies.
+# first deformation radius is about 16 km, half a cell, so there are gyres and no eddies.
 # Gibraltar and the Dardanelles are closed.
 scenario:
   name: med_sea

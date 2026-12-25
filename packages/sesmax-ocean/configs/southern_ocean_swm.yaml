@@ -3,7 +3,10 @@
 # or fetch its bundle first:
 #
 #   sesmax-ocean data build southern_ocean
-#   sesmax-experiment simulate --config configs/southern_ocean_swm.yaml --output-dir <folder>
+#   JAX_ENABLE_X64=1 sesmax-experiment simulate --config configs/southern_ocean_swm.yaml --output-dir <folder>
+#
+# In single precision the rounding of a depth of 4000 m, step after step, leaves 0.5 cm
+# of speckle in the sea level after a day, and in double precision 0.07 cm.
 #
 # The cells are 1 degree by 0.44 degrees. The step is short, because a surface wave
 # crosses the deep sea at 250 m/s. A wall closes 30 S. The models on a mesh are on a

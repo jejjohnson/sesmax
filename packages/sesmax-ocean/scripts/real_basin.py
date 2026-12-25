@@ -2,7 +2,6 @@
 # requires-python = ">=3.12"
 # dependencies = [
 #   "netcdf4>=1.7",
-#   "numpy",
 #   "xrtoolz-ops[image] @ git+https://github.com/jejjohnson/geotoolz@954769b1f9fe9c25bfb450e834f33715cbd4f86d#subdirectory=packages/xrtoolz-ops",
 #   "zarr>=3.1.6",
 # ]
@@ -30,7 +29,7 @@ the mean of QuikSCAT's monthly means of November 1999 to October 2009 (NOAA
 CoastWatch). Both come from the ERDDAP server of NOAA CoastWatch, which asks for no
 account. No model reads a heat flux, so it is zero.
 
-It runs in an environment of its own, because ``xrops.ocn.build_basin_bundle``
+It runs in an environment of its own, because ``xrops.ocn.BuildBasinBundle``
 (geotoolz) and sesmax pin other versions of the same libraries.
 """
 
@@ -41,11 +40,8 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
-import numpy as np
 import xarray as xr
-from geocontracts import BBox
-from xrops.geom import mercator_local_grid
-from xrops.ocn import build_basin_bundle
+from xrops.ocn import BuildBasinBundle
 
 
 SERVER = "https://coastwatch.pfeg.noaa.gov/erddap/griddap"
@@ -73,34 +69,24 @@ def main() -> None:
 
     (west, east), (south, north) = args.lon, args.lat
     nx, ny = args.cells
-    if args.ref_lat is None:
-        grid = _band((west, east), (south, north), nx, ny)
-    else:
-        grid = mercator_local_grid(
-            BBox(west, east, south, north), ref_lat=args.ref_lat, nx=nx, ny=ny
-        )
+    build = BuildBasinBundle(
+        args.name,
+        lon_bounds=(west, east),
+        lat_bounds=(south, north),
+        nx=nx,
+        ny=ny,
+        ref_lat=args.ref_lat,
+    )
     stride = STRIDE_ON_SPHERE if args.ref_lat is None else 1
     latitudes = (south - MARGIN, north + MARGIN)
     around = east - west >= 360.0
     longitudes = (west, east) if around else (west - MARGIN, east + MARGIN)
     with tempfile.TemporaryDirectory() as folder:
-        bundle = build_basin_bundle(
+        bundle = build(
             depth(latitudes, longitudes, Path(folder), stride=stride),
             wind(latitudes, longitudes, Path(folder)),
-            grid,
-            name=args.name,
         )
     bundle.to_zarr(args.out, mode="w", zarr_format=3, consolidated=False)
-
-
-def _band(
-    longitudes: tuple[float, float], latitudes: tuple[float, float], nx: int, ny: int
-) -> xr.Dataset:
-    """The centres of the cells of a band of the sphere."""
-    (west, east), (south, north) = longitudes, latitudes
-    lon = west + (east - west) * (np.arange(nx) + 0.5) / nx
-    lat = south + (north - south) * (np.arange(ny) + 0.5) / ny
-    return xr.Dataset(coords={"lon": lon, "lat": lat})
 
 
 def depth(
@@ -156,7 +142,7 @@ def _fetch(
     """A box of the server, in memory; ``{box}`` in ``query`` is where it goes.
 
     The server has the longitudes from -180 to 180 degrees, and a box may not cross
-    them unless it goes all the way round. It then starts at its western side.
+    them unless it goes all the way round.
     """
     south, north = latitudes
     west, east = longitudes
@@ -169,18 +155,9 @@ def _fetch(
         path.write_bytes(answer.read())
     with xr.open_dataset(path) as data:
         loaded = data.load()
-    return _from(loaded, west) if around else loaded
-
-
-def _from(data: xr.Dataset, west: float) -> xr.Dataset:
-    """A field of the whole circle, once around from ``west``."""
-    lon = west + (data["longitude"] - west) % 360.0
-    # -180 and 180 are one meridian
-    return (
-        data.assign_coords(longitude=lon)
-        .sortby("longitude")
-        .drop_duplicates("longitude")
-    )
+    longitude = loaded["longitude"]
+    # -180 and 180 are one meridian, and the bundle takes it once
+    return loaded.sel(longitude=longitude < longitude[0] + 360.0)
 
 
 if __name__ == "__main__":
