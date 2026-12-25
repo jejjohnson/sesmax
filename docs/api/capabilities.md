@@ -1246,7 +1246,7 @@ Every public name in `sesmax_core`, `sesmax_experiment`, `sesmax_ocean`, `sesmax
 
 <!-- upstream -->
 
-Listed at gridax 0.4.9, spectraldiffx 0.1.2, diffrax 0.7.2, lineax 0.1.1, paramax 0.0.5, gauss-flows-maps 0.2.1, kernellib 0.0.25, gaussx-infer 0.11.2, gaussx-linalg 0.11.1, pipekit-ops 0.4.2, functax 0.0.21.
+Listed at gridax 0.4.10, spectraldiffx 0.1.2, diffrax 0.7.2, lineax 0.1.1, paramax 0.0.5, gauss-flows-maps 0.2.1, kernellib 0.0.25, gaussx-infer 0.11.2, gaussx-linalg 0.11.1, pipekit-ops 0.4.2, functax 0.0.21.
 
 ## Upstream: `gridax`
 

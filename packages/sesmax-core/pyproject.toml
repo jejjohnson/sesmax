@@ -46,7 +46,7 @@ dependencies = [
     # capacitance) and gridax.pipekit (the ``pipekit`` extra: the diagnostic
     # graphs). 0.4.9 is on the pipekit tag below, and the two move together;
     # it has the wall fill of a tendency, BC.wall_tendency.
-    "gridax[jax,pipekit] @ git+https://github.com/jejjohnson/gridax@58c5acb021348dbfc98b06ccaa1dbfde132976c7#subdirectory=packages/gridax",
+    "gridax[jax,pipekit] @ git+https://github.com/jejjohnson/gridax@gridax-v0.4.10#subdirectory=packages/gridax",
     # Every pipekit package at the one tag pipekit-ops-v0.4.2: per-package
     # tags make uv report conflicting URLs for pipekit-ops.
     "pipekit-ops @ git+https://github.com/jejjohnson/pipekit.git@pipekit-ops-v0.4.2#subdirectory=packages/pipekit-ops",
@@ -104,4 +104,4 @@ packages = ["src/sesmax_core"]
 # through gridax's ``jax`` and ``pipekit`` extras.
 spectraldiffx = { git = "https://github.com/jejjohnson/spectraldiffx.git", tag = "0.1.2" }
 geophysix = { git = "https://github.com/jejjohnson/geophysix", tag = "v0.0.14" }
-gridax = { git = "https://github.com/jejjohnson/gridax", rev = "58c5acb021348dbfc98b06ccaa1dbfde132976c7", subdirectory = "packages/gridax" }
+gridax = { git = "https://github.com/jejjohnson/gridax", tag = "gridax-v0.4.10", subdirectory = "packages/gridax" }

@@ -33,7 +33,7 @@ overrides = [
     { name = "gaussx-sketch", git = "https://github.com/jejjohnson/gaussx?subdirectory=packages%2Fgaussx-sketch&rev=gaussx-infer-v0.11.2" },
     { name = "geonnax", git = "https://github.com/jejjohnson/geonnax.git?rev=v0.1.0" },
     { name = "geophysix", git = "https://github.com/jejjohnson/geophysix?rev=v0.0.14" },
-    { name = "gridax", extras = ["jax", "pipekit"], git = "https://github.com/jejjohnson/gridax?subdirectory=packages%2Fgridax&rev=58c5acb021348dbfc98b06ccaa1dbfde132976c7" },
+    { name = "gridax", extras = ["jax", "pipekit"], git = "https://github.com/jejjohnson/gridax?subdirectory=packages%2Fgridax&rev=gridax-v0.4.10" },
     { name = "integrix", git = "https://github.com/jejjohnson/integrix?rev=v0.0.19" },
     { name = "kernellib", git = "https://github.com/jejjohnson/kernellib?rev=v0.0.25" },
     { name = "pipekit-array", extras = ["numpy", "compat"], git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-array&rev=pipekit-ops-v0.4.2" },
@@ -862,8 +862,8 @@ wheels = [
 
 [[package]]
 name = "gridax"
-version = "0.4.9"
-source = { git = "https://github.com/jejjohnson/gridax?subdirectory=packages%2Fgridax&rev=58c5acb021348dbfc98b06ccaa1dbfde132976c7#58c5acb021348dbfc98b06ccaa1dbfde132976c7" }
+version = "0.4.10"
+source = { git = "https://github.com/jejjohnson/gridax?subdirectory=packages%2Fgridax&rev=gridax-v0.4.10#aa6698d371f92a48ed9d2ec0b7c20acc30369d25" }
 dependencies = [
     { name = "geophysix" },
     { name = "jaxtyping" },
@@ -2948,7 +2948,7 @@ requires-dist = [
     { name = "gauss-flows-maps", git = "https://github.com/jejjohnson/gauss_flows.git?subdirectory=packages%2Fgauss-flows-maps&rev=gauss-flows-maps-v0.2.1" },
     { name = "gaussx-linalg", git = "https://github.com/jejjohnson/gaussx?subdirectory=packages%2Fgaussx-linalg&rev=gaussx-infer-v0.11.2" },
     { name = "geophysix", git = "https://github.com/jejjohnson/geophysix?tag=v0.0.14" },
-    { name = "gridax", extras = ["jax", "pipekit"], git = "https://github.com/jejjohnson/gridax?subdirectory=packages%2Fgridax&rev=58c5acb021348dbfc98b06ccaa1dbfde132976c7" },
+    { name = "gridax", extras = ["jax", "pipekit"], git = "https://github.com/jejjohnson/gridax?subdirectory=packages%2Fgridax&tag=gridax-v0.4.10" },
     { name = "integrix", git = "https://github.com/jejjohnson/integrix?rev=v0.0.19" },
     { name = "jax", specifier = ">=0.10.2" },
     { name = "jaxlib", specifier = ">=0.11.1" },
@@ -3024,7 +3024,7 @@ requires-dist = [
     { name = "functax", extras = ["jax"], git = "https://github.com/jejjohnson/functax?rev=v0.0.21" },
     { name = "gaussx-infer", git = "https://github.com/jejjohnson/gaussx?subdirectory=packages%2Fgaussx-infer&rev=gaussx-infer-v0.11.2" },
     { name = "gaussx-linalg", git = "https://github.com/jejjohnson/gaussx?subdirectory=packages%2Fgaussx-linalg&rev=gaussx-infer-v0.11.2" },
-    { name = "gridax", extras = ["jax", "pipekit"], git = "https://github.com/jejjohnson/gridax?subdirectory=packages%2Fgridax&rev=58c5acb021348dbfc98b06ccaa1dbfde132976c7" },
+    { name = "gridax", extras = ["jax", "pipekit"], git = "https://github.com/jejjohnson/gridax?subdirectory=packages%2Fgridax&rev=gridax-v0.4.10" },
     { name = "integrix", git = "https://github.com/jejjohnson/integrix?rev=v0.0.19" },
     { name = "jax", specifier = ">=0.10.2" },
     { name = "jaxtyping", specifier = ">=0.3.9" },
@@ -3091,7 +3091,7 @@ requires-dist = [
     { name = "equinox", specifier = ">=0.13.8" },
     { name = "gaussx-linalg", git = "https://github.com/jejjohnson/gaussx?subdirectory=packages%2Fgaussx-linalg&rev=gaussx-infer-v0.11.2" },
     { name = "geophysix", git = "https://github.com/jejjohnson/geophysix?tag=v0.0.14" },
-    { name = "gridax", extras = ["jax", "pipekit"], git = "https://github.com/jejjohnson/gridax?subdirectory=packages%2Fgridax&rev=58c5acb021348dbfc98b06ccaa1dbfde132976c7" },
+    { name = "gridax", extras = ["jax", "pipekit"], git = "https://github.com/jejjohnson/gridax?subdirectory=packages%2Fgridax&tag=gridax-v0.4.10" },
     { name = "jax", specifier = ">=0.10.2" },
     { name = "jaxtyping", specifier = ">=0.3.9" },
     { name = "loguru", marker = "extra == 'data'", specifier = ">=0.7.3" },
@@ -3137,7 +3137,7 @@ requires-dist = [
     { name = "functax", extras = ["jax"], git = "https://github.com/jejjohnson/functax?rev=v0.0.21" },
     { name = "gaussx-infer", git = "https://github.com/jejjohnson/gaussx?subdirectory=packages%2Fgaussx-infer&rev=gaussx-infer-v0.11.2" },
     { name = "geophysix", git = "https://github.com/jejjohnson/geophysix?tag=v0.0.14" },
-    { name = "gridax", extras = ["jax", "pipekit"], git = "https://github.com/jejjohnson/gridax?subdirectory=packages%2Fgridax&rev=58c5acb021348dbfc98b06ccaa1dbfde132976c7" },
+    { name = "gridax", extras = ["jax", "pipekit"], git = "https://github.com/jejjohnson/gridax?subdirectory=packages%2Fgridax&tag=gridax-v0.4.10" },
     { name = "jax", specifier = ">=0.10.2" },
     { name = "jaxtyping", specifier = ">=0.3.9" },
     { name = "kernellib", git = "https://github.com/jejjohnson/kernellib?rev=v0.0.25" },
@@ -3172,7 +3172,7 @@ requires-dist = [
     { name = "einops", specifier = ">=0.8.2" },
     { name = "equinox", specifier = ">=0.13.8" },
     { name = "geophysix", git = "https://github.com/jejjohnson/geophysix?tag=v0.0.14" },
-    { name = "gridax", extras = ["jax", "pipekit"], git = "https://github.com/jejjohnson/gridax?subdirectory=packages%2Fgridax&rev=58c5acb021348dbfc98b06ccaa1dbfde132976c7" },
+    { name = "gridax", extras = ["jax", "pipekit"], git = "https://github.com/jejjohnson/gridax?subdirectory=packages%2Fgridax&tag=gridax-v0.4.10" },
     { name = "jax", specifier = ">=0.10.2" },
     { name = "jaxtyping", specifier = ">=0.3.9" },
     { name = "pipekit-array", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-array&rev=pipekit-ops-v0.4.2" },

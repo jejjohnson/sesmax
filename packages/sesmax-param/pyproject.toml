@@ -32,7 +32,7 @@ dependencies = [
     # The kernels that the covariance of the wave packets is made of.
     "kernellib @ git+https://github.com/jejjohnson/kernellib@v0.0.25",
     # The grids, interpolation and stencils of the wind-stress operators.
-    "gridax[jax,pipekit] @ git+https://github.com/jejjohnson/gridax@58c5acb021348dbfc98b06ccaa1dbfde132976c7#subdirectory=packages/gridax",
+    "gridax[jax,pipekit] @ git+https://github.com/jejjohnson/gridax@gridax-v0.4.10#subdirectory=packages/gridax",
     # The reference density the wind-stress operators default to.
     "geophysix @ git+https://github.com/jejjohnson/geophysix@v0.0.14",
     # The Gaussian priors and the linear solves of the bases.
@@ -67,4 +67,4 @@ packages = ["src/sesmax_param"]
 
 [tool.uv.sources]
 geophysix = { git = "https://github.com/jejjohnson/geophysix", tag = "v0.0.14" }
-gridax = { git = "https://github.com/jejjohnson/gridax", rev = "58c5acb021348dbfc98b06ccaa1dbfde132976c7", subdirectory = "packages/gridax" }
+gridax = { git = "https://github.com/jejjohnson/gridax", tag = "gridax-v0.4.10", subdirectory = "packages/gridax" }
