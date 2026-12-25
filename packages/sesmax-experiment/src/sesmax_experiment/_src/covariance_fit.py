@@ -24,7 +24,7 @@ from sesmax_experiment._src.mapping import observed_covariance
 from sesmax_experiment._src.problem.observations import PointObservations
 
 
-__all__ = ["CovarianceFit", "fit_covariance", "log_evidence"]
+__all__ = ["CovarianceFit", "SeparableParts", "fit_covariance", "log_evidence"]
 
 
 class CovarianceFit(eqx.Module):
@@ -48,6 +48,45 @@ class CovarianceFit(eqx.Module):
     n_steps: int
 
 
+class SeparableParts(eqx.Module):
+    """A covariance whose parts are each a fixed pattern times what the scales change,
+
+        k_θ(s, s′) = ∑_j G_j(s, s′) T_j(s, s′; θ).
+
+    For the wave packets of MIOST, G_j is what the packets of one wavelength do in
+    place, and T_j their size and lifetime. Given this instead of a function,
+    `fit_covariance` computes the G_j at the points of each window once and not at every
+    step. It holds them all, J matrices of N × N per window.
+
+    Calling it with θ gives the kernel k_θ, for `optimal_interpolation`.
+
+    Attributes:
+        patterns: G_j, on points (t, *place). ``kl.Constant()`` is a part without one.
+        in_time: From θ to the kernels T_j, in the order of ``patterns``.
+
+    Examples:
+        >>> import jax.numpy as jnp
+        >>> import kernellib as kl
+        >>> parts = SeparableParts(
+        ...     patterns=(kl.RBF(lengthscale=100.0).select((1, 2)),),
+        ...     in_time=lambda log_days: (
+        ...         kl.RBF(lengthscale=jnp.exp(log_days)).select((0,)),
+        ...     ),
+        ... )
+        >>> points = jnp.array([[0.0, 0.0, 0.0], [7.0, 0.0, 100.0]])
+        >>> print(parts(jnp.log(7.0))(points, points)[0].round(2))  # 1 and e⁻¹
+        [1.   0.37]
+    """
+
+    patterns: tuple[kl.AbstractKernel, ...] = eqx.field(converter=tuple)
+    in_time: Callable[[PyTree], Sequence[kl.AbstractKernel]]
+
+    def __call__(self, scales: PyTree) -> kl.AbstractKernel:
+        """k_θ."""
+        pairs = zip(self.patterns, self.in_time(scales), strict=True)
+        return kl.Sum(*(pattern * moving for pattern, moving in pairs))
+
+
 class _Windows(eqx.Module):
     """The points of the windows, padded to one size."""
 
@@ -55,10 +94,12 @@ class _Windows(eqx.Module):
     values: Float[Array, "window point"]
     variance: Float[Array, "window point"]
     held: Bool[Array, "window point"]
+    #: G_j at the points, for a covariance in `SeparableParts`
+    patterns: Float[Array, "window part point point"] | None = None
 
 
 def fit_covariance(
-    kernel_of: Callable[[PyTree], kl.AbstractKernel],
+    kernel_of: Callable[[PyTree], kl.AbstractKernel] | SeparableParts,
     start: PyTree,
     windows: Sequence[PointObservations],
     *,
@@ -87,7 +128,8 @@ def fit_covariance(
     point of a track is usually enough here.
 
     Args:
-        kernel_of: From θ to k_θ, a kernel on points (t, *place).
+        kernel_of: From θ to k_θ, a kernel on points (t, *place). Where parts of k_θ
+            cost much and do not change with θ, `SeparableParts` computes them once.
         start: θ to start from, a tree of floating-point arrays or numbers. Logarithms
             keep the scales positive and make their steps alike.
         windows: The points of each window. The rows that are not ``valid`` are left
@@ -137,12 +179,16 @@ def fit_covariance(
     start = jax.tree.map(lambda leaf: jnp.asarray(leaf, dtype=float), start)
     padded = _padded(windows, centred=kernel_of(start).is_stationary)
     count = jnp.maximum(jnp.sum(padded.held), 1)
+    covariance_of = kernel_of
+    if isinstance(kernel_of, SeparableParts):
+        padded = _with_patterns(padded, kernel_of.patterns)
+        covariance_of = kernel_of.in_time
 
     def cost(unknowns: tuple[PyTree, Array], _: Any) -> Float[Array, ""]:
         scales, log_noise = unknowns
         if not fit_noise:
             log_noise = jax.lax.stop_gradient(log_noise)
-        evidence = _evidence(kernel_of(scales), padded, jnp.exp(log_noise))
+        evidence = _evidence(covariance_of(scales), padded, jnp.exp(log_noise))
         total = jnp.sum(evidence) + log_prior(scales)
         # per point, so that one tolerance suits few points and many
         return -total / count
@@ -159,7 +205,7 @@ def fit_covariance(
     return CovarianceFit(
         scales=scales,
         noise=noise,
-        log_evidence=_evidence(kernel_of(scales), padded, noise),
+        log_evidence=_evidence(covariance_of(scales), padded, noise),
         log_prior=log_prior(scales),
         converged=solution.result == optx.RESULTS.successful,
         n_steps=int(solution.stats["num_steps"]),
@@ -215,15 +261,27 @@ def log_evidence(
 
 @eqx.filter_jit
 def _evidence(
-    kernel: kl.AbstractKernel, padded: _Windows, noise: Float[Array, ""]
+    kernel: kl.AbstractKernel | Sequence[kl.AbstractKernel],
+    padded: _Windows,
+    noise: Float[Array, ""],
 ) -> Float[Array, " window"]:
-    """log p(y_w) of each window, one after the other."""
+    """log p(y_w) of each window, one after the other.
+
+    ``kernel`` is k, or the T_j where the windows hold the patterns G_j.
+    """
+
+    def gram(window: _Windows) -> Float[Array, "point point"]:
+        if window.patterns is None:
+            return kernel.gram(window.points)
+        # ∑_j G_j ⊙ T_j
+        pairs = zip(window.patterns, kernel, strict=True)
+        return sum(fixed * moving.gram(window.points) for fixed, moving in pairs)
 
     # a gradient keeps no matrix of a window, and builds it again
     @eqx.filter_checkpoint
     def of_one(window: _Windows) -> Float[Array, ""]:
         covariance = observed_covariance(
-            kernel, window.points, noise**2 * window.variance, window.held
+            gram(window), noise**2 * window.variance, window.held
         )
         log_density = log_marginal_likelihood(
             jnp.zeros_like(window.values), covariance, window.values
@@ -233,6 +291,20 @@ def _evidence(
         return log_density + 0.5 * empty * jnp.log(2.0 * jnp.pi)
 
     return jax.lax.map(of_one, padded)
+
+
+@eqx.filter_jit
+def _with_patterns(
+    padded: _Windows, patterns: tuple[kl.AbstractKernel, ...]
+) -> _Windows:
+    """The windows with the G_j at their points."""
+    grams = jax.lax.map(
+        lambda points: jnp.stack([each.gram(points) for each in patterns]),
+        padded.points,
+    )
+    return eqx.tree_at(
+        lambda each: each.patterns, padded, grams, is_leaf=lambda each: each is None
+    )
 
 
 def _minimised(

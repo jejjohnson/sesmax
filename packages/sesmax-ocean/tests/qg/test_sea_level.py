@@ -153,7 +153,7 @@ def test_the_edges_follow_the_map_of_the_start_of_each_block() -> None:
 def test_the_rollout_reads_the_state_as_ssh() -> None:
     model = _model(_jet())
     shown = ocean_observables(model)
-    assert list(shown) == ["ssh"]
+    assert list(shown) == ["ssh", "u", "v"]
     field = shown["ssh"].read(SeaLevelQGState(sea_level=jnp.asarray(_eddy())))
     assert field.loc == "T"
     np.testing.assert_array_equal(field.data, _eddy())

@@ -79,6 +79,26 @@ maps = optimal_interpolation(tracks, two_scales(fit.scales), places, days, reach
 
 `fit.noise` is a factor on the errors that the observations were given, here not yet applied to `tracks`.
 
+Where a part of the covariance costs much and the fit does not change it, `SeparableParts` computes it once per window: the pattern in place of the wave packets of each wavelength, while their sizes and lifetimes are fitted.
+
+`optimal_interpolation` has three more uses of the same solve:
+
+- `return_variance=True` returns the variance of each map beside it. The bar is right only if the covariance is.
+- `target_kernel` maps one part of a sum of covariances: the eddies without the broad signal, or without a tide that a satellite samples as a wave of 62 days. The parts add up to the full map.
+- Currents, from drifters or a radar, go beside the heights. They are slopes of the sea level, so they need no new scale.
+
+```python
+eddies, broad = two_scales(fit.scales).kernels
+maps, variance = optimal_interpolation(
+    tracks, eddies + broad, places, days, reach=15 * DAY, target_kernel=eddies, return_variance=True
+)
+
+# drifters: two PointObservations, with the observables "u" and "v" (m/s), on places in km
+maps = optimal_interpolation(
+    [tracks_in_km, u, v], kernel, places, days, reach=15 * DAY, slopes=geostrophic_slopes(9e-5, length=1000.0)
+)
+```
+
 On the four satellites of the 2020a challenge, in float64 on four cores, a daily map from the 7900 points within 7 days of it took 2.5 s on a ¼° grid. One solve of MIOST with two maps, from 9000 points and packets of eight wavelengths (38 000 amplitudes), took 16 s.
 
 `back_and_forth` is the back-and-forth nudging of Auroux and Blum: the model runs over a window forth, back and forth again, and after each step `gridded_pulls` draw it to the passes of the satellites within `fade` of that time. The model is any `Nudgeable`, such as [`SeaLevelQG`](ocean_qg.md), whose edges follow the maps of an optimal interpolation. The taper of the pulls is $\cos^2$ by default; filterax's `localization_matrix` holds the one of Gaspari and Cohn.

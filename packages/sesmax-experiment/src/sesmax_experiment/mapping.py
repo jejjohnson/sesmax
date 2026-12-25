@@ -2,7 +2,9 @@
 
 :func:`optimal_interpolation` maps scattered points in moving windows under any
 covariance, whose scales :func:`fit_covariance` finds from the points of several
-windows, and :func:`blend_windows` joins windows that overlap into one series.
+windows, faster if its parts are :class:`SeparableParts`, and :func:`blend_windows`
+joins windows that overlap into one series. The points may be currents too, through the
+:func:`geostrophic_slopes`.
 :func:`back_and_forth` runs a model over a window both ways while the
 :func:`gridded_pulls` of the tracks draw it to them, or the :func:`pass_pulls` of a
 :class:`CovariancePull`. :func:`back_and_forth_ensemble` gives it error bars, and the
@@ -23,6 +25,7 @@ from sesmax_experiment._src.corrections import (
 )
 from sesmax_experiment._src.covariance_fit import (
     CovarianceFit,
+    SeparableParts,
     fit_covariance,
     log_evidence,
 )
@@ -46,6 +49,7 @@ from sesmax_experiment._src.mapping import (
     blend_windows,
     drift_covariance,
     dynamic_interpolation,
+    geostrophic_slopes,
     gridded_pulls,
     optimal_interpolation,
     unresolved_covariance,
@@ -67,6 +71,7 @@ __all__ = [
     "Nudgeable",
     "PassPulls",
     "Reversible",
+    "SeparableParts",
     "back_and_forth",
     "back_and_forth_ensemble",
     "blend_places",
@@ -77,6 +82,7 @@ __all__ = [
     "explained_by",
     "fit_covariance",
     "flow_smoother",
+    "geostrophic_slopes",
     "gridded_pulls",
     "log_evidence",
     "mean_correction",
