@@ -481,3 +481,31 @@ def test_a_correction_is_compared_inside_the_rim() -> None:
         explained_by(mean, drift, rim=4)
     with pytest.raises(ValueError, match="shape"):
         explained_by(mean, drift[1:])
+
+
+def test_both_ways_is_the_mean_of_a_run_forth_and_one_back() -> None:
+    draw = np.random.default_rng(2)
+    model, start = _Growth(), jnp.ones((2, 2))
+    weight = jnp.asarray(0.4 * draw.uniform(size=(6, 2, 2)))
+    pulls = GriddedPulls(weight, weight * jnp.asarray(draw.normal(size=(6, 2, 2))))
+    forth = back_and_forth(model, start, pulls, dt=1.0)
+    back = [forth[-1]]
+    for step in range(5, 0, -1):
+        moved = back[0] / model.rate
+        back.insert(0, model.nudged(moved, weight[step - 1], pulls.target[step - 1]))
+    both, increments = back_and_forth(
+        model, start, pulls, dt=1.0, both_ways=True, return_increments=True
+    )
+    np.testing.assert_allclose(both, 0.5 * (forth + jnp.stack(back)), rtol=1e-12)
+    _, alone = back_and_forth(model, start, pulls, dt=1.0, return_increments=True)
+    np.testing.assert_array_equal(increments, alone)
+
+
+def test_a_model_that_reverses_exactly_comes_back_the_way_it_went() -> None:
+    zeros = jnp.zeros((5, 2, 2))
+    pulls = GriddedPulls(zeros, zeros)
+    runs = [
+        back_and_forth(_Growth(), jnp.ones((2, 2)), pulls, dt=1.0, both_ways=both)
+        for both in (False, True)
+    ]
+    np.testing.assert_allclose(runs[1], runs[0], rtol=1e-12)

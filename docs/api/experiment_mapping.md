@@ -92,6 +92,8 @@ path = back_and_forth(nudged, start, pass_pulls(tracks, times), dt=dt)
 
 Use it when you can say how wide the errors of the model are, or can tune the width on a made-up ocean: it reaches the nodes beside a track, and it gave the smaller error on the three made-up oceans that we tried (6.0 against 6.7 mm on average, each at its best of nine settings on those same oceans). `gridded_pulls` need no covariance, cost less where a step has thousands of points, and leave the spread away from a track to the `nudged` of the model.
 
+The last run forth knows the passes before a time better than those after it. `both_ways=True` runs back once more from the end and returns the mean of the two.
+
 `back_and_forth_ensemble` gives the maps error bars: each member starts from its own draw of the errors of the first guess and sees the tracks with a noise of its own.
 
 ```python

@@ -70,6 +70,22 @@ The model goes to a [`Problem`](experiment_problem.md) with a window of blocks, 
 
 `step_back` runs a block backward, and `nudged` pulls the sea level to observations through the PV, so that a pull on the thin line under a satellite spreads over about one deformation radius. [`back_and_forth`](experiment_mapping.md) needs the two. The backward block is a forward one of $-\psi$ with $-\beta$, not a negative $\Delta t$: an upwind scheme damps the small scales forward in time, and with a negative step it would amplify them until the run blows up.
 
+One-layer QG alone drifts away from the ocean, by about 7 cm in three days on the Gulf Stream. `following_flux` holds it a share $\alpha$ of the way to the maps,
+
+$$
+\eta(t + \Delta t) = \mathrm{QG}(\eta(t)) + \alpha \big(\eta_b(t + \Delta t) - \mathrm{QG}(\eta_b(t))\big).
+$$
+
+With $\alpha = 1/2$ and the maps of an optimal interpolation, the error along a satellite left out of the maps fell from 7.4 to 7.1 cm in the summer of 2016 and from 6.2 to 6.0 cm in the autumn for a 4D-Var, and from 8.0 to 7.7 cm and from 6.6 to 6.0 cm for a nudging run. It is a setting to tune.
+
+```python
+from sesmax_ocean.qg import following_flux
+from sesmax_param import SumForcing
+
+held = following_flux(model, n_blocks=300, dt=21600.0, share=0.5)
+model = eqx.tree_at(lambda m: m.flux, model, SumForcing((flux, held)))
+```
+
 ## The spectral energy budget
 
 `spectral_energy_budget(model, state)` splits the energy of a layered QG state, `E = -(1/2) Σₖ (Hₖ/H) ∫ (ψₖ - ψₖ(wall)) qₖ dA`, over rings of wavenumber, and says how fast each term of the tendency changes each ring: the kinetic and potential energy carried across scales by the Jacobian, the Rossby waves, the wind, the bottom drag and the lateral viscosity. With a `scheme` there is one more term, what that scheme does beyond Arakawa's Jacobian. The basin has walls, so the transform is the sine transform on which the PV inversion works (DST-I, `gridax.solvers.dstn`), not the periodic Fourier transform of pyqg or of diagnostix's spectra.

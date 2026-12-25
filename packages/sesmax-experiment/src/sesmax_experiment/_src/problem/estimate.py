@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any, Protocol
+from typing import Any, NamedTuple, Protocol
 
 import equinox as eqx
 import jax.numpy as jnp
@@ -219,21 +219,62 @@ class Minimise(eqx.Module):
                 n_evaluations=iterate.index,
                 posterior=self.posterior,
             )
-        start = jnp.zeros(problem.size)
-        solution = optx.minimise(
-            lambda w, _: problem.cost(w),
-            self.solver,
-            start,
-            max_steps=self.max_steps,
-            throw=False,
-        )
+        white, converged, count = _minimised(problem, self.solver, self.max_steps)
         return gauss_newton_result(
             problem,
-            solution.value,
-            converged=solution.result == optx.RESULTS.successful,
-            n_evaluations=int(solution.stats["num_steps"]),
+            white,
+            converged=converged,
+            n_evaluations=int(count),
             posterior=self.posterior,
         )
+
+
+# The problem is an argument of what is compiled, here and in `fit` and `methods`: a
+# closure over it would compile again for every window, and its compiled code would keep
+# the arrays of that window.
+
+
+@eqx.filter_jit
+def _minimised(
+    problem: Problem, solver: optx.AbstractMinimiser, max_steps: int
+) -> tuple[Array, Array, Array]:
+    """The control at the minimum, whether the solver converged, and its steps."""
+    solution = optx.minimise(
+        lambda w, _: problem.cost(w),
+        solver,
+        jnp.zeros(problem.size),
+        max_steps=max_steps,
+        throw=False,
+    )
+    converged = solution.result == optx.RESULTS.successful
+    return solution.value, converged, solution.stats["num_steps"]
+
+
+class _Judged(NamedTuple):
+    """What `gauss_newton_result` computes at a minimum."""
+
+    estimate: dict[str, PyTree]
+    covariance: Array | None
+    dof_signal: Array | None
+    cost_start: Array
+    cost_end: Array
+    innovation: Array
+    analysis_residual: Array
+
+
+@eqx.filter_jit
+def _judged(problem: Problem, white: Array, posterior: bool) -> _Judged:
+    covariance, dof = _posterior(problem, white) if posterior else (None, None)
+    start = jnp.zeros(problem.size)
+    return _Judged(
+        estimate=problem.decode(white),
+        covariance=covariance,
+        dof_signal=dof,
+        cost_start=problem.cost(start),
+        cost_end=problem.cost(white),
+        innovation=problem.misfit(start),
+        analysis_residual=problem.misfit(white),
+    )
 
 
 def gauss_newton_result(
@@ -249,19 +290,12 @@ def gauss_newton_result(
     The covariance and ``d_s`` are the whitened Gauss-Newton posterior at the
     minimum, unless ``posterior`` is ``False``.
     """
-    covariance, dof = _posterior(problem, white) if posterior else (None, None)
     return EstimateResult(
-        estimate=problem.decode(white),
+        **_judged(problem, white, posterior)._asdict(),
         white=white,
-        covariance=covariance,
-        dof_signal=dof,
-        cost_start=problem.cost(jnp.zeros(problem.size)),
-        cost_end=problem.cost(white),
         expected_cost=jnp.asarray(0.5 * problem.count),
         converged=converged,
         n_evaluations=n_evaluations,
-        innovation=problem.misfit(jnp.zeros(problem.size)),
-        analysis_residual=problem.misfit(white),
     )
 
 
@@ -285,6 +319,11 @@ def simulate(problem: Problem, *, at: Float[Array, " control"] | None = None) ->
 
 def estimate(problem: Problem, *, method: EstimationMethod) -> EstimateResult:
     """``z_hat = argmin J(z)``: the unknowns of a problem, by a method.
+
+    ``Minimise`` and ``LeastSquares`` compile once for all problems of the same shapes
+    and settings, such as the windows of a year. Pad the observations of the windows
+    to one length for that (``PointObservations.valid``), and give them the same
+    functions, not a new ``lambda`` each time.
 
     Args:
         problem: The problem, with observations.

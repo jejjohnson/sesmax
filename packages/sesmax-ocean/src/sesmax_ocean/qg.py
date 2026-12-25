@@ -6,7 +6,8 @@ mode for several. :class:`BarotropicMeshQG` and :class:`BaroclinicMeshQG` are th
 models on a triangle mesh, with a value per vertex. :class:`OpenBaroclinicQG` is the
 layered model around an observed flow, which enters and leaves through the edges of
 the box, and :class:`SeaLevelQG` steps the sea level of one such layer in blocks, with
-edges that follow a series of maps and a flux that a 4D-Var estimates.
+edges that follow a series of maps and a flux that a 4D-Var estimates, and
+:func:`following_flux` holds it part of the way to those maps.
 :class:`ReparameterizedQG` steps the thickness and the velocity of
 :class:`sesmax_ocean.swm.MultilayerShallowWater2D` and projects them onto geostrophic
 balance. :func:`spectral_energy_budget` splits the energy of a layered state by
@@ -43,7 +44,11 @@ from sesmax_ocean._src.qg.reparameterized import (
     ReparameterizedQG,
     ReparamQGDiagnostics,
 )
-from sesmax_ocean._src.qg.sea_level import SeaLevelQG, SeaLevelQGState
+from sesmax_ocean._src.qg.sea_level import (
+    SeaLevelQG,
+    SeaLevelQGState,
+    following_flux,
+)
 
 
 __all__ = [
@@ -69,5 +74,6 @@ __all__ = [
     "ReparameterizedQG",
     "SeaLevelQG",
     "SeaLevelQGState",
+    "following_flux",
     "spectral_energy_budget",
 ]

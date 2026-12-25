@@ -106,6 +106,23 @@ def _cost_fn(problem: Any) -> Any:
     return fn
 
 
+@eqx.filter_jit
+def _value_and_grad(problem: Any, white: Array) -> tuple[Array, Array]:
+    return jax.value_and_grad(problem.cost)(white)
+
+
+@eqx.filter_jit
+def _advance(
+    problem: Any, solver: optx.AbstractMinimiser, white: Array, state: PyTree
+) -> tuple[Array, PyTree, Array, Array]:
+    """The iterate after one step, and whether the solver is done and successful."""
+    fn = _cost_fn(problem)
+    new_white, new_state, _ = solver.step(fn, white, None, {}, state, _TAGS)
+    # optimistix asks to terminate with the iterate before the step
+    done, result = solver.terminate(fn, white, None, {}, new_state, _TAGS)
+    return new_white, new_state, done, result == optx.RESULTS.successful
+
+
 def initial_iterate(
     problem: Any,
     solver: optx.AbstractMinimiser,
@@ -120,7 +137,7 @@ def initial_iterate(
     fn = _cost_fn(problem)
     f_struct = jax.ShapeDtypeStruct((), white.dtype)
     state = solver.init(fn, white, None, {}, f_struct, None, _TAGS)
-    cost, gradient = jax.value_and_grad(problem.cost)(white)
+    cost, gradient = _value_and_grad(problem, white)
     return Iterate(
         index=0,
         white=white,
@@ -194,14 +211,6 @@ def stepped_minimise(
     fn = _cost_fn(problem)
     iterate = initial_iterate(problem, solver) if start is None else start
 
-    @eqx.filter_jit
-    def advance(white: Array, state: PyTree) -> tuple[Array, PyTree, Array, Array]:
-        new_white, new_state, _ = solver.step(fn, white, None, {}, state, _TAGS)
-        # optimistix asks to terminate with the iterate before the step
-        done, result = solver.terminate(fn, white, None, {}, new_state, _TAGS)
-        return new_white, new_state, done, result == optx.RESULTS.successful
-
-    value_and_grad = eqx.filter_jit(lambda w: jax.value_and_grad(problem.cost)(w))
     # the record of a run, with an iteration for a chunk and its count for t
     health = None if record is None else HealthRecord(record, t1=float(max_steps))
     done, result = solver.terminate(
@@ -214,8 +223,10 @@ def stepped_minimise(
         monitor.on_run_start(problem, iterate, spec=None)
     while not done and iterate.index < max_steps:
         tick = time.perf_counter()
-        white, state, done_, ok_ = advance(iterate.white, iterate.solver_state)
-        cost, gradient = value_and_grad(white)
+        white, state, done_, ok_ = _advance(
+            problem, solver, iterate.white, iterate.solver_state
+        )
+        cost, gradient = _value_and_grad(problem, white)
         iterate = Iterate(
             index=iterate.index + 1,
             white=white,
