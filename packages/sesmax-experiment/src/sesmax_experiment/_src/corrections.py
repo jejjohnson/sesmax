@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
-import einx
 import jax
 import jax.numpy as jnp
 from diagnostix.columns import first_crossing
@@ -193,9 +192,7 @@ def correction_pattern(
     size = jnp.mean(corrections**2, axis=(1, 2))
     level = jnp.mean(corrections, axis=(1, 2))
     # δx'_k / ‖δx'_k‖; a map with no pattern has no correlation, and counts nowhere
-    patterns = einx.rearrange(
-        "block y x -> block (y x)", corrections - level[:, None, None]
-    )
+    patterns = (corrections - level[:, None, None]).reshape(blocks, -1)
     # what is left of a uniform map is rounding
     square = jnp.mean(patterns**2, axis=1)
     has = square > (10 * jnp.finfo(size.dtype).eps) ** 2 * size
