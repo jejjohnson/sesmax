@@ -164,4 +164,42 @@ The error of a model that starts from a good map grows about linearly with the t
 
 With one fit per centre, `blend_places` joins their maps into one.
 
+`flow_smoother` is the variant of DYMOST that made the best maps of the Gulf Stream on real tracks: 5.9 cm on a satellite that was left out, against 7.5 cm with one fit per day. It fits all the maps of a period at once. The model carries the map in blocks of a few hours, and what it gets wrong is a process in time that the next blocks carry on. The map is $x_b = L_b + \Phi w_b$, with the edges $L_b$ of an earlier map and $\Phi$ the `box_sines`, which vanish on the edges:
+
+$$
+w_{b+1} = \rho \odot (P_b w_b + c_b + \Delta t\, v_b) + \eta_{w,b},
+\qquad
+v_{b+1} = \rho \odot v_b + \eta_{v,b},
+\qquad
+\rho = e^{-\lambda \Delta t} .
+$$
+
+With `None` in place of the model it is an optimal interpolation, the run that says what the flow is worth.
+
+```python
+def qg_around(maps, substeps):  # the model around some maps
+    background = InterpolatedForcing.from_data(DAY * jnp.arange(len(maps)), maps)
+    return SeaLevelQG.create(**box, background=background, substeps=substeps)
+
+
+sines = box_sines(*domain.coords_axis, shortest=80e3)
+found = flow_smoother(
+    qg_around,
+    tracks,  # the anomaly, in metres and seconds from the first map
+    sines,
+    first_maps,  # daily, by optimal interpolation, with some days before and after
+    [
+        (kl.RBF(lengthscale=jnp.array([84e3, 84e3]), variance=0.207**2), 12.0 * DAY),
+        (kl.RBF(lengthscale=jnp.array([41e3, 41e3]), variance=0.07**2), 4.4 * DAY),
+    ],
+    state_of=SeaLevelQGState,
+    dt=DAY / 4,
+    fade=80e3,
+    mean=mean_topography,
+)
+maps = found.at(places)  # (T, M)
+```
+
+The work grows as the cube of the number of sines. A large or very fine box is cheaper as patches that overlap, one call for each. With land, pass the model without it as `model_on_open_water` too.
+
 ::: sesmax_experiment.mapping
