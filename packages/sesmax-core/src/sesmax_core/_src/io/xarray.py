@@ -17,6 +17,8 @@ Conventions
 - Dataset attrs always carry ``state_class`` (qualname) and
   ``state_module`` so :func:`dataset_to_state` can auto-recover the
   target class without an explicit argument.
+- :func:`apply_layout` puts the dimensions, coordinates and units of a
+  model's :class:`~sesmax_core.component.Layout` in place of the names by rank
 """
 
 from __future__ import annotations
@@ -38,8 +40,17 @@ from sesmax_core._src.fields import is_field, values
 if TYPE_CHECKING:
     import xarray as xr
 
+    from sesmax_core._src.layout import Labelled, Layout
     from sesmax_core._src.types import State
 
+
+#: The version of what :func:`apply_layout` writes, the attribute ``LAYOUT_ATTR`` of
+#: a dataset. A store without one has dims named by rank, and its ghosts.
+LAYOUT_VERSION = 1
+LAYOUT_ATTR = "sesmax_io_version"
+#: The attribute of a variable without its ghosts: how many are gone before and after
+#: each dim but the time, in one flat list.
+_REMOVED = "ghosts_removed"
 
 _DIM_NAMES_BY_RANK: dict[int, tuple[str, ...]] = {
     1: ("x",),
@@ -131,6 +142,101 @@ def state_to_dataset(
     if attrs:
         ds.attrs.update(attrs)
     return ds
+
+
+def apply_layout(ds: xr.Dataset, layout: Layout, *, ghosts: bool = True) -> xr.Dataset:
+    """A dataset of states with the dimensions, coordinates and units of a layout.
+
+    Args:
+        ds: What :func:`state_to_dataset` or :func:`snapshots_to_dataset` gave.
+        layout: The layout of the state.
+        ghosts: Keep the ghosts, as a restart that has to be exact needs. Without
+            them :func:`dataset_to_state` still gives arrays of the model's shape, with
+            zeros there for the model's boundary conditions to fill.
+
+    Returns:
+        A new dataset, with the version of the layout in ``sesmax_io_version``.
+
+    Examples:
+        >>> import jax.numpy as jnp
+        >>> import numpy as np
+        >>> from sesmax_core.component import Labelled, Layout
+        >>> from sesmax_core.io import apply_layout, state_to_dataset
+        >>> from sesmax_testing import L96State
+        >>> layout = Layout(
+        ...     fields={"x": Labelled(("site",), {"units": "1"})},
+        ...     coords={"site": Labelled(("site",), {}, np.arange(4))},
+        ...     ghosts={"site": (1, 0)},
+        ... )
+        >>> ds = state_to_dataset(L96State(x=jnp.arange(4.0)))
+        >>> apply_layout(ds, layout, ghosts=False)["x"].values.tolist()
+        [1.0, 2.0, 3.0]
+    """
+    xr = _xarray()
+
+    def inside(labelled: Labelled) -> dict[str, slice]:
+        """The points of an array that are kept."""
+        if ghosts:
+            return {}
+        cut = {dim: layout.ghosts[dim] for dim in labelled.dims if dim in layout.ghosts}
+        return {dim: slice(low, -high or None) for dim, (low, high) in cut.items()}
+
+    data = {}
+    for name, labelled in layout.fields.items():
+        dims = tuple(dim for dim in ds[name].dims if dim == "time") + labelled.dims
+        attrs = {**ds[name].attrs, **labelled.attrs}
+        kept = inside(labelled)
+        if kept:
+            pairs = (layout.ghosts.get(dim, (0, 0)) for dim in labelled.dims)
+            attrs[_REMOVED] = [int(count) for pair in pairs for count in pair]
+        data[name] = xr.Variable(dims, ds[name].values, attrs).isel(kept)
+    coords = {
+        name: xr.Variable(labelled.dims, labelled.values, dict(labelled.attrs)).isel(
+            inside(labelled)
+        )
+        for name, labelled in layout.coords.items()
+    }
+    if "time" in ds.coords:
+        time = {"units": layout.time_units, "long_name": "time since the start"}
+        coords["time"] = xr.Variable(("time",), ds["time"].values, time)
+    out = xr.Dataset(data, coords=coords, attrs=ds.attrs)
+    return out.assign_attrs({LAYOUT_ATTR: LAYOUT_VERSION, "Conventions": "CF-1.10"})
+
+
+def has_ghosts(ds: xr.Dataset) -> bool:
+    """Whether a dataset of states still has the ghosts of its model, if any."""
+    return not any(_REMOVED in ds[name].attrs for name in ds.data_vars)
+
+
+def match_layout(ds: xr.Dataset, like: xr.Dataset) -> xr.Dataset:
+    """Snapshots stored before there were layouts, with the layout of later ones.
+
+    Args:
+        ds: The snapshots, of the same model on the same grid as ``like``.
+        like: Snapshots that :func:`apply_layout` has written.
+
+    Returns:
+        ``ds`` on the dimensions and the coordinates of ``like``, without the ghosts
+        that it is without; ``ds`` itself if the two have the same version.
+    """
+    if ds.attrs.get(LAYOUT_ATTR) == like.attrs.get(LAYOUT_ATTR):
+        return ds
+    xr = _xarray()
+    data = {}
+    for name, variable in like.data_vars.items():
+        old = ds[name].variable
+        pairs = _pairs(variable.attrs.get(_REMOVED), old.ndim - 1)
+        cut = [slice(None), *(slice(low, -high or None) for low, high in pairs)]
+        data[name] = xr.Variable(variable.dims, old[tuple(cut)].data, variable.attrs)
+    fixed = {k: v for k, v in like.coords.items() if "time" not in v.dims}
+    time = xr.Variable(("time",), ds["time"].values, like["time"].attrs)
+    return xr.Dataset(data, coords={**fixed, "time": time}, attrs=ds.attrs)
+
+
+def _pairs(removed: Any, rank: int) -> list[tuple[int, int]]:
+    """The ghosts removed before and after each dim, from the attribute."""
+    flat = [0] * (2 * rank) if removed is None else [int(n) for n in removed]
+    return list(zip(flat[::2], flat[1::2], strict=True))
 
 
 def _field_attrs(field: Any) -> dict[str, str]:
@@ -232,7 +338,8 @@ def dataset_to_state(
 
     Returns:
         State instance whose fields are JAX arrays matching the Dataset
-        variables.
+        variables. The ghosts that a store is without (:func:`apply_layout`) are zero;
+        the model's ``apply_boundary_conditions`` fills them.
     """
     if state_class is None:
         try:
@@ -272,7 +379,9 @@ def dataset_to_state(
         var = ds[field.name]
         if "time" in var.dims:
             var = var.isel(time=time_index)
-        kwargs[field.name] = _with_attrs(jnp.asarray(var.values), var.attrs)
+        # zeros in place of the ghosts that `apply_layout` left out
+        array = np.pad(var.values, _pairs(var.attrs.get(_REMOVED), var.ndim))
+        kwargs[field.name] = _with_attrs(jnp.asarray(array), var.attrs)
 
     return state_class(**kwargs)
 
@@ -361,8 +470,11 @@ def append_to_dataset(
         ds: Dataset to append. Must share dim ordering and non-append
             shapes with the existing store.
         path: Existing zarr store written by :func:`save_dataset`.
-        append_dim: Dimension to append along. Defaults to ``"time"``.
+        append_dim: Dimension to append along. Defaults to ``"time"``. A variable
+            without it, such as the coordinates of the grid, is in the store already
+            and is not written again.
     """
+    ds = ds.drop_vars([v for v in ds.variables if append_dim not in ds[v].dims])
     ds.to_zarr(Path(path), mode="a", append_dim=append_dim, consolidated=False)
 
 

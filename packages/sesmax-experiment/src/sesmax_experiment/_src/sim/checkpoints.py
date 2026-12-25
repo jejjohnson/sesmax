@@ -13,7 +13,9 @@ from pipekit_experiment import StepStore
 from pipekit_ops import Branch, Identity, Operator, Retry, Sink, Try
 
 from sesmax_core import io
+from sesmax_core.component import Layout
 from sesmax_experiment._src.run.frame import ChunkFrame
+from sesmax_experiment._src.sim.artifacts import state_dataset
 
 
 #: The directory of a run's checkpoints, and the one store somax overwrote.
@@ -66,11 +68,18 @@ class CheckpointStore:
         directory: Where they are.
         keep_last: How many of the newest are kept.
         keep_every: Keep every ``keep_every``-th step as well.
+        layout: The layout of the states, or ``None`` for dims named by rank.
     """
 
     def __init__(
-        self, directory: Path, *, keep_last: int = 3, keep_every: int | None = None
+        self,
+        directory: Path,
+        *,
+        keep_last: int = 3,
+        keep_every: int | None = None,
+        layout: Layout | None = None,
     ) -> None:
+        self._layout = layout
         self._steps = StepStore(
             directory, suffix=".zarr", keep_last=keep_last, keep_every=keep_every
         )
@@ -110,7 +119,7 @@ class CheckpointStore:
         attrs = attrs | {"sesmax_sim_t": float(time), "sesmax_step": int(step)}
 
         def write(partial: Path) -> None:
-            ds = io.state_to_dataset(state, time=time, attrs=attrs)
+            ds = state_dataset(state, time=time, attrs=attrs, layout=self._layout)
             io.save_dataset(ds, partial, mode="w")
 
         return self._steps.save(step, write)

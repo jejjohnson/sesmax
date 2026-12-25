@@ -15,7 +15,7 @@ import pytest
 import xarray as xr
 import yaml
 
-from sesmax_experiment._src.sim.draw import _colours, _label, _panels
+from sesmax_experiment._src.sim.draw import _colours, _extent, _label, _panels
 from sesmax_experiment.sim import app, draw_run
 
 
@@ -127,6 +127,7 @@ def test_the_panels_are_the_layers_at_their_times_with_north_up() -> None:
         labels,
         "a$\\foo$b",
         (0.0, 600.0, 0.0, 400.0),
+        "km",
     )
     panels = [ax for ax in figure.axes if ax.get_title()]
     assert len(panels) == 8
@@ -163,3 +164,17 @@ def test_the_times_are_days_or_plain_numbers() -> None:
     assert _label(21600.0, si=True) == "day 0.25"
     assert _label(0.0, si=True) == "day 0"
     assert _label(2.5, si=False) == "t = 2.5"
+
+
+def test_the_axes_are_those_of_the_coordinates() -> None:
+    metres = {"units": "m"}
+    field = xr.DataArray(
+        np.zeros((1, 2, 3)),
+        dims=("time", "y", "x"),
+        coords={
+            "x": ("x", [1000.0, 3000.0, 5000.0], metres),
+            "y": ("y", [1000.0, 3000.0], metres),
+        },
+    )
+    assert _extent(field, {}) == ((0.0, 6.0, 0.0, 4.0), "km")
+    assert _extent(field.drop_vars(["x", "y"]), {}) == (None, "cell")
