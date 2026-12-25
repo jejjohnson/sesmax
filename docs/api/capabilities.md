@@ -1215,7 +1215,7 @@ Every public name in `sesmax_core`, `sesmax_experiment`, `sesmax_ocean`, `sesmax
 
 <!-- upstream -->
 
-Listed at gridax 0.4.9, spectraldiffx 0.1.2, diffrax 0.7.2, lineax 0.1.1, paramax 0.0.5, gauss-flows-maps 0.2.1, kernellib 0.0.25, gaussx-infer 0.10.0, gaussx-linalg 0.10.0, pipekit-ops 0.4.2, functax 0.0.19.
+Listed at gridax 0.4.9, spectraldiffx 0.1.2, diffrax 0.7.2, lineax 0.1.1, paramax 0.0.5, gauss-flows-maps 0.2.1, kernellib 0.0.25, gaussx-infer 0.11.2, gaussx-linalg 0.11.1, pipekit-ops 0.4.2, functax 0.0.21.
 
 ## Upstream: `gridax`
 
@@ -2049,12 +2049,14 @@ Gaussian inference on operators: the conditioning, the prediction and the filter
 | `AbstractLikelihood` | class | Re-exported from `gaussx_infer`. |
 | `AssumedDensityFilter` | class | Re-exported from `gaussx_infer`. |
 | `BYM2GMRF` | class | Re-exported from `gaussx_infer`. |
+| `BayesCGSolver` | class | Re-exported from `gaussx_infer`. |
 | `BernoulliLikelihood` | class | Re-exported from `gaussx_infer`. |
 | `BinomialLikelihood` | class | Re-exported from `gaussx_infer`. |
 | `CallableLikelihood` | class | Re-exported from `gaussx_infer`. |
 | `ConstantSDE` | class | Re-exported from `gaussx_infer`. |
 | `ConstrainedGMRF` | class | Re-exported from `gaussx_infer`. |
 | `CosineSDE` | class | Re-exported from `gaussx_infer`. |
+| `CramerRaoBound` | class | Re-exported from `gaussx_infer`. |
 | `CubatureIntegrator` | class | Re-exported from `gaussx_infer`. |
 | `DAREResult` | class | Re-exported from `gaussx_infer`. |
 | `EmissionModel` | class | Re-exported from `gaussx_infer`. |
@@ -2097,15 +2099,18 @@ Gaussian inference on operators: the conditioning, the prediction and the filter
 | `SumSDE` | class | Re-exported from `gaussx_infer`. |
 | `TaylorIntegrator` | class | Re-exported from `gaussx_infer`. |
 | `UnscentedIntegrator` | class | Re-exported from `gaussx_infer`. |
+| `bayes_cg` | function | Re-exported from `gaussx_infer`. |
 | `blr_diag_update` | function | Re-exported from `gaussx_infer`. |
 | `blr_full_update` | function | Re-exported from `gaussx_infer`. |
 | `build_prediction_cache` | function | Re-exported from `gaussx_infer`. |
 | `cavity_distribution` | function | Re-exported from `gaussx_infer`. |
 | `cavity_from_marginal` | function | Re-exported from `gaussx_infer`. |
 | `collapsed_elbo` | function | Re-exported from `gaussx_infer`. |
+| `condition_linear` | function | Re-exported from `gaussx_infer`. |
 | `conditional` | function | Re-exported from `gaussx_infer`. |
 | `conditional_interpolate` | function | Re-exported from `gaussx_infer`. |
 | `cost_expectation` | function | Re-exported from `gaussx_infer`. |
+| `cramer_rao_bound` | function | Re-exported from `gaussx_infer`. |
 | `cubature_points` | function | Re-exported from `gaussx_infer`. |
 | `cvi_update_sites` | function | Re-exported from `gaussx_infer`. |
 | `damped_natural_update` | function | Re-exported from `gaussx_infer`. |
@@ -2123,7 +2128,6 @@ Gaussian inference on operators: the conditioning, the prediction and the filter
 | `ep_tilted_moments` | function | Re-exported from `gaussx_infer`. |
 | `etkf_analysis` | function | Re-exported from `gaussx_infer`. |
 | `etkf_transform` | function | Re-exported from `gaussx_infer`. |
-| `euclidean_distance` | function | Re-exported from `gaussx_infer`. |
 | `expectation_to_mean_chol` | function | Re-exported from `gaussx_infer`. |
 | `expectation_to_natural` | function | Re-exported from `gaussx_infer`. |
 | `expectations_to_ssm` | function | Re-exported from `gaussx_infer`. |
@@ -2132,16 +2136,13 @@ Gaussian inference on operators: the conditioning, the prediction and the filter
 | `fisher_info` | function | Re-exported from `gaussx_infer`. |
 | `fixed_point_init` | function | Re-exported from `gaussx_infer`. |
 | `fixed_point_step` | function | Re-exported from `gaussx_infer`. |
-| `gaspari_cohn` | function | Re-exported from `gaussx_infer`. |
 | `gauss_hermite_points` | function | Re-exported from `gaussx_infer`. |
 | `gauss_kl` | function | Re-exported from `gaussx_infer`. |
 | `gaussian_entropy` | function | Re-exported from `gaussx_infer`. |
 | `gaussian_expected_log_lik` | function | Re-exported from `gaussx_infer`. |
 | `gaussian_kl` | function | Re-exported from `gaussx_infer`. |
 | `gaussian_log_prob` | function | Re-exported from `gaussx_infer`. |
-| `gaussian_taper` | function | Re-exported from `gaussx_infer`. |
 | `gradient_expectation` | function | Re-exported from `gaussx_infer`. |
-| `haversine_distance` | function | Re-exported from `gaussx_infer`. |
 | `infinite_horizon_filter` | function | Re-exported from `gaussx_infer`. |
 | `infinite_horizon_smoother` | function | Re-exported from `gaussx_infer`. |
 | `inflate_multiplicative` | function | Re-exported from `gaussx_infer`. |
@@ -2161,7 +2162,6 @@ Gaussian inference on operators: the conditioning, the prediction and the filter
 | `ledoit_wolf_shrinkage` | function | Re-exported from `gaussx_infer`. |
 | `linear_gaussian_update` | function | Re-exported from `gaussx_infer`. |
 | `linearize_sde` | function | Re-exported from `gaussx_infer`. |
-| `localization_matrix` | function | Re-exported from `gaussx_infer`. |
 | `localized_kalman_gain` | function | Re-exported from `gaussx_infer`. |
 | `log_likelihood_expectation` | function | Re-exported from `gaussx_infer`. |
 | `log_marginal_likelihood` | function | Re-exported from `gaussx_infer`. |
@@ -2218,7 +2218,6 @@ Gaussian inference on operators: the conditioning, the prediction and the filter
 | `site_natural_from_tilted` | function | Re-exported from `gaussx_infer`. |
 | `site_posterior` | function | Re-exported from `gaussx_infer`. |
 | `sites_to_precision` | function | Re-exported from `gaussx_infer`. |
-| `soar_taper` | function | Re-exported from `gaussx_infer`. |
 | `sparse_conditional` | function | Re-exported from `gaussx_infer`. |
 | `spingp_log_likelihood` | function | Re-exported from `gaussx_infer`. |
 | `spingp_posterior` | function | Re-exported from `gaussx_infer`. |
@@ -2270,7 +2269,9 @@ Structured linear operators, their solves and their log-determinants.
 | `DenseSolver` | class | Re-exported from `gaussx_linalg`. |
 | `DiagonalSplit` | class | Re-exported from `gaussx_linalg`. |
 | `DiagonalizedOperator` | class | Re-exported from `gaussx_linalg`. |
+| `EigInfo` | class | Re-exported from `gaussx_linalg`. |
 | `EigenDecomposition` | class | Re-exported from `gaussx_linalg`. |
+| `EstimateInfo` | class | Re-exported from `gaussx_linalg`. |
 | `FITCPreconditioner` | class | Re-exported from `gaussx_linalg`. |
 | `GaussxDeprecationWarning` | class | Re-exported from `gaussx_linalg`. |
 | `IndefiniteSLQLogdet` | class | Re-exported from `gaussx_linalg`. |
@@ -2280,6 +2281,7 @@ Structured linear operators, their solves and their log-determinants.
 | `Kronecker` | class | Re-exported from `gaussx_linalg`. |
 | `KroneckerSum` | class | Re-exported from `gaussx_linalg`. |
 | `KroneckerSumSqrt` | class | Re-exported from `gaussx_linalg`. |
+| `KrylovFunction` | class | Re-exported from `gaussx_linalg`. |
 | `LSMRSolver` | class | Re-exported from `gaussx_linalg`. |
 | `LineaxSolver` | class | Re-exported from `gaussx_linalg`. |
 | `LowRankUpdate` | class | Re-exported from `gaussx_linalg`. |
@@ -2331,14 +2333,15 @@ Structured linear operators, their solves and their log-determinants.
 | `diag_conditional_variance` | function | Re-exported from `gaussx_linalg`. |
 | `diag_inv` | function | Re-exported from `gaussx_linalg`. |
 | `diag_inv_structured` | function | Re-exported from `gaussx_linalg`. |
+| `diag_inv_with_info` | function | Re-exported from `gaussx_linalg`. |
+| `diag_with_info` | function | Re-exported from `gaussx_linalg`. |
 | `diagonal_tag` | constant | Re-exported from `lineax`. |
 | `discrete_lyapunov_solve` | function | Re-exported from `gaussx_linalg`. |
 | `eig` | function | Re-exported from `gaussx_linalg`. |
+| `eig_with_info` | function | Re-exported from `gaussx_linalg`. |
 | `eigh_generalized` | function | Re-exported from `gaussx_linalg`. |
 | `eigvals` | function | Re-exported from `gaussx_linalg`. |
 | `estimate_spectral_bounds` | function | Re-exported from `gaussx_linalg`. |
-| `fem_matrices` | function | Re-exported from `gaussx_linalg`. |
-| `fem_projector` | function | Re-exported from `gaussx_linalg`. |
 | `frobenius_norm` | function | Re-exported from `gaussx_linalg`. |
 | `galerkin_levels` | function | Re-exported from `gaussx_linalg`. |
 | `gauss_newton_operator` | function | Re-exported from `gaussx_linalg`. |
@@ -2347,6 +2350,7 @@ Structured linear operators, their solves and their log-determinants.
 | `ggn_diagonal` | function | Re-exported from `gaussx_linalg`. |
 | `grid_coupling_indices` | function | Re-exported from `gaussx_linalg`. |
 | `grid_data` | function | Re-exported from `gaussx_linalg`. |
+| `hessian_operator` | function | Re-exported from `gaussx_linalg`. |
 | `hutchinson_hessian_diag` | function | Re-exported from `gaussx_linalg`. |
 | `iid_precision` | function | Re-exported from `gaussx_linalg`. |
 | `interpolation_operator` | function | Re-exported from `gaussx_linalg`. |
@@ -2378,6 +2382,7 @@ Structured linear operators, their solves and their log-determinants.
 | `lower_triangular_tag` | constant | Re-exported from `lineax`. |
 | `masked_obs_covariance` | function | Re-exported from `gaussx_linalg`. |
 | `matern_spde_params` | function | Re-exported from `gaussx_linalg`. |
+| `matrix_function` | function | Re-exported from `gaussx_linalg`. |
 | `negative_semidefinite_tag` | constant | Re-exported from `lineax`. |
 | `positive_semidefinite_tag` | constant | Re-exported from `lineax`. |
 | `product_operator` | function | Re-exported from `gaussx_linalg`. |
@@ -2421,6 +2426,7 @@ Structured linear operators, their solves and their log-determinants.
 | `trace` | function | Re-exported from `gaussx_linalg`. |
 | `trace_and_diag` | function | Re-exported from `gaussx_linalg`. |
 | `trace_product` | function | Re-exported from `gaussx_linalg`. |
+| `trace_with_info` | function | Re-exported from `gaussx_linalg`. |
 | `tridiagonal_solve` | function | Re-exported from `gaussx_linalg`. |
 | `tridiagonal_solve_batched` | function | Re-exported from `gaussx_linalg`. |
 | `tridiagonal_tag` | constant | Re-exported from `lineax`. |
@@ -2584,6 +2590,7 @@ The bases behind the `spatial_from_*` constructors of the forcing bank, from fiv
 |---|---|---|
 | `fourier_features` | function | Cosines and sines of a coordinate at dyadic frequencies. |
 | `gaussian_window_features` | function | Gaussian windows in time, the temporal analogue of an RBF column. |
+| `hat_features` | function | Piecewise-linear windows on knots in time, so coefficients are knot values. |
 | `rff_cosine_forward` | function | Random Fourier features with random phases, one cosine per frequency. |
 | `rff_forward` | function | Random Fourier features at given frequencies, cosines then sines. |
 | `seasonal_features` | function | Cosines and sines of a time at the harmonics of given periods. |
