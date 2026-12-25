@@ -13,6 +13,7 @@ from jaxtyping import Float
 from sesmax_core import Model, State
 from sesmax_core.component import Labelled, Layout
 from sesmax_core.fields import values
+from sesmax_ocean._src.basins.mercator import PLANE_ATTRS, latitude_of, northing
 from sesmax_ocean._src.scenarios.types import Geometry
 from sesmax_ocean._src.swm._shared import POINTS
 
@@ -23,10 +24,6 @@ _FIELDS = {
     "thickness": {"long_name": "layer thickness", "units": "m"},
     "zonal_velocity": {"long_name": "zonal velocity", "units": "m s-1"},
     "meridional_velocity": {"long_name": "meridional velocity", "units": "m s-1"},
-}
-_METRES = {
-    "x": {"long_name": "distance east of the corner", "units": "m"},
-    "y": {"long_name": "distance north of the corner", "units": "m"},
 }
 _LON = {
     "long_name": "longitude",
@@ -147,10 +144,7 @@ def _on_a_grid(model: Any, state: State, geometry: Geometry) -> _Parts:
                 dim = f"{dim}_{'u' if axis == 'x' else 'v'}"
             # the first face is a wall, unless the axis wraps
             ghosts[dim] = (0, 1) if on_faces and axis not in wraps else (1, 1)
-            size = grid.Nx if axis == "x" else grid.Ny
-            # point i is the face i, or the centre of the cell before it
-            index = np.arange(size) - (0.0 if on_faces else 0.5)
-            coords |= _axis(axis, dim, index, grid, geometry)
+            coords |= _axis(axis, dim, point, grid, geometry)
             dims.append(dim)
         fields[name] = (tuple(dims), {"stagger": _STAGGER[point]})
         mask = getattr(model, "mask", None)
@@ -168,25 +162,24 @@ def _on_a_grid(model: Any, state: State, geometry: Geometry) -> _Parts:
 def _axis(
     axis: str,
     dim: str,
-    index: Float[np.ndarray, " point"],
+    point: str,
     grid: CartesianCGrid2D | SphericalCGrid2D,
     geometry: Geometry,
 ) -> dict[str, Labelled]:
-    """The coordinates of the points of an axis, ``index`` cells from the corner."""
-    degrees = _degrees(axis, geometry)
+    """The coordinates of the points of an axis, ghosts included."""
+    points = np.asarray(grid.coords(axis, at=point), dtype=float)
     if isinstance(grid, SphericalCGrid2D):
-        cells = (grid.Nx if axis == "x" else grid.Ny) - 2
-        bounds = geometry.lon_bounds if axis == "x" else geometry.lat_bounds
-        assert bounds is not None
-        # the cells of the bundle, half a cell east of the longitudes of the grid,
-        # which nothing in the models depends on
-        west, east = bounds
+        if axis == "x":
+            # The first cell of the grid is centred on its western bound, and that of
+            # the bundle, whose coast and wind it has, half a cell east of it.
+            points = points + 0.5 * float(grid.dlon)
         attrs = (_LON if axis == "x" else _LAT) | {"axis": axis.upper()}
-        return {dim: Labelled((dim,), attrs, west + (east - west) * index / cells)}
-    metres = index * float(grid.spacing(axis))
-    attrs = _METRES[axis] | {"axis": axis.upper()}
+        return {dim: Labelled((dim,), attrs, np.rad2deg(points))}
+    # gridax counts from the centre of the ghost cell, half a cell from the corner
+    metres = points - 0.5 * float(grid.spacing(axis))
+    attrs = PLANE_ATTRS[axis] | {"axis": axis.upper()}
     out = {dim: Labelled((dim,), attrs, metres)}
-    if degrees is not None:
+    if (degrees := _degrees(axis, geometry)) is not None:
         name = dim.replace("x", "lon").replace("y", "lat")
         attrs = _LON if axis == "x" else _LAT
         out[name] = Labelled((dim,), attrs, degrees(metres))
@@ -206,12 +199,8 @@ def _degrees(axis: str, geometry: Geometry) -> Degrees | None:
     if axis == "x":
         west, east = bounds
         return lambda x: west + (east - west) * x / length
-    # ψ = asinh(tan φ)
-    south, north = np.arcsinh(np.tan(np.deg2rad(bounds)))
-    # φ = atan(sinh ψ)
-    return lambda y: np.rad2deg(
-        np.arctan(np.sinh(south + (north - south) * y / length))
-    )
+    south, north = northing(np.asarray(bounds))
+    return lambda y: latitude_of(south + (north - south) * y / length)
 
 
 def _on_a_mesh(model: Any, geometry: Geometry) -> _Parts:
@@ -220,7 +209,7 @@ def _on_a_mesh(model: Any, geometry: Geometry) -> _Parts:
     coords = {}
     for column, axis in enumerate("xy"):
         metres = vertices[:, column]
-        coords[axis] = Labelled(("vertex",), _METRES[axis], metres)
+        coords[axis] = Labelled(("vertex",), PLANE_ATTRS[axis], metres)
         if (degrees := _degrees(axis, geometry)) is not None:
             name, attrs = ("lon", _LON) if axis == "x" else ("lat", _LAT)
             coords[name] = Labelled(("vertex",), attrs, degrees(metres))

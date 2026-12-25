@@ -23,7 +23,6 @@ from sesmax_core.io import (
     append_to_dataset,
     apply_layout,
     dataset_to_state,
-    has_ghosts,
     load_dataset,
     match_layout,
     save_dataset,
@@ -162,7 +161,6 @@ def test_a_layout_names_the_points_and_leaves_the_ghosts_out(tmp_path):
     assert dict(back.sizes) == {"time": 2, "layer": 2, "y": 3, "x": 3, "x_u": 4}
     assert back["x"].values.tolist() == [0.5, 1.5, 2.5]
     assert back["u"].attrs["units"] == "m s-1"
-    assert not has_ghosts(back)
     # the ghosts come back as zeros, on the side they were
     padded = dataset_to_state(back, Layered)
     assert padded.h[0, 0].tolist() == [0.0, 1.0, 1.0, 1.0, 0.0]
@@ -172,7 +170,6 @@ def test_a_layout_names_the_points_and_leaves_the_ghosts_out(tmp_path):
 def test_a_layout_with_ghosts_is_read_back_as_it_was():
     state = Layered(h=jnp.arange(30.0).reshape(2, 3, 5), u=jnp.ones((2, 3, 5)))
     ds = apply_layout(state_to_dataset(state, time=0.0), _layered_layout())
-    assert has_ghosts(ds)
     assert ds["x"].size == 5
     np.testing.assert_array_equal(dataset_to_state(ds, Layered).h, state.h)
 
@@ -189,3 +186,5 @@ def test_older_snapshots_take_the_layout_of_later_ones():
     )
     assert matched["time"].values.tolist() == [0.0]
     assert match_layout(new, new) is new
+    # so a run before that one is matched too
+    assert match_layout(old, matched).sizes == new.sizes

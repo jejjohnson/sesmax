@@ -16,6 +16,6 @@ Needs the `[xarray]` extra (`pip install sesmax-core[xarray]`). Round-trippable 
 
 A layered model has a dimension `layer` before these. Each field keeps the points the model has it on, and its attribute `stagger` names them: `t`, `u`, `v`, or `q` for the corners. No field is interpolated. `wet` is one on water, where the model has a mask. A dimensionless run has the unit `-`.
 
-The snapshots are written without their ghost cells, and `dataset_to_state` puts zeros there, for `model.apply_boundary_conditions` to fill. The attribute `sesmax_io_version` is the version of the layout. A store without it was written before there was one: its dimensions are named by rank and it has its ghosts. It still loads and still starts a run, and `match_layout` puts it on the layout of a later one, as `open_run` does.
+The snapshots are written without their ghost cells, and `dataset_to_state` puts zeros there, for `model.apply_boundary_conditions` to fill, as `run_chunks` does before the first step. The attribute `sesmax_io_version` is the version of the layout. A store without it was written before there was one: its dimensions are named by rank and it has its ghosts. It still loads and still starts a run, and `match_layout` puts it on the layout of a later one, as `open_run` does.
 
 ::: sesmax_core.io

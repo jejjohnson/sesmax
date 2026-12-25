@@ -1093,17 +1093,12 @@ def restart(
         )
     state0 = io.dataset_to_state(ds, state_class=expected)
     _require_coordinates(built.coordinates, ds.attrs, path)
-    fill = not io.has_ghosts(ds)
     found = _manifest_of(Path(restart_from), path)
     if regrid:
         state0 = _regridded(component, built, state0, found, path, among)
-        fill = False
     # A regridded state starts a new run, so its time does not count.
     attrs = {} if regrid else ds.attrs
     _require_shapes(state0, built, path)
-    if fill:
-        # A snapshot is stored without its ghosts.
-        state0 = built.model.apply_boundary_conditions(state0)
     if _attr(attrs, "sim_t") is not None:
         # The store has a time, so this continues its run.
         _require_stepper(spec, None if found is None else found[1])

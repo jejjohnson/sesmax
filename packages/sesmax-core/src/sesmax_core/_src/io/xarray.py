@@ -203,11 +203,6 @@ def apply_layout(ds: xr.Dataset, layout: Layout, *, ghosts: bool = True) -> xr.D
     return out.assign_attrs({LAYOUT_ATTR: LAYOUT_VERSION, "Conventions": "CF-1.10"})
 
 
-def has_ghosts(ds: xr.Dataset) -> bool:
-    """Whether a dataset of states still has the ghosts of its model, if any."""
-    return not any(_REMOVED in ds[name].attrs for name in ds.data_vars)
-
-
 def match_layout(ds: xr.Dataset, like: xr.Dataset) -> xr.Dataset:
     """Snapshots stored before there were layouts, with the layout of later ones.
 
@@ -230,7 +225,8 @@ def match_layout(ds: xr.Dataset, like: xr.Dataset) -> xr.Dataset:
         data[name] = xr.Variable(variable.dims, old[tuple(cut)].data, variable.attrs)
     fixed = {k: v for k, v in like.coords.items() if "time" not in v.dims}
     time = xr.Variable(("time",), ds["time"].values, like["time"].attrs)
-    return xr.Dataset(data, coords={**fixed, "time": time}, attrs=ds.attrs)
+    out = xr.Dataset(data, coords={**fixed, "time": time}, attrs=ds.attrs)
+    return out.assign_attrs({k: like.attrs[k] for k in (LAYOUT_ATTR, "Conventions")})
 
 
 def _pairs(removed: Any, rank: int) -> list[tuple[int, int]]:

@@ -16,6 +16,7 @@ from jaxtyping import Bool, Float
 
 from sesmax_core import Covariates
 from sesmax_ocean import __version__
+from sesmax_ocean._src.basins.mercator import PLANE_ATTRS, latitude_of, northing
 from sesmax_ocean._src.errors import BundleError, GeometryError, UnknownNameError
 
 
@@ -89,10 +90,6 @@ _ATTRS = {
     },
     "lon": {"long_name": "longitude", "units": "degrees_east"},
     "lat": {"long_name": "latitude", "units": "degrees_north"},
-}
-_PLANE_ATTRS = {
-    "x": {"long_name": "distance east of the corner", "units": "m"},
-    "y": {"long_name": "distance north of the corner", "units": "m"},
 }
 
 
@@ -174,7 +171,7 @@ def placeholder_bundle(
         },
         attrs=attrs,
     )
-    for key, described in (_ATTRS | (_PLANE_ATTRS if axes else {})).items():
+    for key, described in (_ATTRS | (PLANE_ATTRS if axes else {})).items():
         bundle[key].attrs.update(described)
     return bundle
 
@@ -355,10 +352,8 @@ def _mercator(
     # R cos φ₀
     scale = SPHERE.semi_major * np.cos(np.deg2rad(ref_lat))
     west, east = np.deg2rad(basin.lon_bounds)
-    # ψ = asinh(tan φ)
-    south, north = np.arcsinh(np.tan(np.deg2rad(basin.lat_bounds)))
-    # φ = atan(sinh ψ)
-    lat = np.rad2deg(np.arctan(np.sinh(_centres(south, north, ny))))
+    south, north = northing(np.asarray(basin.lat_bounds))
+    lat = latitude_of(_centres(south, north, ny))
     Lx, Ly = float(scale * (east - west)), float(scale * (north - south))
     attrs = {
         "projection": "mercator",

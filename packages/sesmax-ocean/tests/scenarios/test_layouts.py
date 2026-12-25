@@ -109,7 +109,6 @@ def test_a_state_is_read_back_from_a_snapshot_without_ghosts(
         run = _box(model, layered=layered, **params)
         state = _state(run)
         ds = _written(run, state, tmp_path)
-        assert not io.has_ghosts(ds)
         back = run.model.apply_boundary_conditions(io.dataset_to_state(ds, type(state)))
         filled = run.model.apply_boundary_conditions(state)
     for wanted, got in zip(jax.tree.leaves(filled), jax.tree.leaves(back), strict=True):
@@ -217,7 +216,25 @@ def test_a_run_is_continued_from_what_it_stored(tmp_path: Path) -> None:
     io.save_dataset(old, first / "snapshots.zarr")
     xr.testing.assert_equal(sim.open_run(second).load(), new)
 
-    # a snapshot has no time of its own, so it starts the whole window
-    sim.restart(spec, tmp_path / "third", restart_from=first / "snapshots.zarr")
-    third = io.load_dataset(tmp_path / "third" / "snapshots.zarr")
-    np.testing.assert_allclose(third["thickness"][0], new["thickness"][-1], rtol=1e-6)
+
+@pytest.mark.integration
+def test_a_snapshot_starts_the_run_that_the_final_state_does(tmp_path: Path) -> None:
+    """The ghosts are filled once: a second projection would smooth the flow again."""
+    sim = pytest.importorskip("sesmax_experiment.sim")
+    model = {
+        "name": "reparam_multilayer_qg",
+        "params": {"lateral_viscosity": 2.0e4},
+        "stratification": LAYERS,
+    }
+    times = {"t0": 0.0, "t1": 400.0, "dt": 100.0, "save_interval": 400.0}
+    blocks = {"scenario": BOX, "model": model, "discretization": GRID}
+    spec = sim.RunSpec.from_dict({**blocks, "timestepping": times})
+    sim.simulate(spec, tmp_path / "first")
+    starts = [
+        sim.restart(
+            spec, tmp_path / name, restart_from=tmp_path / "first" / f"{name}.zarr"
+        ).state
+        for name in ("snapshots", "final_state")
+    ]
+    for wanted, got in zip(*map(jax.tree.leaves, starts), strict=True):
+        np.testing.assert_array_equal(got, wanted)
