@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import equinox as eqx
 import jax
 import jax.numpy as jnp
 import kernellib as kl
@@ -11,7 +12,7 @@ import numpy as np
 import pytest
 from scipy.stats import multivariate_normal
 
-from sesmax_experiment.mapping import fit_covariance, log_evidence
+from sesmax_experiment.mapping import SeparableParts, fit_covariance, log_evidence
 from sesmax_experiment.problem import PointObservations
 
 
@@ -183,3 +184,57 @@ def test_a_fit_that_cannot_start_is_refused() -> None:
     )
     with pytest.raises(Exception, match="the cost at the start is not finite"):
         fit_covariance(_two_scales, START, [twice], log_prior=_wide)
+
+
+class _Counted(kl.AbstractPointwiseKernel):
+    """A pattern in place that counts how often it is computed."""
+
+    kernel: kl.AbstractKernel
+    calls: list[int] = eqx.field(static=True)
+
+    def pairwise(self, x: Any, y: Any) -> Any:
+        return self.kernel.pairwise(x, y)
+
+    def gram(self, X: Any) -> Any:
+        jax.debug.callback(lambda: self.calls.append(1))
+        return self.kernel.gram(X)
+
+
+def _split(calls: list[int]) -> SeparableParts:
+    """The two scales, of which the lengths are not fitted."""
+    lengths = np.exp(START["length"])
+
+    def in_time(scales: Any) -> list[kl.AbstractKernel]:
+        return [
+            kl.RBF(
+                lengthscale=jnp.exp(scales["time"][index]),
+                variance=jnp.exp(2.0 * scales["size"][index]),
+            ).select((0,))
+            for index in range(2)
+        ]
+
+    patterns = [
+        _Counted(kl.RBF(lengthscale=each).select((1, 2)), calls) for each in lengths
+    ]
+    return SeparableParts(patterns, in_time)
+
+
+def test_fixed_patterns_give_the_fit_of_the_whole_kernel() -> None:
+    windows = [_drawn(0, count=30), _drawn(1, count=20)]
+    start = {name: jnp.asarray(START[name]) for name in ("time", "size")}
+    calls: list[int] = []
+    parts = _split(calls)
+
+    def prior(scales: Any) -> Any:
+        return -0.5 * sum(jnp.sum((scales[k] - start[k]) ** 2) for k in start)
+
+    settings = {"log_prior": prior, "max_steps": 12}
+    found = fit_covariance(parts, start, windows, **settings)
+    # each of the two patterns once in each of the two windows, whatever the steps
+    assert found.n_steps > 1
+    assert len(calls) == 4
+    plain = fit_covariance(lambda scales: parts(scales), start, windows, **settings)
+    # the same steps, which take the same evidence and gradient
+    np.testing.assert_allclose(found.log_evidence, plain.log_evidence, rtol=1e-8)
+    for name in start:
+        np.testing.assert_allclose(found.scales[name], plain.scales[name], atol=1e-6)

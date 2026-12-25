@@ -16,6 +16,7 @@ import numpy as np
 import pytest
 from geophysix.constants import STANDARD
 
+from sesmax_core.forcing import ConstantForcing
 from sesmax_ocean._src.component import COMPONENT
 from sesmax_ocean.observables import ocean_observables
 from sesmax_ocean.qg import (
@@ -24,6 +25,8 @@ from sesmax_ocean.qg import (
     BarotropicQG,
     BarotropicQGState,
     ReparameterizedQG,
+    SeaLevelQG,
+    SeaLevelQGState,
 )
 from sesmax_ocean.spherical import SphericalQG, SphericalSWM
 from sesmax_ocean.swm import (
@@ -121,6 +124,44 @@ def test_the_layered_shallow_water_height_sums_the_layers() -> None:
     np.testing.assert_array_equal(
         observables["u"].read(state).data, state.zonal_velocity[0]
     )
+
+
+def test_the_currents_of_a_sea_level_are_its_slopes() -> None:
+    """An eddy of 100 km on nodes 10 km apart, against its derivative."""
+    f0, width = 9e-5, 1.0e5
+    with jax.enable_x64(True):
+        model = SeaLevelQG.create(
+            nx=60,
+            ny=50,
+            Lx=6.0e5,
+            Ly=5.0e5,
+            background=ConstantForcing(jnp.zeros((52, 62))),
+            coriolis_parameter=f0,
+        )
+
+        def eddy(y, x):
+            r2 = (y - 2.5e5) ** 2 + (x - 3.0e5) ** 2
+            return 0.3 * jnp.exp(-0.5 * r2 / width**2)
+
+        def nodes(at):
+            axes = [model.grid.coords(axis, at=at) for axis in ("y", "x")]
+            return jnp.meshgrid(*axes, indexing="ij")
+
+        state = SeaLevelQGState(sea_level=eddy(*nodes("T")))
+        shown = {
+            name: each.read(state) for name, each in ocean_observables(model).items()
+        }
+        np.testing.assert_array_equal(shown["ssh"].data, state.sea_level)
+        factor = STANDARD.standard_gravity / f0
+        for name, axis, sign in (("u", 0, -1.0), ("v", 1, 1.0)):
+            here = nodes(shown[name].loc)
+            slope = -(here[axis] - (2.5e5, 3.0e5)[axis]) / width**2 * eddy(*here)
+            # the ghost nodes have no neighbour to take a slope with
+            inside = np.s_[1:-1, 1:-1]
+            np.testing.assert_allclose(
+                shown[name].data[inside], (sign * factor * slope)[inside], atol=2e-4
+            )
+        assert float(jnp.abs(shown["u"].data).max()) > 0.1
 
 
 #: The point of each observable: the height at T, the shallow-water velocities

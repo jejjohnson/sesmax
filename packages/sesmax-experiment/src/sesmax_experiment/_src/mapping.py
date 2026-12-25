@@ -8,7 +8,7 @@ the dynamic interpolation of DYMOST, which fits one map that a model carries to 
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from itertools import pairwise
 from typing import Any, Protocol
 
@@ -27,6 +27,7 @@ from gaussx_infer import (
     build_prediction_cache,
     linear_gaussian_update,
     predict_mean,
+    predict_variance,
 )
 from gaussx_linalg import masked_obs_covariance
 from jax.flatten_util import ravel_pytree
@@ -44,6 +45,7 @@ __all__ = [
     "blend_windows",
     "drift_covariance",
     "dynamic_interpolation",
+    "geostrophic_slopes",
     "gridded_pulls",
     "optimal_interpolation",
     "unresolved_covariance",
@@ -53,14 +55,20 @@ __all__ = [
 
 
 def optimal_interpolation(
-    observations: PointObservations,
+    observations: PointObservations | Sequence[PointObservations],
     kernel: kl.AbstractKernel,
     places: Float[ArrayLike, "target space"],
     times: Float[ArrayLike, " time"],
     *,
     reach: float,
     group: int = 1,
-) -> Float[np.ndarray, "time target"]:
+    target_kernel: kl.AbstractKernel | None = None,
+    slopes: Mapping[str, tuple[int, float]] | None = None,
+    return_variance: bool = False,
+) -> (
+    Float[np.ndarray, "time target"]
+    | tuple[Float[np.ndarray, "time target"], Float[np.ndarray, "time target"]]
+):
     """Maps of a field of mean zero from the points near each time.
 
     With the N points S within ``reach`` of the times of a map, their values y and the
@@ -78,9 +86,19 @@ def optimal_interpolation(
     field. In single precision, put the origin of the points near the map if the kernel
     is not stationary, because kernellib takes distances from products of coordinates.
 
+    **One part of the field.** If k = ∑_j k_j, ``target_kernel=k_j`` maps the part j
+    alone, k_j(s_*, S) (k(S, S) + σ_ε² I)⁻¹ y. The parts add up to the full map. Two
+    parts with similar scales cannot be told apart, which their variance shows.
+
+    **Currents.** A geostrophic current is a slope of the sea level, so its covariances
+    are derivatives of k and it needs no scale of its own. Give the currents as sets of
+    points beside the heights, and `geostrophic_slopes` as ``slopes``. The maps are of
+    the height. Take what the wind does to a drifter out first.
+
     Args:
-        observations: The points. Their ``observable`` is what is mapped, and the rows
-            that are not ``valid`` are left out.
+        observations: The points, one set or several of the same field. Their
+            ``observable`` is what is mapped, but for those that ``slopes`` names, and
+            the rows that are not ``valid`` are left out.
         kernel: k, on points (t, *place) in the units of the observations: any kernel
             of kernellib, or a `sesmax_param.wave_packet_covariance`. The kernels
             that read the time from the last column, such as ``Advected``, need
@@ -91,12 +109,24 @@ def optimal_interpolation(
             is left out.
         group: How many consecutive maps share one solve, with the points within
             ``reach`` of any of them. One solve per map is the classic scheme.
+        target_kernel: k_j, the part of k to map; ``None`` maps the whole field.
+        slopes: The observables that are a slope of the field, c ∂x/∂s_d, as the axis d
+            of a place and the factor c. The kernel must be pointwise and have a slope,
+            which a Matérn-1/2 does not.
+        return_variance: Whether to return the variance of the maps too,
+
+                var x(s_*) = k(s_*, s_*) − k(s_*, S) (k(S, S) + σ_ε² I)⁻¹ k(S, s_*).
+
+            It holds only as far as k and σ_ε do. It keeps the N × N factor and takes a
+            triangular solve per target and map, so ask for it on fewer places.
 
     Returns:
-        The maps, one row per time.
+        The maps, one row per time; with ``return_variance``, the maps and their
+        variances.
 
     Raises:
-        ValueError: If ``group`` is not positive or the times do not increase.
+        ValueError: If ``group`` is not positive, the times do not increase, or two
+            sets observe different things that ``slopes`` does not name.
         EquinoxRuntimeError: If a solve fails, as with two points at one place and
             time and no error.
 
@@ -119,20 +149,34 @@ def optimal_interpolation(
         ...     lengthscale=scales / jnp.sqrt(2.0)
         ... )  # exp(−∑ (lag/scale)²)
         >>> places = jnp.array([[0.0, 0.0], [0.0, 100.0]])
-        >>> maps = optimal_interpolation(
-        ...     seen, kernel, places, [3.0, 20.0], reach=7.0
+        >>> maps, variance = optimal_interpolation(
+        ...     seen, kernel, places, [3.0, 20.0], reach=7.0, return_variance=True
         ... )
         >>> print(maps.round(3))  # e⁻¹ of the value one length away
         [[0.2   0.074]
          [0.    0.   ]]
+        >>> print(variance.round(3))  # 1 − e⁻² there
+        [[0.    0.865]
+         [1.    1.   ]]
     """
     days = np.asarray(times)
     if group < 1:
         raise ValueError(f"optimal_interpolation: group must be positive, not {group}")
     if np.any(np.diff(days) <= 0.0):
         raise ValueError("optimal_interpolation: the times must increase")
-    seen = np.asarray(observations.times)
-    valid = np.asarray(observations.valid)
+    points, values, variance, kept = _joined(observations, slopes)
+    target = kernel if target_kernel is None else target_kernel
+    targets = jnp.asarray(places, points.dtype)
+    clock = np.asarray(days, points.dtype)
+    if points.shape[1] > targets.shape[1] + 1:
+        # the last column says what a row reads, −1 for the field itself
+        kernel, target = kl.DerivativeIndexed(kernel), kl.DerivativeIndexed(target)
+        targets = jnp.pad(targets, ((0, 0), (0, 1)), constant_values=-1.0)
+        stationary = kernel.kernel.is_stationary and target.kernel.is_stationary
+    else:
+        stationary = kernel.is_stationary and target.is_stationary
+
+    seen, valid = np.asarray(points[:, 0]), np.asarray(kept)
     sets = [days[start : start + group] for start in range(0, len(days), group)]
     near = [
         np.flatnonzero(
@@ -142,36 +186,106 @@ def optimal_interpolation(
     ]
     # every solve has the size of the largest, so it compiles once
     padded, held = padded_rows(near)
-
-    points = jnp.concatenate([observations.times[:, None], observations.coords], axis=1)
-    variance = jnp.broadcast_to(observations.std, observations.values.shape) ** 2
-    targets = jnp.asarray(places, points.dtype)
-    clock = np.asarray(days, points.dtype)
-    if kernel.is_stationary and valid.any():
+    if stationary and valid.any():
         # near the origin, where products of coordinates keep the digits of a lag
         centre = np.asarray(points)[valid].mean(axis=0)
+        centre[1 + np.shape(places)[1] :] = 0.0
         points, targets, clock = (
             points - centre,
             targets - centre[1:],
             clock - centre[0],
         )
     maps = np.zeros((len(days), len(targets)), dtype=points.dtype)
+    spread = np.zeros_like(maps)
     row = 0
     for each, rows, some in zip(sets, padded, held, strict=True):
+        sources, solution = points[rows], None
         if some.any():
-            sources = points[rows]
             solution = solved(
                 kernel,
                 sources,
-                observations.values[rows],
+                values[rows],
                 variance[rows],
                 jnp.asarray(some),
                 "optimal_interpolation",
+                keep_factor=return_variance,
             )
-            for offset, time in enumerate(clock[row : row + len(each)]):
-                maps[row + offset] = _read(kernel, targets, time, sources, solution)
+        for offset, time in enumerate(clock[row : row + len(each)]):
+            if solution is not None:
+                maps[row + offset] = _read(target, targets, time, sources, solution)
+            if return_variance:
+                spread[row + offset] = _spread(
+                    target, targets, time, sources, solution, jnp.asarray(some)
+                )
         row += len(each)
-    return maps
+    return (maps, spread) if return_variance else maps
+
+
+def geostrophic_slopes(
+    f0: float, *, gravity: float = 9.81, length: float = 1.0
+) -> dict[str, tuple[int, float]]:
+    """The slopes of the sea level that are the currents ``"u"`` and ``"v"``.
+
+        u = −(g/f₀) ∂x/∂y,   v = (g/f₀) ∂x/∂x_east
+
+    Args:
+        f0: f₀, the Coriolis parameter (1/s).
+        gravity: g (m/s²).
+        length: The metres in one unit of the places, 1000 for kilometres.
+
+    Returns:
+        For `optimal_interpolation`, the axis and the factor of each current, on places
+        (y, x) and with the sea level in metres.
+
+    Examples:
+        >>> geostrophic_slopes(1e-4, gravity=10.0, length=1000.0)
+        {'u': (0, -100.0), 'v': (1, 100.0)}
+    """
+    factor = gravity / (f0 * length)
+    return {"u": (0, -factor), "v": (1, factor)}
+
+
+def _joined(
+    observations: PointObservations | Sequence[PointObservations],
+    slopes: Mapping[str, tuple[int, float]] | None,
+) -> tuple[
+    Float[Array, "point coord"],
+    Float[Array, " point"],
+    Float[Array, " point"],
+    Bool[Array, " point"],
+]:
+    """The points (t, *place), values, variances and which count, of all the sets.
+
+    With a slope among them the points have one more column, the coordinate that a row
+    is the derivative along, or −1. A value c ∂x/∂s is divided by c, and its error too.
+    """
+    if isinstance(observations, PointObservations):
+        observations = [observations]
+    named = {} if slopes is None else slopes
+    sets, fields = [], []
+    for each in observations:
+        is_slope = isinstance(each.observable, str) and each.observable in named
+        axis, factor = named[each.observable] if is_slope else (-2, 1.0)
+        if not is_slope and each.observable not in fields:
+            fields.append(each.observable)
+        # a row that does not count may hold anything, and still pads a solve
+        valid = each.valid
+        rows = jnp.concatenate([each.times[:, None], each.coords], axis=1)
+        rows = jnp.where(valid[:, None], rows, 0.0)
+        reads = jnp.full((len(rows), 1), 1.0 + axis, rows.dtype)
+        std = jnp.broadcast_to(each.std, each.values.shape) / factor
+        sets.append((rows, reads, each.values / factor, std**2, valid))
+    if len(fields) > 1:
+        raise ValueError(
+            f"optimal_interpolation: the sets observe {fields}; one solve maps one "
+            "field, and `slopes` names those that are slopes of it"
+        )
+    points, reads, values, variance, valid = (
+        jnp.concatenate(parts) for parts in zip(*sets, strict=True)
+    )
+    if any(np.any(np.asarray(each[1]) >= 0.0) for each in sets):
+        points = jnp.concatenate([points, reads], axis=1)
+    return points, values, variance, valid
 
 
 def padded_rows(
@@ -187,14 +301,13 @@ def padded_rows(
 
 
 def observed_covariance(
-    kernel: kl.AbstractKernel,
-    points: Float[Array, "point coord"],
+    gram: Float[Array, "point point"],
     variance: Float[Array, " point"],
     held: Bool[Array, " point"],
 ) -> lx.AbstractLinearOperator:
     """k(S, S) + Σ_ε at the points held, and the identity on the rows that only pad."""
     noisy = lx.MatrixLinearOperator(
-        kernel.gram(points) + jnp.diag(variance), lx.positive_semidefinite_tag
+        gram + jnp.diag(variance), lx.positive_semidefinite_tag
     )
     return masked_obs_covariance(noisy, held)
 
@@ -207,14 +320,19 @@ def solved(
     variance: Float[Array, " source"],
     held: Bool[Array, " source"],
     name: str,
+    *,
+    keep_factor: bool = False,
 ) -> PredictionCache:
     """The solution of (K + σ_ε² I) c = y for ``name``, zero on the rows that pad."""
     cache = build_prediction_cache(
-        observed_covariance(kernel, sources, variance, held),
+        observed_covariance(kernel.gram(sources), variance, held),
         jnp.where(held, values, 0.0),
     )
-    # without the N × N matrix and its factor, which the mean does not need
-    return PredictionCache(alpha=finite(cache.alpha, name))
+    # without the N × N matrix, and its factor, which the mean does not need
+    return PredictionCache(
+        alpha=finite(cache.alpha, name),
+        factor=cache.factor if keep_factor else None,
+    )
 
 
 def finite(solution: Array, name: str) -> Array:
@@ -236,9 +354,35 @@ def _read(
     solved: PredictionCache,
 ) -> Float[Array, " target"]:
     """x̂ = K_*S c at one time."""
+    return predict_mean(solved, kernel(_at(time, places), sources))
+
+
+@eqx.filter_jit
+def _spread(
+    kernel: kl.AbstractKernel,
+    places: Float[Array, "target space"],
+    time: ScalarLike,
+    sources: Float[Array, "source coord"],
+    solved: PredictionCache | None,
+    held: Bool[Array, " source"],
+) -> Float[Array, " target"]:
+    """The variance of x at one time, that of the prior without a solution."""
+    targets = _at(time, places)
+    prior = kernel.diag(targets)
+    if solved is None:
+        return prior
+    # a row that pads has seen nothing
+    cross = jnp.where(held, kernel(targets, sources), 0.0)
+    # which rounds to below zero at a point without an error
+    return jnp.maximum(predict_variance(solved, cross, prior), 0.0)
+
+
+def _at(
+    time: ScalarLike, places: Float[Array, "target space"]
+) -> Float[Array, "target coord"]:
+    """The points (t, *place) of one time."""
     when = jnp.full((len(places), 1), time, places.dtype)
-    targets = jnp.concatenate([when, places], axis=1)
-    return predict_mean(solved, kernel(targets, sources))
+    return jnp.concatenate([when, places], axis=1)
 
 
 # --- windows ---
@@ -621,6 +765,7 @@ def dynamic_interpolation(
     t0: float = 0.0,
     iterations: int = 3,
     first_guess: Float[ArrayLike, " mode"] | None = None,
+    return_variance: bool = False,
 ) -> PyTree:
     """Fit the map at one time that a model, run both ways, carries to the points.
 
@@ -662,9 +807,17 @@ def dynamic_interpolation(
         iterations: How many solves.
         first_guess: The amplitudes w_g of the first iteration, such as the fit of a
             map by optimal interpolation to the modes; ``None`` is zero.
+        return_variance: Whether to return the variance of the map at t_r too, the
+            diagonal of Φ Σ_w|y Φᵀ with
+
+                Σ_w|y = Σ_w − Σ_w Jᵀ (J Σ_w Jᵀ + Σ_e)⁻¹ J Σ_w
+
+            and the J of the last iteration. It holds only as far as σ and Σ_e do, and
+            says nothing of what the modes leave out.
 
     Returns:
-        The K + 1 states x_t; the one at ``reference`` is the map to keep.
+        The K + 1 states x_t; the one at ``reference`` is the map to keep. With
+        ``return_variance``, those states and the variances of the state at t_r.
 
     Raises:
         ValueError: If ``iterations`` is not positive, ``reference`` is not one of
@@ -730,7 +883,9 @@ def dynamic_interpolation(
     def predict(amplitudes: Float[Array, " mode"]) -> Float[Array, " obs"]:
         return read(states(amplitudes))
 
-    def solved(guess: Float[Array, " mode"], _: Any) -> tuple[Array, None]:
+    def solved(
+        guess: Float[Array, " mode"], _: Any, *, with_columns: bool = False
+    ) -> tuple[Array, Array | None]:
         predicted, push = jax.linearize(predict, guess)
         # J, a few modes at a time, since each holds the K + 1 states. argminax's
         # incremental_dual_solve is the same step without J: a pair of products for
@@ -745,10 +900,27 @@ def dynamic_interpolation(
             (observed - predicted + push(guess)).astype(noise.dtype),
         )
         mean = finite(fitted.mean, "dynamic_interpolation")
-        return mean.astype(guess.dtype), None
+        return mean.astype(guess.dtype), columns.T if with_columns else None
 
-    fitted, _ = jax.lax.scan(solved, guess.astype(std.dtype), length=iterations)
-    return states(fitted)
+    guess = guess.astype(std.dtype)
+    if not return_variance:
+        fitted, _ = jax.lax.scan(solved, guess, length=iterations)
+        return states(fitted)
+    # the last iteration alone hands on its J
+    guess, _ = jax.lax.scan(solved, guess, length=iterations - 1)
+    fitted, jacobian = solved(guess, None, with_columns=True)
+    # the amplitudes as a Gaussian process seen through Φ and J
+    weighted = einx.multiply("obs mode, mode -> obs mode", jacobian, std**2)
+    seen = einx.dot("obs mode, other mode -> obs other", weighted, jacobian) + noise
+    cache = build_prediction_cache(
+        lx.MatrixLinearOperator(seen, lx.positive_semidefinite_tag),
+        jnp.zeros_like(observed, noise.dtype),
+    )
+    cross = einx.dot("node mode, obs mode -> node obs", modes, weighted)
+    prior = einx.dot("node mode, mode -> node", modes**2, std**2)
+    variance = predict_variance(cache, cross.astype(noise.dtype), prior)
+    variance = jnp.maximum(variance, 0.0).astype(centre.dtype)
+    return states(fitted), unravel(variance)
 
 
 def blend_places(

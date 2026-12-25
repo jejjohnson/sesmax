@@ -7,7 +7,7 @@ from collections.abc import Callable
 import einx
 import paramax
 from geophysix.constants import STANDARD
-from gridax import CField
+from gridax import CField, ssh_to_streamfn
 from jaxtyping import Array, Float, PyTree
 
 from sesmax_core import Model
@@ -15,6 +15,7 @@ from sesmax_core.component import Observable
 from sesmax_core.fields import values
 from sesmax_ocean._src.qg.baroclinic import BaroclinicQG
 from sesmax_ocean._src.qg.barotropic import BarotropicQG
+from sesmax_ocean._src.qg.geostrophic import geostrophic_velocity
 from sesmax_ocean._src.qg.reparameterized import ReparameterizedQG
 from sesmax_ocean._src.qg.sea_level import SeaLevelQG
 from sesmax_ocean._src.spherical.qg import SphericalQG
@@ -143,8 +144,25 @@ def _shallow_water(model: Model) -> dict[str, Callable[[PyTree], CField]]:
 
 
 def _sea_level(model: SeaLevelQG) -> dict[str, Callable[[PyTree], CField]]:
-    """η at T, which is the state."""
-    return {"ssh": _located(lambda state: values(state.sea_level), "T")}
+    """η at T, which is the state, and u = −(g/f₀) ∂ᵧη at V and v = (g/f₀) ∂ₓη at U."""
+    box = paramax.unwrap(model.box)
+
+    def velocity(
+        state: PyTree,
+    ) -> tuple[Float[Array, "y x"], Float[Array, "y x"]]:
+        # ψ = g η / f₀
+        streamfunction = ssh_to_streamfn(
+            values(state.sea_level),
+            box.consts.coriolis_parameter,
+            box.strat.g_prime[0],
+        )
+        return geostrophic_velocity(streamfunction, box.ops)
+
+    return {
+        "ssh": _located(lambda state: values(state.sea_level), "T"),
+        "u": _located(lambda state: velocity(state)[0], "V"),
+        "v": _located(lambda state: velocity(state)[1], "U"),
+    }
 
 
 def ocean_observables(model: Model | SeaLevelQG) -> dict[str, Observable]:
@@ -168,15 +186,16 @@ def ocean_observables(model: Model | SeaLevelQG) -> dict[str, Observable]:
     (geophysix's ``STANDARD.standard_gravity``). On the sphere f is the field
     f = 2Ω sin φ, with Ω the rotation rate and φ the latitude. The Cartesian QG
     velocities sit where ``diagnose`` puts them: u from a y-difference of ψ at V,
-    v from an x-difference at U; the spherical ones at U and V. `SeaLevelQG` shows its
-    state, the height, and no velocity.
+    v from an x-difference at U; the spherical ones at U and V. `SeaLevelQG` has the
+    height as its state, and its velocities are the slopes of it, placed as in the
+    other Cartesian QG models.
 
     Args:
         model: The model. One that is not the ocean's, or runs on a mesh, shows
             nothing.
 
     Returns:
-        ``{"ssh": ..., "u": ..., "v": ...}``, ``{"ssh": ...}`` or an empty dict.
+        ``{"ssh": ..., "u": ..., "v": ...}`` or an empty dict.
 
     Examples:
         >>> import jax.numpy as jnp

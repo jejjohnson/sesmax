@@ -19,6 +19,7 @@ from sesmax_experiment.mapping import (
     drift_covariance,
     dynamic_interpolation,
     explained_by,
+    geostrophic_slopes,
     gridded_pulls,
     mean_correction,
     optimal_interpolation,
@@ -176,6 +177,236 @@ def test_interpolation_refuses_bad_times_and_groups() -> None:
         )
 
 
+def test_the_variance_is_the_dense_one_and_leaves_the_maps() -> None:
+    valid = np.arange(40) % 4 > 0
+    seen = _observations(
+        40, valid=jnp.asarray(valid), std=jnp.asarray(np.linspace(0.02, 0.1, 40))
+    )
+    places = np.array([[1.0, 2.0], [4.0, 3.0], [50.0, 50.0]])
+    # and one day without a point near it
+    days = [3.0, 15.0, 60.0]
+    settings = {"reach": SCALES[0]}
+    maps, variance = optimal_interpolation(
+        seen, _gaussian(), places, days, return_variance=True, **settings
+    )
+    np.testing.assert_array_equal(
+        maps, optimal_interpolation(seen, _gaussian(), places, days, **settings)
+    )
+    kernel, times = _gaussian(), np.asarray(seen.times)
+    for day, found in zip(days[:2], variance[:2], strict=True):
+        near = valid & (np.abs(times - day) < SCALES[0])
+        points = np.column_stack([times, seen.coords])[near]
+        nodes = np.insert(places, 0, day, axis=1)
+        gram = np.asarray(kernel(points, points))
+        gram = gram + np.diag(np.asarray(seen.std)[near] ** 2)
+        cross = np.asarray(kernel(nodes, points))
+        explained = np.sum(cross * np.linalg.solve(gram, cross.T).T, axis=1)
+        np.testing.assert_allclose(found, 1.0 - explained, atol=1e-9)
+    # the prior far from every point, in place and in time
+    np.testing.assert_allclose(variance[:, 2], 1.0)
+    np.testing.assert_allclose(variance[2], 1.0)
+
+
+def test_a_place_seen_many_times_is_known_to_its_mean_error() -> None:
+    count = 50
+    seen = _observations(
+        count, coords=jnp.zeros((count, 2)), times=jnp.full(count, 1.0), std=0.1
+    )
+    _, variance = optimal_interpolation(
+        seen, _gaussian(), [[0.0, 0.0]], [1.0], reach=2.0, return_variance=True
+    )
+    np.testing.assert_allclose(variance, 0.1**2 / count, rtol=1e-3)
+
+
+def test_two_standard_deviations_hold_the_truth_of_draws_from_the_prior() -> None:
+    draw = np.random.default_rng(4)
+    count, days = 60, np.arange(0.0, 20.0, 5.0)
+    grid = np.stack(np.meshgrid(np.arange(6.0), np.arange(6.0)), -1).reshape(-1, 2)
+    targets = np.concatenate([np.insert(grid, 0, day, axis=1) for day in days])
+    points = np.column_stack(
+        [draw.uniform(0.0, 15.0, count), draw.uniform(0.0, 5.0, (count, 2))]
+    )
+    every = np.concatenate([points, targets])
+    gram = np.asarray(_gaussian()(every, every)) + 1e-9 * np.eye(len(every))
+    root = np.linalg.cholesky(gram)
+    inside = []
+    for _ in range(20):
+        field = root @ draw.normal(size=len(every))
+        seen = _observations(
+            count,
+            values=jnp.asarray(field[:count] + 0.05 * draw.normal(size=count)),
+            coords=jnp.asarray(points[:, 1:]),
+            times=jnp.asarray(points[:, 0]),
+        )
+        maps, variance = optimal_interpolation(
+            seen, _gaussian(), grid, days, reach=100.0, return_variance=True
+        )
+        misfit = maps.ravel() - field[count:]
+        inside.append(np.abs(misfit) < 2.0 * np.sqrt(variance.ravel()))
+    # 95.4 % for a normal, and neighbours are not independent
+    assert 0.93 < np.mean(inside) < 0.975
+
+
+def test_the_parts_of_a_covariance_add_up_to_the_map() -> None:
+    fast = kl.RBF(lengthscale=SCALES, variance=0.02)
+    slow = kl.RBF(lengthscale=np.array([60.0, 4.0, 4.0]), variance=0.01)
+    seen, places = _observations(), np.array([[1.0, 2.0], [4.0, 3.0]])
+
+    def mapped(part: kl.AbstractKernel | None) -> Any:
+        return optimal_interpolation(
+            seen, fast + slow, places, [5.0, 20.0], reach=10.0, target_kernel=part
+        )
+
+    np.testing.assert_allclose(mapped(fast) + mapped(slow), mapped(None), atol=1e-12)
+    np.testing.assert_array_equal(mapped(fast + slow), mapped(None))
+
+
+def test_a_wave_is_told_from_the_eddies_by_one_solve_of_both() -> None:
+    """Eddies, and a wave of 62 days that is the same everywhere, in five draws."""
+    draw = np.random.default_rng(1)
+    count = 150
+    eddies = kl.RBF(lengthscale=np.array([12.0, 3.0, 3.0]), variance=0.01)
+    wave = kl.Cosine(period=62.0, variance=0.01).select((0,))
+    days, place = np.arange(5.0, 60.0, 5.0), np.array([[4.0, 4.0], [2.0, 6.0]])
+    targets = np.concatenate([np.insert(place, 0, day, axis=1) for day in days])
+    points = np.column_stack(
+        [draw.uniform(0.0, 60.0, count), draw.uniform(0.0, 8.0, (count, 2))]
+    )
+    every = np.concatenate([points, targets])
+    gram = np.asarray(eddies(every, every)) + 1e-10 * np.eye(len(every))
+    root, angle = np.linalg.cholesky(gram), 2.0 * np.pi * every[:, 0] / 62.0
+    squares: dict[str, list[float]] = {}
+    for _ in range(5):
+        amplitudes = 0.1 * draw.normal(size=2)
+        truth = {
+            "eddies": root @ draw.normal(size=len(every)),
+            "wave": amplitudes @ np.stack([np.sin(angle), np.cos(angle)]),
+        }
+        seen = _observations(
+            count,
+            values=jnp.asarray(sum(truth.values())[:count]),
+            std=0.01,
+            coords=jnp.asarray(points[:, 1:]),
+            times=jnp.asarray(points[:, 0]),
+        )
+        for name, part in (("eddies", eddies), ("wave", wave)):
+            for kind, kernel in (("both", eddies + wave), ("alone", part)):
+                maps = optimal_interpolation(
+                    seen, kernel, place, days, reach=100.0, group=11, target_kernel=part
+                )
+                misfit = maps.ravel() - truth[name][count:]
+                squares.setdefault(f"{name} {kind}", []).append(np.mean(misfit**2))
+    error = {name: np.sqrt(np.mean(each)) for name, each in squares.items()}
+    assert error["eddies both"] < 0.6 * error["eddies alone"]
+    assert error["wave both"] < 0.8 * error["wave alone"]
+
+
+def test_the_covariance_of_a_current_is_a_finite_difference_of_that_of_height() -> None:
+    """One current alone, whose map is k(s_*, ∂s) / k(∂s, ∂s) times its slope."""
+    kernel = kl.RBF(lengthscale=np.array([5.0, 80.0, 120.0]), variance=0.04)
+    slopes = geostrophic_slopes(1e-4, length=1000.0)
+    at, places = np.array([2.0, 30.0, 50.0]), np.array([[0.0, 0.0], [90.0, 20.0]])
+    nodes = np.insert(places, 0, 4.0, axis=1)
+    step = 1e-2
+    for name, (axis, factor) in slopes.items():
+        seen = _observations(
+            1,
+            values=jnp.array([0.5]),
+            std=0.0,
+            coords=jnp.asarray(at[None, 1:]),
+            times=jnp.asarray(at[:1]),
+            observable=name,
+        )
+        maps = optimal_interpolation(
+            seen, kernel, places, [4.0], reach=10.0, slopes=slopes
+        )
+        shift = step * np.eye(3)[1 + axis]
+        ends = np.stack([at + shift, at - shift])
+        weights = np.array([1.0, -1.0]) / (2.0 * step)
+        cross = np.asarray(kernel(nodes, ends)) @ weights
+        own = weights @ np.asarray(kernel(ends, ends)) @ weights
+        np.testing.assert_allclose(maps[0], cross / own * 0.5 / factor, rtol=1e-5)
+
+
+def test_currents_between_two_tracks_lower_the_error_of_the_height() -> None:
+    f0, length = 9e-5, 100.0
+    kernel = kl.RBF(lengthscale=np.array([10.0, length, length]), variance=0.04)
+    y = np.linspace(-200.0, 200.0, 21)
+
+    def eddy(north: Any, east: Any) -> Any:
+        return 0.3 * np.exp(-0.5 * (north**2 + east**2) / length**2)
+
+    # two tracks 300 km apart, on both sides of the eddy
+    north, east = np.tile(y, 2), np.repeat([-150.0, 150.0], len(y))
+    count = len(north)
+    heights = _observations(
+        count,
+        values=jnp.asarray(eddy(north, east)),
+        std=0.01,
+        coords=jnp.asarray(np.column_stack([north, east])),
+        times=jnp.zeros(count),
+    )
+    drifters = np.array([[40.0, 50.0], [-60.0, 20.0], [10.0, -70.0]])
+    slopes = geostrophic_slopes(f0, length=1000.0)
+    level = eddy(*drifters.T)
+    currents = [
+        _observations(
+            3,
+            # ∂x/∂s_d = −s_d x/ℓ²
+            values=jnp.asarray(-factor * drifters[:, axis] * level / length**2),
+            std=0.02,
+            coords=jnp.asarray(drifters),
+            times=jnp.zeros(3),
+            observable=name,
+        )
+        for name, (axis, factor) in slopes.items()
+    ]
+    places = np.stack(np.meshgrid(y, y / 2.0), -1).reshape(-1, 2)
+
+    def error(observations: Any) -> float:
+        (level,) = optimal_interpolation(
+            observations, kernel, places, [0.0], reach=5.0, slopes=slopes
+        )
+        return float(np.sqrt(np.mean((level - eddy(*places.T)) ** 2)))
+
+    alone = error(heights)
+    assert error([heights, *currents]) < 0.6 * alone
+    # the heights in two sets are the heights
+    halves = [
+        eqx.tree_at(lambda each: each.valid, heights, jnp.asarray(some))
+        for some in (np.arange(count) < 20, np.arange(count) >= 20)
+    ]
+    np.testing.assert_allclose(error(halves), alone, rtol=1e-9)
+
+
+def test_a_current_needs_a_field_with_a_slope_and_a_name() -> None:
+    seen = [_observations(3), _observations(3, observable="u")]
+    settings = {"places": [[0.0, 0.0]], "times": [3.0], "reach": 30.0}
+    rough = kl.Matern(nu=0.5, lengthscale=SCALES)
+    with pytest.raises(ValueError, match="differentiable"):
+        optimal_interpolation(seen, rough, slopes=geostrophic_slopes(1e-4), **settings)
+    with pytest.raises(ValueError, match="slopes"):
+        optimal_interpolation(seen, _gaussian(), **settings)
+
+
+def test_a_row_that_does_not_count_may_hold_anything() -> None:
+    seen = _observations(8)
+    first = jnp.arange(9) == 0
+    more = _observations(
+        9,
+        values=jnp.r_[jnp.nan, seen.values],
+        coords=jnp.concatenate([jnp.full((1, 2), jnp.nan), seen.coords]),
+        times=jnp.r_[jnp.nan, seen.times],
+        valid=~first,
+    )
+    settings = {"places": [[1.0, 2.0]], "times": [5.0, 25.0], "reach": 8.0}
+    np.testing.assert_allclose(
+        optimal_interpolation(more, _gaussian(), **settings),
+        optimal_interpolation(seen, _gaussian(), **settings),
+        atol=1e-12,
+    )
+
+
 def test_windows_of_one_series_blend_back_into_it() -> None:
     days = np.arange(0.0, 31.0)
     series = np.sin(days)[:, None, None] * np.ones((1, 2, 3))
@@ -329,6 +560,23 @@ def test_dynamic_interpolation_is_the_estimate_of_a_linear_model() -> None:
     fitted = (modes @ amplitudes).reshape(2, 3)
     expected = without + scale[:, None, None] * fitted
     np.testing.assert_allclose(path, expected, atol=1e-9)
+
+    again, variance = dynamic_interpolation(
+        model,
+        background,
+        modes,
+        std,
+        lambda x: x[nodes],
+        values,
+        error,
+        return_variance=True,
+        **settings,
+    )
+    np.testing.assert_allclose(again, path, atol=1e-12)
+    spread = np.linalg.inv(jacobian.T @ precision @ jacobian + np.diag(std**-2))
+    np.testing.assert_allclose(
+        variance.ravel(), np.einsum("nk,kl,nl->n", modes, spread, modes), rtol=1e-8
+    )
 
 
 def test_dynamic_interpolation_refuses_a_time_that_is_not_there() -> None:
