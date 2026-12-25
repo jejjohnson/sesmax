@@ -118,10 +118,10 @@ class TestOneProblemThreeMethods:
         """The account of ``docs/api/experiment_problem.md``.
 
         The three gradient methods find one minimum of J (cost 200.0 here,
-        against 0.5 N_y = 200). The ensemble inversion has no gradient: on
-        this nonlinear window its scheduler had not reached its pseudo-time of
-        1 after its 50 iterations, and it ends above that minimum (2164 here)
-        with a state barely closer to the truth than the background (RMS 0.88
+        against 0.5 N_y = 200). The ensemble inversion has no gradient: its
+        scheduler reaches its pseudo-time of 1 in 5 iterations, and on this
+        nonlinear window it ends above that minimum (356 here) with a state
+        only a little closer to the truth than the background (RMS 0.82
         against 0.93), though F is within its spread. What it should do, reach
         the minimum when r is linear, is tested in ``TestLinearGaussian``.
         """
@@ -133,7 +133,9 @@ class TestOneProblemThreeMethods:
             assert _rms(result.estimate["state"].x, truth.x) < 0.35
         eki = results["eki"]
         assert float(eki.cost_end) < float(eki.cost_start)
-        assert eki.n_evaluations == 50
+        # It stops at a pseudo-time of 1, well within its default 50 iterations.
+        assert bool(eki.converged)
+        assert eki.n_evaluations < 50
         prior = _rms(problem.state.x, truth.x)
         assert _rms(eki.estimate["state"].x, truth.x) < prior
         for result in results.values():
