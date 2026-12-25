@@ -14,15 +14,12 @@ import einx
 import equinox as eqx
 import jax.numpy as jnp
 from gridax import (
-    BC,
     CartesianCGrid2D,
     CField,
-    Dirichlet,
     GridOps,
     Mask2D,
     arakawa_jacobian,
     area_sum,
-    fill_ghosts,
 )
 from jaxtyping import Array, Float, PyTree
 
@@ -36,19 +33,18 @@ from sesmax_core import (
     TermFn,
     as_parameter,
 )
-from sesmax_core.fields import each, placed, values
+from sesmax_core.fields import placed, values
 from sesmax_core.forcing import ConstantForcing, ForcingTerm, add_to
 from sesmax_core.gfd import streamfunction_from_vorticity
 from sesmax_core.validation import require_non_negative, require_positive
 from sesmax_ocean._src.eval import kinetic_energy as sum_kinetic_energy
-from sesmax_ocean._src.qg.coast import CoastInversion
+from sesmax_ocean._src.qg.coast import CoastInversion, hold_walls
 from sesmax_ocean._src.qg.geostrophic import geostrophic_velocity
 from sesmax_ocean._src.resolution import check_munk_width, check_stommel_width
 from sesmax_ocean._src.terms import LateralViscosity, SumOfTerms, VorticityDrag
 
 
 # q is zero on the walls, which lie on the corners (free slip).
-_WALLS = BC(x=Dirichlet(0.0), y=Dirichlet(0.0))
 
 
 def _is_none(x: object) -> bool:
@@ -293,7 +289,8 @@ class BarotropicQG(SumOfTerms):
         """The streamfunction of a PV anomaly: ψ = (∇²)⁻¹ q, zero on the coast."""
         if self.coast is not None:
             # one mode, with λ = 0
-            return self.coast(q[None], jnp.zeros(1, dtype=q.dtype))[0]
+            mode = einx.rearrange("y x -> 1 y x", q)
+            return self.coast(mode, jnp.zeros(1, dtype=q.dtype))[0]
         spacing_x = self.grid.spacing("x")
         spacing_y = self.grid.spacing("y")
         return streamfunction_from_vorticity(
@@ -387,20 +384,10 @@ class BarotropicQG(SumOfTerms):
         Both are free slip.
         """
         return BarotropicQGState(
-            potential_vorticity=self._hold_walls(state.potential_vorticity)
+            potential_vorticity=hold_walls(
+                state.potential_vorticity, self.grid, self.coast
+            )
         )
-
-    def _hold_walls(self, q: Any) -> Any:
-        """Zero on the wall corners, and odd about them on the ghost ring.
-
-        ψ is zero on the same corners, so q is the vorticity at the corners; a ring
-        of zeros, as for a field of cells, would leave the northern and eastern walls
-        free.
-        """
-        if self.coast is not None:
-            wet = self.coast.wet
-            q = each(lambda array: array * wet.astype(array.dtype), q)
-        return each(lambda array: fill_ghosts(array, self.grid, _WALLS, stagger="X"), q)
 
     def diagnose(self, state: PyTree) -> BarotropicQGDiagnostics:
         """The streamfunction, the velocity, the energy and the enstrophy."""
@@ -612,7 +599,9 @@ class BarotropicQG(SumOfTerms):
             wind_profile: The profile F of the curl of the wind stress.
                 ``"doublegyre"`` gives −sin(2πy/L_y), ``"single"`` sin(πy/L_y).
             mask: Optional Arakawa C-grid mask (``None`` = all-ocean). Its coasts are
-                free-slip walls: ψ = q = 0 on each corner that touches a dry cell.
+                free-slip walls: ψ = q = 0 on each corner that touches a dry cell. The
+                inversion is factorised for them here, so call ``create`` outside
+                ``jit``.
 
         Returns:
             A ``BarotropicQG`` model instance.

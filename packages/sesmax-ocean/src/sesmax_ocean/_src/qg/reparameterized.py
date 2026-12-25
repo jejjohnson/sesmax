@@ -14,7 +14,6 @@ from typing import Any
 
 import einx
 import equinox as eqx
-import jax.numpy as jnp
 from gridax import CartesianCGrid2D, GridOps, Mask2D, embed, interior
 from gridax.schemes import Scheme
 from jaxtyping import Array, Float, PyTree
@@ -612,7 +611,10 @@ class ReparameterizedQG(SumOfTerms):
             scheme: Scheme of the face values in the mass equation.
             poisson_bc: Spectral solver BC type for Helmholtz.
             mask: Optional Arakawa C-grid mask (``None`` = all-ocean). Its coasts are
-                walls: p = 0 on each corner that touches a dry cell.
+                walls: p = 0 on each corner that touches a dry cell. The inversion is
+                factorised for them here, for this ``f₀`` and stratification, so call
+                ``create`` outside a transformation and differentiate the leaves of the
+                model.
 
         Returns:
             A ``ReparameterizedQG`` model instance.
@@ -665,15 +667,9 @@ class ReparameterizedQG(SumOfTerms):
             mask=mask,
         )
 
-        coast = None
-        if mask is not None:
-            # f₀² λₘ
-            lambdas = jnp.asarray(coriolis_parameter) ** 2 * swm.modal.eigenvalues
-            coast = CoastInversion.build(mask, swm.grid, lambdas)
-        if coast is not None and poisson_bc != "dst":
-            raise ConfigurationError(
-                f"a mask with land needs poisson_bc='dst', not {poisson_bc!r}"
-            )
+        coast = CoastInversion.of_modes(
+            mask, swm.grid, swm.modal, coriolis_parameter, poisson_bc
+        )
 
         return ReparameterizedQG(
             swm=swm,

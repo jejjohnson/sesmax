@@ -10,10 +10,18 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
-from gridax import CartesianCGrid2D, Mask2D
+from gridax import BC, CartesianCGrid2D, Dirichlet, Mask2D, fill_ghosts
 from gridax.solvers import CapacitanceSolver, build_capacitance_solver
 from jaxtyping import Array, Bool, Float, Int
 from scipy import ndimage
+
+from sesmax_core import ModalTransform
+from sesmax_core.fields import each
+from sesmax_ocean._src.errors import ConfigurationError
+
+
+#: ψ is constant on the wall corners, and the vorticity there is zero.
+WALLS = BC(x=Dirichlet(0.0), y=Dirichlet(0.0))
 
 
 class Waters(eqx.Module):
@@ -190,7 +198,7 @@ class CoastInversion(eqx.Module):
 
         >>> import jax.numpy as jnp
         >>> import numpy as np
-        >>> from gridax import CartesianCGrid2D, Mask2D
+        >>> from gridax import BC, CartesianCGrid2D, Dirichlet, Mask2D, fill_ghosts
         >>> from sesmax_ocean._src.qg.coast import CoastInversion
         >>> grid = CartesianCGrid2D.from_interior(8, 8, 8.0, 8.0)
         >>> cells = np.pad(np.ones((8, 8), bool), 1)
@@ -226,6 +234,31 @@ class CoastInversion(eqx.Module):
             lambdas=jnp.asarray(lambdas, dtype=float),
         )
 
+    @classmethod
+    def of_modes(
+        cls,
+        mask: Mask2D | None,
+        grid: CartesianCGrid2D,
+        modal: ModalTransform,
+        coriolis_parameter: float,
+        poisson_bc: str,
+    ) -> CoastInversion | None:
+        """The inversion of the modes of a layered model, with λₘ times f₀².
+
+        Raises:
+            ConfigurationError: If there is land and ``poisson_bc`` is not ``"dst"``.
+        """
+        if mask is None:
+            return None
+        # f₀² λₘ
+        lambdas = jnp.asarray(coriolis_parameter) ** 2 * modal.eigenvalues
+        coast = cls.build(mask, grid, lambdas)
+        if coast is not None and poisson_bc != "dst":
+            raise ConfigurationError(
+                f"a mask with land needs poisson_bc='dst', not {poisson_bc!r}"
+            )
+        return coast
+
     def __call__(
         self, q: Float[Array, "mode y x"], lambdas: Float[Array, " mode"]
     ) -> Float[Array, "mode y x"]:
@@ -244,6 +277,25 @@ class CoastInversion(eqx.Module):
             "the stratification the model was created with; create it again",
         )
         return _solve(frozen.solvers, q, lambdas)
+
+
+def hold_walls(q: Any, grid: CartesianCGrid2D, coast: CoastInversion | None) -> Any:
+    """Zero on the wall corners and the coasts, and odd about the walls on the ring.
+
+    ψ is constant on the same corners, so q is the vorticity at the corners; a ring of
+    zeros, as for a field of cells, would leave the northern and eastern walls free.
+
+    Examples:
+        >>> import jax.numpy as jnp
+        >>> from gridax import CartesianCGrid2D
+        >>> from sesmax_ocean._src.qg.coast import hold_walls
+        >>> grid = CartesianCGrid2D.from_interior(4, 4, 4.0, 4.0)
+        >>> hold_walls(jnp.ones(grid.shape), grid, None)[2].tolist()
+        [0.0, 1.0, 1.0, 1.0, 0.0, -1.0]
+    """
+    if coast is not None:
+        q = each(lambda array: array * coast.wet.astype(array.dtype), q)
+    return each(lambda array: fill_ghosts(array, grid, WALLS, stagger="X"), q)
 
 
 def through_the_coasts(

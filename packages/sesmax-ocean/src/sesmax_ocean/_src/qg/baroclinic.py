@@ -18,10 +18,8 @@ import equinox as eqx
 import jax.numpy as jnp
 import numpy as np
 from gridax import (
-    BC,
     CartesianCGrid2D,
     CField,
-    Dirichlet,
     GridOps,
     Mask2D,
     arakawa_jacobian,
@@ -59,9 +57,11 @@ from sesmax_core.validation import (
 from sesmax_ocean._src.errors import ConfigurationError
 from sesmax_ocean._src.eval import kinetic_energy as sum_kinetic_energy
 from sesmax_ocean._src.qg.coast import (
+    WALLS,
     CoastInversion,
     WallSolution,
     Waters,
+    hold_walls,
     solve_walls,
     through_the_coasts,
     wall_solution,
@@ -76,7 +76,6 @@ from sesmax_ocean._src.terms import LateralViscosity, SumOfTerms, VorticityDrag
 
 
 # q is zero on the walls, which lie on the corners (free slip).
-_WALLS = BC(x=Dirichlet(0.0), y=Dirichlet(0.0))
 
 #: The default scheme of the total PV.
 WENOZ9 = WENO(9, variant="z")
@@ -550,20 +549,10 @@ class BaroclinicQG(SumOfTerms):
         the tendency reads the one that follows from ψ (:meth:`_with_walls`), not this.
         """
         return BaroclinicQGState(
-            potential_vorticity=self._hold_walls(state.potential_vorticity)
+            potential_vorticity=hold_walls(
+                state.potential_vorticity, self.grid, self.coast
+            )
         )
-
-    def _hold_walls(self, q: Any) -> Any:
-        """Zero on the wall corners, and odd about them on the ghost ring.
-
-        ψ is constant on the same corners, so q is the vorticity at the corners; a ring
-        of zeros, as for a field of cells, would leave the northern and eastern walls
-        free.
-        """
-        if self.coast is not None:
-            wet = self.coast.wet
-            q = each(lambda array: array * wet.astype(array.dtype), q)
-        return each(lambda array: fill_ghosts(array, self.grid, _WALLS, stagger="X"), q)
 
     def _with_walls(self, q: Any, streamfunction: Float[Array, "layer y x"]) -> Any:
         """q with the PV of ψ on the walls and the coasts, and odd about it behind.
@@ -583,7 +572,7 @@ class BaroclinicQG(SumOfTerms):
 
         def held(array: Float[Array, "layer y x"]) -> Float[Array, "layer y x"]:
             above = jnp.where(free, array - on_the_walls, 0.0)
-            return on_the_walls + fill_ghosts(above, self.grid, _WALLS, stagger="X")
+            return on_the_walls + fill_ghosts(above, self.grid, WALLS, stagger="X")
 
         return each(held, q)
 
@@ -880,15 +869,9 @@ class BaroclinicQG(SumOfTerms):
         # The modal transform (f₀² scales its eigenvalues)
         modal = ModalTransform.from_stratification(strat, coriolis_parameter)
 
-        coast = None
-        if mask is not None:
-            # f₀² λₘ
-            lambdas = jnp.asarray(coriolis_parameter) ** 2 * modal.eigenvalues
-            coast = CoastInversion.build(mask, grid, lambdas)
-        if coast is not None and poisson_bc != "dst":
-            raise ConfigurationError(
-                f"a mask with land needs poisson_bc='dst', not {poisson_bc!r}"
-            )
+        coast = CoastInversion.of_modes(
+            mask, grid, modal, coriolis_parameter, poisson_bc
+        )
 
         if keep_volume and poisson_bc != "dst":
             raise ConfigurationError(
