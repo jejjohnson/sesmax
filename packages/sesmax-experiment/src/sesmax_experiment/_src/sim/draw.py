@@ -94,8 +94,10 @@ def draw_run(
     n-th cell on the page, and the colours span 99 % of the values of a layer over
     the whole run. Land is grey: a cell that is NaN, or exactly 0 at every time.
 
-    The ring of ghost cells is left out where the spec gives ``nx`` and ``ny``. The
-    spec of a real basin need not, and its ring is then drawn, grey as land is.
+    The axes are in km, or in degrees on a band of the sphere, where the store has
+    coordinates. In an older store, whose fields have their ring of ghost cells, the
+    ring is left out where the spec gives ``nx`` and ``ny``; the spec of a real basin
+    does not, and its ring is then drawn, grey as land is.
 
     Args:
         run: The directory of a run on a grid, with its ``snapshots.zarr``. A run
@@ -139,9 +141,9 @@ def draw_run(
 
     si = (_attr(ds.attrs, "coordinates") or "si") == "si"
     labels = [_label(t, si=si) for t in np.asarray(ds["time"].values)]
-    extent = _extent(grid) if si else None
     written = []
     for name in chosen:
+        extent, unit = _extent(ds[name], grid) if si else (None, "cell")
         values = np.asarray(ds[name].values, dtype=np.float32)
         if values.ndim == 3:
             values = values[:, None]
@@ -149,7 +151,7 @@ def draw_run(
         title = f"{name.replace('_', ' ')}, {run.resolve().name}"
         colours = [_colours(values[:, layer]) for layer in range(values.shape[1])]
         png, page = out / f"{name}.png", out / f"{name}.html"
-        _panels(values, colours, labels, title, extent).savefig(png, dpi=80)
+        _panels(values, colours, labels, title, extent, unit).savefig(png, dpi=80)
         page.write_text(
             _page(values, colours, labels, title, max_frames, max_cells), "utf-8"
         )
@@ -190,11 +192,29 @@ def _without_land(values: np.ndarray) -> np.ndarray:
     return np.where(land, np.nan, values)
 
 
-def _extent(grid: dict[str, Any]) -> tuple[float, float, float, float] | None:
-    """The box in km, or ``None`` where the spec gives no lengths."""
-    if "Lx" not in grid or "Ly" not in grid:
-        return None
-    return (0.0, grid["Lx"] / 1e3, 0.0, grid["Ly"] / 1e3)
+def _extent(
+    field: Any, grid: dict[str, Any]
+) -> tuple[tuple[float, float, float, float] | None, str]:
+    """The box of a map and its unit: of the coordinates, or of the lengths of a spec.
+
+    A pixel reaches half a spacing beyond its point.
+    """
+    box: list[float] = []
+    units = set()
+    for dim in field.dims[:-3:-1]:
+        if dim not in field.coords:
+            break
+        points = np.asarray(field[dim].values, dtype=float)
+        half = 0.5 * (points[1] - points[0]) if points.size > 1 else 0.5
+        box += [points[0] - half, points[-1] + half]
+        units.add(field[dim].attrs.get("units", ""))
+    if len(box) == 4 and units == {"m"}:
+        return (box[0] / 1e3, box[1] / 1e3, box[2] / 1e3, box[3] / 1e3), "km"
+    if len(box) == 4 and units == {"degrees_east", "degrees_north"}:
+        return (box[0], box[1], box[2], box[3]), "degrees"
+    if "Lx" in grid and "Ly" in grid:
+        return (0.0, grid["Lx"] / 1e3, 0.0, grid["Ly"] / 1e3), "km"
+    return None, "cell"
 
 
 def _label(time: float, *, si: bool) -> str:
@@ -233,6 +253,7 @@ def _panels(
     labels: list[str],
     title: str,
     extent: tuple[float, float, float, float] | None,
+    unit: str,
 ) -> Any:
     """A few times across, the layers down."""
     from matplotlib import colormaps
@@ -246,7 +267,6 @@ def _panels(
     FigureCanvasAgg(figure)
     figure.set_layout_engine("constrained")
     axes = figure.subplots(rows, len(times), squeeze=False, sharex=True, sharey=True)
-    unit = "cell" if extent is None else "km"
     for row, (name, low, high) in enumerate(colours):
         cmap = colormaps[name].with_extremes(bad="0.6")
         for column, step in enumerate(times):

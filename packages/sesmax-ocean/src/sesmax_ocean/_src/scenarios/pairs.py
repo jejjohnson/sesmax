@@ -12,6 +12,7 @@ from typing import Any
 from sesmax_core.component import BuiltRun, on_grid
 from sesmax_ocean._src.errors import ConfigurationError, UnknownNameError
 from sesmax_ocean._src.scenarios.cartesian import CARTESIAN
+from sesmax_ocean._src.scenarios.layouts import ocean_layout
 from sesmax_ocean._src.scenarios.scenarios import (
     build_scenario,
     get_scenario,
@@ -237,10 +238,13 @@ def build_ocean_run(spec: Mapping[str, Any]) -> BuiltRun:
         built, state = entry.from_nondimensional(scenario, nondim)
     else:
         built, state = entry.build(scenario, model)
+    state0 = built.apply_boundary_conditions(state)
+    coordinates = "nondimensional" if nondim else "si"
     return BuiltRun(
         model=built,
-        state0=built.apply_boundary_conditions(state),
-        coordinates="nondimensional" if nondim else "si",
+        state0=state0,
+        coordinates=coordinates,
+        layout=ocean_layout(built, state0, scenario.geometry, coordinates),
     )
 
 
@@ -260,10 +264,12 @@ def _on_mesh(
     assert entry.build_on_mesh is not None
     scenario = build_scenario(spec["scenario"])
     model, state = entry.build_on_mesh(scenario, spec["model"], options)
+    state0 = model.apply_boundary_conditions(state)
     return BuiltRun(
         model=model,
-        state0=model.apply_boundary_conditions(state),
+        state0=state0,
         coordinates="si",
+        layout=ocean_layout(model, state0, scenario.geometry, "si"),
     )
 
 

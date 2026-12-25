@@ -8,9 +8,11 @@ so the sesmax library remains importable without them.
 
 from sesmax_core._src.io.xarray import (
     append_to_dataset,
+    apply_layout,
     apply_scale_metadata,
     dataset_to_state,
     load_dataset,
+    match_layout,
     save_dataset,
     scales_attrs,
     snapshots_to_dataset,
@@ -21,9 +23,11 @@ from sesmax_core._src.io.xarray import (
 
 __all__ = [
     "append_to_dataset",
+    "apply_layout",
     "apply_scale_metadata",
     "dataset_to_state",
     "load_dataset",
+    "match_layout",
     "save_dataset",
     "scales_attrs",
     "snapshots_to_dataset",

@@ -342,7 +342,7 @@ cmd = "uv run --group lint ruff format --check ."
 
 [tool.poe.tasks.typecheck]
 help = "Type-check with ty"
-cmd = "uv run --group typecheck ty check packages/sesmax-core/src packages/sesmax-experiment/src packages/sesmax-ocean/src packages/sesmax/src scripts"
+cmd = "uv run --group typecheck ty check packages/*/src scripts"
 
 [tool.poe.tasks.check]
 help = "The quick checks of CI: lint, format-check, typecheck, test and test-docs"

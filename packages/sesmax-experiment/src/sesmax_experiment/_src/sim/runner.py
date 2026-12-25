@@ -43,6 +43,7 @@ from sesmax_experiment._src.sim.artifacts import (
     means_dataset,
     output_dataset,
     run_attrs,
+    state_dataset,
     write_json,
 )
 from sesmax_experiment._src.sim.checkpoints import (
@@ -531,7 +532,7 @@ def _run(
     t0, t1 = float(timeline.edges[0]), float(timeline.edges[-1])
     first_step = whole.n_chunks - timeline.n_chunks
     attrs = run_attrs(spec, mode=mode, coordinates=built.coordinates, t0=t0)
-    snapshots = SnapshotStore(output_dir, attrs)
+    snapshots = SnapshotStore(output_dir, attrs, layout=built.layout)
     writes_snapshots = spec.output.write_snapshots and not only_final
     writes_metrics = spec.output.write_metrics and not only_final
     means = None
@@ -544,7 +545,10 @@ def _run(
         outputs = _Outputs(spec, component, model, state0, store)
     keep = checkpointing or Checkpointing(due=Const(False))
     checkpoints = CheckpointStore(
-        output_dir / DIRECTORY, keep_last=keep.keep_last, keep_every=keep.keep_every
+        output_dir / DIRECTORY,
+        keep_last=keep.keep_last,
+        keep_every=keep.keep_every,
+        layout=built.layout,
     )
 
     def checkpoint(frame: ChunkFrame) -> None:
@@ -630,7 +634,7 @@ def _run(
         if not stopped:
             final_state_path = output_dir / "final_state.zarr"
             io.save_dataset(
-                io.state_to_dataset(state, time=end, attrs=attrs),
+                state_dataset(state, time=end, attrs=attrs, layout=built.layout),
                 final_state_path,
                 mode="w",
             )
@@ -945,6 +949,8 @@ def open_run(path: str | Path) -> Any:
             raise FileNotFoundError(f"no snapshots.zarr in {directory}")
         ds = io.load_dataset(store)
         if parts:
+            # A run stored before there were layouts, continued since.
+            ds = io.match_layout(ds, parts[-1])
             # The later run's snapshots win where the two overlap.
             ds = ds.isel(time=(ds["time"] < parts[-1]["time"][0]).values)
         parts.append(ds)
@@ -957,7 +963,15 @@ def open_run(path: str | Path) -> Any:
         directory = directory / parent["path"]
     if len(parts) == 1:
         return parts[0]
-    joined = xr.concat(parts[::-1], dim="time", combine_attrs="override")
+    joined = xr.concat(
+        parts[::-1],
+        dim="time",
+        data_vars="minimal",
+        coords="minimal",
+        compat="override",
+        join="override",
+        combine_attrs="override",
+    )
     return joined.assign_attrs(parts[0].attrs)
 
 

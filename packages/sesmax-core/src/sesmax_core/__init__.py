@@ -43,9 +43,11 @@ from sesmax_core._src.gfd.inversion import (
 from sesmax_core._src.gfd.modal import ModalTransform, StratificationProfile
 from sesmax_core._src.io import (
     append_to_dataset,
+    apply_layout,
     apply_scale_metadata,
     dataset_to_state,
     load_dataset,
+    match_layout,
     save_dataset,
     scales_attrs,
     snapshots_to_dataset,
@@ -117,6 +119,7 @@ __all__ = [
     "add_to",
     "add_vector_to",
     "append_to_dataset",
+    "apply_layout",
     "apply_scale_metadata",
     "as_parameter",
     "build_diffrax_terms",
@@ -125,6 +128,7 @@ __all__ = [
     "frozen",
     "implicit",
     "load_dataset",
+    "match_layout",
     "partition",
     "pressure_from_divergence",
     "pv_inversion",

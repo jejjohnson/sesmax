@@ -14,6 +14,7 @@ from pipekit_experiment import provenance
 from pipekit_ops.saving import sha256_hex, stable_json
 
 from sesmax_core import io
+from sesmax_core.component import Layout
 from sesmax_core.fields import is_field, values
 from sesmax_experiment._src.run.frame import ChunkFrame
 from sesmax_experiment._src.sim.spec import RunSpec
@@ -71,14 +72,21 @@ class SnapshotStore:
         output_dir: The directory of the run.
         attrs: The attributes of the store.
         name: The name of the store, ``<name>.zarr``.
+        layout: The layout of the state, or ``None`` for dims named by rank. With one
+            the snapshots are written without their ghosts.
     """
 
     def __init__(
-        self, output_dir: Path, attrs: dict[str, Any], name: str = "snapshots"
+        self,
+        output_dir: Path,
+        attrs: dict[str, Any],
+        name: str = "snapshots",
+        layout: Layout | None = None,
     ) -> None:
         self.path = output_dir / f"{name}.zarr"
         self.partial = output_dir / f"{name}.partial.zarr"
         self.attrs = attrs
+        self.layout = layout
         self._started = False
         for stale in (self.path, self.partial):
             if stale.exists():
@@ -86,7 +94,10 @@ class SnapshotStore:
 
     def __call__(self, frame: ChunkFrame) -> None:
         """Append one snapshot."""
-        self.append(io.state_to_dataset(frame.state, time=frame.info.t1))
+        ds = io.state_to_dataset(frame.state, time=frame.info.t1)
+        if self.layout is not None:
+            ds = io.apply_layout(ds, self.layout, ghosts=False)
+        self.append(ds)
 
     def append(self, ds: Any) -> None:
         """Append a dataset with one time, with the attributes of the store."""
@@ -107,6 +118,24 @@ class SnapshotStore:
             return None
         self.partial.rename(self.path)
         return self.path
+
+
+def state_dataset(
+    state: Any, *, time: float, attrs: dict[str, Any], layout: Layout | None
+) -> Any:
+    """A state to restart from, with its ghosts, so that the restart is exact.
+
+    Args:
+        state: The state.
+        time: Its time.
+        attrs: The attributes of the store.
+        layout: The layout of the state, or ``None`` for dims named by rank.
+
+    Returns:
+        An ``xarray.Dataset`` with one time.
+    """
+    ds = io.state_to_dataset(state, time=time, attrs=attrs)
+    return ds if layout is None else io.apply_layout(ds, layout)
 
 
 #: The dims of a field by its rank, as ``sesmax_core.io`` names those of a state.

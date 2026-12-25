@@ -14,12 +14,17 @@ import sys
 import jax.numpy as jnp
 import numpy as np
 import pytest
+import xarray as xr
 from jaxtyping import Array
 
 from sesmax_core import State
+from sesmax_core.component import Labelled, Layout
 from sesmax_core.io import (
+    append_to_dataset,
+    apply_layout,
     dataset_to_state,
     load_dataset,
+    match_layout,
     save_dataset,
     snapshots_to_dataset,
     state_to_dataset,
@@ -124,3 +129,62 @@ def test_missing_extra_is_named(code, extra):
         [sys.executable, "-c", script], capture_output=True, text=True, check=True
     )
     assert extra in result.stdout, result.stdout
+
+
+def _layered_layout() -> Layout:
+    """Three cells between two ghosts, and four faces before one."""
+    metres = {"units": "m"}
+    return Layout(
+        fields={
+            "h": Labelled(("layer", "y", "x"), metres),
+            "u": Labelled(("layer", "y", "x_u"), {"units": "m s-1"}),
+        },
+        coords={
+            "x": Labelled(("x",), metres, np.arange(5) - 0.5),
+            "x_u": Labelled(("x_u",), metres, np.arange(5.0)),
+        },
+        ghosts={"x": (1, 1), "x_u": (0, 1)},
+    )
+
+
+def test_a_layout_names_the_points_and_leaves_the_ghosts_out(tmp_path):
+    state = Layered(h=jnp.ones((2, 3, 5)), u=2.0 * jnp.ones((2, 3, 5)))
+    for step in range(2):
+        ds = apply_layout(
+            state_to_dataset(state, time=float(step)), _layered_layout(), ghosts=False
+        )
+        if step == 0:
+            save_dataset(ds, tmp_path / "s.zarr")
+        else:
+            append_to_dataset(ds, tmp_path / "s.zarr")
+    back = load_dataset(tmp_path / "s.zarr")
+    assert dict(back.sizes) == {"time": 2, "layer": 2, "y": 3, "x": 3, "x_u": 4}
+    assert back["x"].values.tolist() == [0.5, 1.5, 2.5]
+    assert back["u"].attrs["units"] == "m s-1"
+    # the ghosts come back as zeros, on the side they were
+    padded = dataset_to_state(back, Layered)
+    assert padded.h[0, 0].tolist() == [0.0, 1.0, 1.0, 1.0, 0.0]
+    assert padded.u[0, 0].tolist() == [2.0, 2.0, 2.0, 2.0, 0.0]
+
+
+def test_a_layout_with_ghosts_is_read_back_as_it_was():
+    state = Layered(h=jnp.arange(30.0).reshape(2, 3, 5), u=jnp.ones((2, 3, 5)))
+    ds = apply_layout(state_to_dataset(state, time=0.0), _layered_layout())
+    assert ds["x"].size == 5
+    np.testing.assert_array_equal(dataset_to_state(ds, Layered).h, state.h)
+
+
+def test_older_snapshots_take_the_layout_of_later_ones():
+    state = Layered(h=jnp.arange(30.0).reshape(2, 3, 5), u=jnp.ones((2, 3, 5)))
+    old = state_to_dataset(state, time=0.0)
+    new = apply_layout(
+        state_to_dataset(state, time=1.0), _layered_layout(), ghosts=False
+    )
+    matched = match_layout(old, new)
+    xr.testing.assert_equal(
+        matched.isel(time=0, drop=True), new.isel(time=0, drop=True)
+    )
+    assert matched["time"].values.tolist() == [0.0]
+    assert match_layout(new, new) is new
+    # so a run before that one is matched too
+    assert match_layout(old, matched).sizes == new.sizes
