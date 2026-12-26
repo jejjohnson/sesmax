@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.1](https://github.com/jejjohnson/sesmax/compare/sesmax-core-v0.4.0...sesmax-core-v0.4.1) (2026-12-26)
+
+
+### Features
+
+* **experiment:** store runs with coordinates, units and no ghost cells ([#530](https://github.com/jejjohnson/sesmax/issues/530)) ([f23c2fd](https://github.com/jejjohnson/sesmax/commit/f23c2fd1621118dec3b474a2869ca7b364bb4766))
+* give a run spec a discretization, apart from its scenario and model ([#482](https://github.com/jejjohnson/sesmax/issues/482)) ([cff576a](https://github.com/jejjohnson/sesmax/commit/cff576a4b959b97da82fdbeeb1b46a603e25cdf6))
+* **ocean:** run one-layer QG on a triangle mesh ([#486](https://github.com/jejjohnson/sesmax/issues/486)) ([44d67d4](https://github.com/jejjohnson/sesmax/commit/44d67d48a470dc7fc1247ce82445894ec8b3dd28))
+* **ocean:** step the sea level in blocks, with a flux on wave packets ([#500](https://github.com/jejjohnson/sesmax/issues/500)) ([906b6bc](https://github.com/jejjohnson/sesmax/commit/906b6bc602bc09b5fa33384b02d4a48913192821))
+* **param:** close the eddies of a layered ocean with an energy budget ([#537](https://github.com/jejjohnson/sesmax/issues/537)) ([e0b4f0d](https://github.com/jejjohnson/sesmax/commit/e0b4f0df3780ddd47fcabc3042477ebbdad9a115)), refs [#445](https://github.com/jejjohnson/sesmax/issues/445) [#446](https://github.com/jejjohnson/sesmax/issues/446) [#447](https://github.com/jejjohnson/sesmax/issues/447)
+* start a fine run from a spin-up on a coarse grid ([#487](https://github.com/jejjohnson/sesmax/issues/487)) ([4b642a6](https://github.com/jejjohnson/sesmax/commit/4b642a6f34f69423732d2ae81f5a5858e4d974b2))
+
 ## [0.4.0](https://github.com/jejjohnson/sesmax/compare/sesmax-core-v0.3.1...sesmax-core-v0.4.0) (2026-12-22)
 
 

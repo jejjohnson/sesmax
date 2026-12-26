@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.1.1](https://github.com/jejjohnson/sesmax/compare/sesmax-testing-v0.1.0...sesmax-testing-v0.1.1) (2026-12-26)
+
+
+### Features
+
+* give a run spec a discretization, apart from its scenario and model ([#482](https://github.com/jejjohnson/sesmax/issues/482)) ([cff576a](https://github.com/jejjohnson/sesmax/commit/cff576a4b959b97da82fdbeeb1b46a603e25cdf6))
+* **ocean:** run one-layer QG on a triangle mesh ([#486](https://github.com/jejjohnson/sesmax/issues/486)) ([44d67d4](https://github.com/jejjohnson/sesmax/commit/44d67d48a470dc7fc1247ce82445894ec8b3dd28))
+* **param:** close the eddies of a layered ocean with an energy budget ([#537](https://github.com/jejjohnson/sesmax/issues/537)) ([e0b4f0d](https://github.com/jejjohnson/sesmax/commit/e0b4f0df3780ddd47fcabc3042477ebbdad9a115)), refs [#445](https://github.com/jejjohnson/sesmax/issues/445) [#446](https://github.com/jejjohnson/sesmax/issues/446) [#447](https://github.com/jejjohnson/sesmax/issues/447)
+
+
+### Bug Fixes
+
+* **testing:** carry linear convection across the periodic edge, and prove the toy models in lean ([#478](https://github.com/jejjohnson/sesmax/issues/478)) ([749197a](https://github.com/jejjohnson/sesmax/commit/749197a59f7cdae857d3f8cde70d584693a4d06e))
+
 ## 0.1.0 (2026-12-22)
 
 

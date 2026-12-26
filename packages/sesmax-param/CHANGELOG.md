@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.1.1](https://github.com/jejjohnson/sesmax/compare/sesmax-param-v0.1.0...sesmax-param-v0.1.1) (2026-12-26)
+
+
+### Features
+
+* covariances that change by region, equatorial waves and a deep current in SeaLevelQG ([#565](https://github.com/jejjohnson/sesmax/issues/565)) ([f926758](https://github.com/jejjohnson/sesmax/commit/f92675881d9dd48aec6ee5152fbe967f06a5709f))
+* **experiment:** dymost, and packet sizes and lifetimes from maps ([#502](https://github.com/jejjohnson/sesmax/issues/502)) ([2a910c0](https://github.com/jejjohnson/sesmax/commit/2a910c0fbef76a4b70b24e99c921b7048a8fd341))
+* **experiment:** map tracks by optimal interpolation, miost and nudging ([#501](https://github.com/jejjohnson/sesmax/issues/501)) ([1ab888d](https://github.com/jejjohnson/sesmax/commit/1ab888db0349b6c1e3f206de9d68ae7145969b02))
+* **ocean:** run one-layer QG on a triangle mesh ([#486](https://github.com/jejjohnson/sesmax/issues/486)) ([44d67d4](https://github.com/jejjohnson/sesmax/commit/44d67d48a470dc7fc1247ce82445894ec8b3dd28))
+* **ocean:** step the sea level in blocks, with a flux on wave packets ([#500](https://github.com/jejjohnson/sesmax/issues/500)) ([906b6bc](https://github.com/jejjohnson/sesmax/commit/906b6bc602bc09b5fa33384b02d4a48913192821))
+* **param:** close the eddies of a layered ocean with an energy budget ([#537](https://github.com/jejjohnson/sesmax/issues/537)) ([e0b4f0d](https://github.com/jejjohnson/sesmax/commit/e0b4f0df3780ddd47fcabc3042477ebbdad9a115)), refs [#445](https://github.com/jejjohnson/sesmax/issues/445) [#446](https://github.com/jejjohnson/sesmax/issues/446) [#447](https://github.com/jejjohnson/sesmax/issues/447)
+* **param:** fit the lifetimes of a wave packet covariance by gradient ([#504](https://github.com/jejjohnson/sesmax/issues/504)) ([61f6848](https://github.com/jejjohnson/sesmax/commit/61f68484ef23791a254617de96547612fbf675cd))
+
+
+### Performance Improvements
+
+* **param:** compute the wave-packet flux of every block in one matrix product ([#518](https://github.com/jejjohnson/sesmax/issues/518)) ([3669a9b](https://github.com/jejjohnson/sesmax/commit/3669a9b9cc531169fc65104e37d84d9811341211))
+* **param:** split the envelopes of a wave packet covariance with one lifetime ([#534](https://github.com/jejjohnson/sesmax/issues/534)) ([b888145](https://github.com/jejjohnson/sesmax/commit/b88814519c0a182d0fc097ed04beefbe1fe10158))
+
 ## 0.1.0 (2026-12-22)
 
 
