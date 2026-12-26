@@ -10,6 +10,7 @@ from __future__ import annotations
 from sesmax_ocean._src.swm.multilayer import (
     MultilayerShallowWater2D,
     MultilayerSW2DDiagnostics,
+    MultilayerSW2DEddyState,
     MultilayerSW2DParams,
     MultilayerSW2DPhysConsts,
     MultilayerSW2DState,
@@ -26,6 +27,7 @@ from sesmax_ocean._src.swm.thin_layers import ThinLayers
 
 __all__ = [
     "MultilayerSW2DDiagnostics",
+    "MultilayerSW2DEddyState",
     "MultilayerSW2DParams",
     "MultilayerSW2DPhysConsts",
     "MultilayerSW2DState",

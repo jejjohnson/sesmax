@@ -288,6 +288,9 @@ The momentum equations take the potential vorticity averaged to the velocity poi
 The thickness is advected in flux form, so the sum of the tendencies telescopes and mass is conserved to round-off. The face values come from a gridax scheme, first-order upwind by default, with WENO as an option ([Jiang and Shu, 1996](https://doi.org/10.1006/jcph.1996.0130)).
 Over a seabed of height $b$ the scheme acts on $h + b$, and the flux of $b$ is taken off again with the mean of the two cells. On $h$ alone an upwind scheme smears the seabed too, so the flux of mass is not the $\bar{h} u$ that the pressure works on, and a run over the real Mediterranean grew without end from the wind of its first days (sesmax#465).
 
+**Eddies.**
+On a grid of 100 km the layers lean and nothing flattens them, because the eddies that would are smaller than a cell. `model.with_eddies()` adds an energy for those eddies to the state (`MultilayerSW2DEddyState`), fed by the closures and spent on the bottom, which sets the diffusivity of the interfaces (sesmax#447, [the closure](sesmax_param.md)). It takes no `thin_layers`: the layers that a seabed cuts slope at rest, and the closure would flatten them.
+
 **Thin layers.**
 Over a shelf 20 m deep an interface that lies at 400 m has nowhere to go, so the layers under it have to vanish. With `thin_layers=ThinLayers()` they keep a metre or two instead (sesmax#448). Five things make that work:
 

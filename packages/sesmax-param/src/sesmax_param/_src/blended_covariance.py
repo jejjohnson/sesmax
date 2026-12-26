@@ -169,6 +169,12 @@ class _BackAlongTheDrift(eqx.Module):
 
     def __call__(self, point: Float[Array, " coord"]) -> Float[Array, " coord"]:
         """The point in the frame that moves with v."""
+        if self.velocity.shape != (point.shape[0] - 1,):
+            # one number would broadcast, and drift along every axis at once
+            raise ValueError(
+                f"drifting_covariance: the velocity has {self.velocity.shape[0]} "
+                f"values, not one value per axis of a place, {point.shape[0] - 1}"
+            )
         moved = self.velocity * (point[0] - self.reference)
         return point.at[1:].add(-moved)
 
@@ -207,7 +213,8 @@ def drifting_covariance(
         k_v, on the same points.
 
     Raises:
-        ValueError: If the velocity is not a vector.
+        ValueError: If the velocity is not a vector, or, when the kernel is called,
+            if it has another number of values than a place has axes.
 
     Examples:
         Eddies that move 4 km per day to the west. Ten days later the most similar

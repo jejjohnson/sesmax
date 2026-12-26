@@ -6,7 +6,8 @@ Moved from ``sesmax_core._src.forcing_ops._utils`` (sesmax#261, sesmax#262).
 from __future__ import annotations
 
 import jax.numpy as jnp
-from gridax import CartesianCGrid2D, interpolate
+import numpy as np
+from gridax import BC, CartesianCGrid2D, Mask2D, fill_ghosts, interpolate
 from jaxtyping import Array, Float
 
 
@@ -110,3 +111,39 @@ def safe_speed(
     s2 = a * a + b * b
     positive = s2 > 0
     return jnp.where(positive, jnp.sqrt(jnp.where(positive, s2, 1.0)), 0.0)
+
+
+def open_faces(
+    grid: CartesianCGrid2D, mask: Mask2D | None = None
+) -> tuple[Array, Array]:
+    """The U and V faces strictly inside the walls of a box, between wet cells.
+
+    The faces that `gridax.stress_divergence` reads on closed walls.
+    """
+    at_u, at_v = (np.zeros(grid.shape, dtype=bool) for _ in range(2))
+    at_u[1:-1, 1:-2] = True
+    at_v[1:-2, 1:-1] = True
+    if mask is None:
+        return jnp.asarray(at_u), jnp.asarray(at_v)
+    return mask.wet(at="U") & at_u, mask.wet(at="V") & at_v
+
+
+def cells(
+    f: Float[Array, "*layer Ny Nx"],
+    grid: CartesianCGrid2D,
+    wall: str,
+    mask: Mask2D | None = None,
+) -> Float[Array, "*layer Ny Nx"]:
+    """A field at T, zero on land, with its ghost ring filled by this function.
+
+    Periodic: the ring is wrapped. Closed: it repeats the cells beside the wall. So
+    the ring that the caller gives is never read.
+    """
+    f = mask_where(f, None if mask is None else mask.wet())
+    bc = BC.periodic() if wall == "periodic" else BC.no_flux("x", "y")
+    return fill_ghosts(f, grid, bc)
+
+
+def cell_width(grid: CartesianCGrid2D) -> Float[Array, ""]:
+    """The width ``Δ = √(Δx Δy)`` of a cell [m]."""
+    return jnp.sqrt(jnp.asarray(grid.spacing("x") * grid.spacing("y")))

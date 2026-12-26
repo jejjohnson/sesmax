@@ -34,7 +34,7 @@ dependencies = [
     "paramax>=0.0.5",
     # The thickness of thin layers at rest.
     "optimistix>=0.1",
-    "gridax[jax,pipekit] @ git+https://github.com/jejjohnson/gridax@gridax-v0.4.9#subdirectory=packages/gridax",
+    "gridax[jax,pipekit] @ git+https://github.com/jejjohnson/gridax@gridax-v0.4.10#subdirectory=packages/gridax",
     # The elliptic inversion on the sphere.
     # Every gaussx package at the one tag gaussx-infer-v0.11.2.
     "gaussx-linalg @ git+https://github.com/jejjohnson/gaussx@gaussx-infer-v0.11.2#subdirectory=packages/gaussx-linalg",
@@ -81,4 +81,4 @@ packages = ["src/sesmax_ocean"]
 
 [tool.uv.sources]
 geophysix = { git = "https://github.com/jejjohnson/geophysix", tag = "v0.0.14" }
-gridax = { git = "https://github.com/jejjohnson/gridax", tag = "gridax-v0.4.9", subdirectory = "packages/gridax" }
+gridax = { git = "https://github.com/jejjohnson/gridax", tag = "gridax-v0.4.10", subdirectory = "packages/gridax" }

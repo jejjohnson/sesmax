@@ -22,13 +22,13 @@ import equinox as eqx
 import gridax
 import jax
 import jax.numpy as jnp
-import numpy as np
 from gridax import CartesianCGrid2D, Mask2D
 from gridax.stencils import interior
 from jaxtyping import Array, Float, PyTree
 
 from sesmax_core import as_parameter
 from sesmax_core.fields import tendency_of, values
+from sesmax_param._src._cgrid import open_faces
 from sesmax_param._src.parameterizations._base import Parameterization
 
 
@@ -43,6 +43,11 @@ def _check(fields: tuple[str, ...], wall: str, mask: Mask2D | None, name: str) -
             f"{name} needs the names of the two velocity fields, (u at U, v at V); "
             f"got fields={fields!r}."
         )
+    _check_wall(wall, mask, name)
+
+
+def _check_wall(wall: str, mask: Mask2D | None, name: str) -> None:
+    """Reject an unknown wall and a periodic mask."""
     if wall not in ("closed", "periodic"):
         raise ValueError(
             f"{name} wall must be 'closed' or 'periodic', got {wall!r}; 'closed' "
@@ -73,16 +78,7 @@ def _velocity(
         u = gridax.fill_ghosts(u, grid, _PERIODIC, stagger="U")
         v = gridax.fill_ghosts(v, grid, _PERIODIC, stagger="V")
         return u, v
-    # the faces strictly inside the walls, as in gridax.stress_divergence
-    at_u = np.zeros(u.shape[-2:], dtype=bool)
-    at_v = np.zeros(v.shape[-2:], dtype=bool)
-    at_u[1:-1, 1:-2] = True
-    at_v[1:-2, 1:-1] = True
-    if mask is None:
-        wet_u, wet_v = jnp.asarray(at_u), jnp.asarray(at_v)
-    else:
-        wet_u = mask.wet(at="U") & at_u
-        wet_v = mask.wet(at="V") & at_v
+    wet_u, wet_v = open_faces(grid, mask)
     return jnp.where(wet_u, u, 0.0), jnp.where(wet_v, v, 0.0)
 
 

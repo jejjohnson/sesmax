@@ -218,3 +218,6 @@ def test_packets_drift_with_their_centres() -> None:
 def test_a_drift_is_one_number_per_axis() -> None:
     with pytest.raises(ValueError, match="one value per axis"):
         drifting_covariance(kl.RBF(), 3.0)
+    kernel = drifting_covariance(kl.RBF(), (-4.0,))
+    with pytest.raises(ValueError, match="one value per axis"):
+        kernel(jnp.zeros((1, 3)), jnp.ones((1, 3)))
