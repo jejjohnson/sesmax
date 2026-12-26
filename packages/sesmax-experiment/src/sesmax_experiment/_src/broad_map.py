@@ -123,7 +123,8 @@ def average_points(
         [2.0, 6.0, 2.0, 5.0]
     """
     held = np.flatnonzero(np.asarray(observations.valid))
-    places = np.asarray(observations.coords)
+    # double, because single precision loses a step beside the way along all tracks
+    places = np.asarray(observations.coords, dtype=float)
     if places.shape[1] != 3:
         raise ValueError(
             "average_points: the places need three coordinates, from the centre of the "
@@ -167,7 +168,7 @@ def average_points(
     node_places = np.where(filled[..., None], node_places, node_places[:, :1])
     node_times = np.where(filled, node_times, node_times[:, :1])
 
-    kind = values.dtype
+    kind = jax.dtypes.canonicalize_dtype(values.dtype)
     return AveragedPoints(
         values=jnp.asarray(np.bincount(mean_of, values) / count, kind),
         variance=jnp.asarray(np.bincount(mean_of, std**2) / count**2, kind),
@@ -190,7 +191,9 @@ class EddyError(eqx.Module):
     from. Between groups it is left out.
 
     Attributes:
-        kernel: k_e, any kernel of kernellib on points (t, x, y, z).
+        kernel: k_e, any kernel of kernellib on points (t, x, y, z). One that is not
+            stationary needs double precision, because the places are far from the
+            origin.
         tile: The root of the area of a tile. Eight times the length of the eddies is
             enough.
         slab: The length of a slab, counted from time zero. Two lifetimes of the eddies
@@ -205,6 +208,9 @@ class EddyError(eqx.Module):
     def __call__(self, means: AveragedPoints) -> Float[Array, "mean mean"]:
         """Σ_ε of one group."""
         points = jnp.concatenate([means.node_times[..., None], means.nodes], axis=-1)
+        if self.kernel.is_stationary:
+            # near the origin, where products of coordinates keep the digits of a lag
+            points = points - points[0, 0]
         every = einx.id("mean node coord -> (mean node) coord", points)
 
         def of_one(one: tuple[Array, Array]) -> Float[Array, " mean"]:

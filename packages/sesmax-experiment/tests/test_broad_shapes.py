@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import equinox as eqx
 import jax
 import jax.numpy as jnp
 import kernellib as kl
@@ -36,8 +37,14 @@ def _places(lon: Any, lat: Any) -> np.ndarray:
     )
 
 
+@eqx.filter_jit
+def _read(shapes: BroadShapes, places: Any) -> jax.Array:
+    """The shapes at places, compiled as one, which is five times faster to compile."""
+    return shapes.in_space(places)
+
+
 def _covariance(shapes: BroadShapes, a: np.ndarray, b: np.ndarray) -> np.ndarray:
-    return np.asarray(shapes.in_space(a) @ shapes.in_space(b).T)
+    return np.asarray(_read(shapes, a) @ _read(shapes, b).T)
 
 
 def _sea(dry: Any, step: float = 4.0) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -57,9 +64,7 @@ def test_the_shapes_have_the_covariance_in_the_open_sea() -> None:
     second = first + draw.normal(size=(300, 3)) * 900.0
     second *= RADIUS / np.linalg.norm(second, axis=1)[:, None]
     lag = np.linalg.norm(first - second, axis=1)
-    found = np.asarray(
-        jnp.sum(shapes.in_space(first) * shapes.in_space(second), axis=1)
-    )
+    found = np.asarray(jnp.sum(_read(shapes, first) * _read(shapes, second), axis=1))
     # 0.003 is what an even lattice of this spacing leaves of a Gaussian
     np.testing.assert_allclose(found, np.exp(-((lag / LENGTH) ** 2)), atol=5e-3)
     # near a pole the lattice is less even
@@ -126,6 +131,15 @@ def test_a_coast_along_the_diagonal_of_the_map_is_closed() -> None:
     beside = [_places(lon[30 + middle + by], lat[middle]) for by in (-2, 2)]
     across = _covariance(shapes, beside[0][None], beside[1][None])
     assert abs(float(across[0, 0])) < 1e-6
+    # inside the square of two cells of land and two of sea, on both sides of the land
+    west, south = lon[30 + middle], lat[middle]
+    for off in (0.1, 0.8, 1.5, 1.9):
+        north_west = _places(west + off, south + 4.0 - off)
+        south_east = _places(west + 4.0 - off, south + off)
+        across = _covariance(shapes, north_west[None], south_east[None])
+        assert abs(float(across[0, 0])) < 1e-6
+        own = _covariance(shapes, south_east[None], south_east[None])
+        assert float(own[0, 0]) == pytest.approx(1.0, abs=1e-6)
 
 
 def test_the_shapes_do_not_jump_in_the_sea_or_at_the_date_line() -> None:
@@ -135,7 +149,7 @@ def test_the_shapes_do_not_jump_in_the_sea_or_at_the_date_line() -> None:
     # places 1 m apart on either side of it
     lon = np.append(np.arange(170.0, 192.0, 0.09), [179.999995, 180.000005])
     places = _places(lon, 5.0)
-    read = np.asarray(shapes.in_space(places))
+    read = np.asarray(_read(shapes, places))
     steps = np.linalg.norm(np.diff(read, axis=0), axis=1)
     # a unit vector that turns by √2 · 10 km / 1370 km = 0.01 in the open sea
     assert steps[:-2].max() < 0.03
@@ -144,7 +158,7 @@ def test_the_shapes_do_not_jump_in_the_sea_or_at_the_date_line() -> None:
     lat, lon_of, wet = sea
     turned = (lat, lon_of + 180.0, np.roll(wet, len(lon_of) // 2, axis=1))
     again = broad_shapes(**SCALES, span=(0.0, 42.0), sea=turned)
-    np.testing.assert_allclose(again.in_space(places), read, atol=1e-6)
+    np.testing.assert_allclose(_read(again, places), read, atol=1e-6)
 
 
 def test_a_place_on_land_reads_the_nearest_sea_and_a_closed_sea_nothing() -> None:
@@ -159,9 +173,9 @@ def test_a_place_on_land_reads_the_nearest_sea_and_a_closed_sea_nothing() -> Non
         return (way < 20.0) & (way > 1.0)
 
     shapes = broad_shapes(**SCALES, span=(0.0, 42.0), sea=_sea(dry))
-    np.testing.assert_array_equal(shapes.in_space(_places([middle], 0.0)), 0.0)
+    np.testing.assert_array_equal(_read(shapes, _places([middle], 0.0)), 0.0)
     # 5 cells of land on that side of the coast, and the first cell of the sea
-    inland, coast = np.asarray(shapes.in_space(_places([middle + 17, middle + 21], 0)))
+    inland, coast = np.asarray(_read(shapes, _places([middle + 17, middle + 21], 0)))
     assert inland @ coast > 0.9
 
 

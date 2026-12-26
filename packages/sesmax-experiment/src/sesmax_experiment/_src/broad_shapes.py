@@ -58,7 +58,11 @@ class _Passage(eqx.Module):
     nearest: Int[Array, " cell"]
 
     def __call__(self, places: Float[Array, "place 3"]) -> Float[Array, "place shape"]:
-        """The shares at places, on lines between the cells of the sea."""
+        """The shares at places, on lines between the cells of the sea.
+
+        Where two cells of land touch at a corner, the sea on either side of them is
+        not joined, so a place there takes the share of the nearer side alone.
+        """
         lonlat = unit_to_lonlat(places, unit="degrees")
         latlon = einx.id("place axis -> place axis", lonlat[:, ::-1])
         plan = Linear().plan(
@@ -76,7 +80,38 @@ class _Passage(eqx.Module):
         turn = jnp.abs(latlon[:, 1:] - self.lon) % 360.0
         column = jnp.argmin(jnp.minimum(turn, 360.0 - turn), axis=1)
         beside = self.share[:, self.nearest[row * len(self.lon) + column]]
-        return einx.id("shape place -> place shape", jnp.where(sea > 0.0, read, beside))
+        read = jnp.where(sea > 0.0, read, beside)
+        closed, side = self._across_a_diagonal(latlon)
+        read = jnp.where(closed, self.share[:, side], read)
+        return einx.id("shape place -> place shape", read)
+
+    def _across_a_diagonal(
+        self, latlon: Float[Array, "place 2"]
+    ) -> tuple[Bool[Array, " place"], Int[Array, " place"]]:
+        """Whether land closes the square around a place along its diagonal, and the
+        number of the cell of the sea on the side of the place."""
+        rows, columns = len(self.lat), len(self.lon)
+        if rows < 2:
+            nothing = jnp.zeros(len(latlon), dtype=int)
+            return nothing > 0, nothing
+        up = (latlon[:, 0] - self.lat[0]) / (self.lat[1] - self.lat[0])
+        east = (latlon[:, 1] - self.lon[0]) % 360.0 * columns / 360.0
+        low = jnp.clip(jnp.floor(up), 0, rows - 2).astype(int)
+        left = jnp.clip(jnp.floor(east), 0, columns - 1).astype(int)
+        up, east = up - low, east - left
+        right = (left + 1) % columns
+        near = low * columns + left, (low + 1) * columns + right
+        far = low * columns + right, (low + 1) * columns + left
+        wet = self.wet > 0.0
+        rising = wet[near[0]] & wet[near[1]] & ~wet[far[0]] & ~wet[far[1]]
+        falling = wet[far[0]] & wet[far[1]] & ~wet[near[0]] & ~wet[near[1]]
+        # the land lies on the other diagonal, which parts the square
+        side = jnp.where(
+            rising,
+            jnp.where(up + east < 1.0, *near),
+            jnp.where(east > up, *far),
+        )
+        return rising | falling, side
 
 
 class BroadShapes(eqx.Module):

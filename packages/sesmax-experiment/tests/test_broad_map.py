@@ -168,6 +168,7 @@ def _box_shapes() -> Any:
     )
 
 
+@pytest.mark.slow
 def test_with_single_points_in_one_group_the_map_is_the_exact_one() -> None:
     """Without averages and tiles only the shapes are left of the approximations."""
     sample = _sample(0)
@@ -189,6 +190,7 @@ def test_with_single_points_in_one_group_the_map_is_the_exact_one() -> None:
     np.testing.assert_allclose(broad.at(sample.places, [20.0]), exact, atol=1e-3)
 
 
+@pytest.mark.slow
 def test_with_averages_and_tiles_the_map_is_close_to_the_exact_one() -> None:
     shapes = _box_shapes()
     eddies = EddyError(EDDIES.kernel, tile=1000.0, slab=40.0)
@@ -283,6 +285,7 @@ def test_points_and_maps_are_read_alike(globe: Any) -> None:
 # --- neighbours ---
 
 
+@pytest.mark.slow
 def test_two_neighbours_agree_better_when_they_share_the_broad_part() -> None:
     eddies = Scale(0.05, 150.0, 15.0)
     times, places = _orbits(30.0, 75.0, satellites=2, every=4)
@@ -395,6 +398,7 @@ def test_files_that_cut_a_group_count_shared_eddies_twice(case: Case) -> None:
     assert jnp.trace(joined.information) > 1.02 * jnp.trace(whole.information)
 
 
+@pytest.mark.slow
 def test_a_fast_set_of_shapes_takes_the_fast_part() -> None:
     """A basin that sloshes within days, beside a rise over the season."""
     times, places = _orbits(12.0, 300.0, satellites=2, every=2)
@@ -423,6 +427,7 @@ def test_a_fast_set_of_shapes_takes_the_fast_part() -> None:
     assert both < 0.5 * alone
 
 
+@pytest.mark.slow
 def test_single_precision_changes_the_map_by_less_than_a_millimetre() -> None:
     times, places = _orbits(20.0, 100.0, satellites=1)
     lat = _lonlat(places)[1]
@@ -446,6 +451,35 @@ def test_single_precision_changes_the_map_by_less_than_a_millimetre() -> None:
         single = fitted()
     assert (double.dtype, single.dtype) == (np.float64, np.float32)
     np.testing.assert_allclose(single, double, atol=1e-3)
+
+
+def test_single_precision_keeps_the_error_of_an_average() -> None:
+    """The places are 6,400 km from the origin, and the lags of a group 100 km."""
+    lon = np.arange(0.0, 16.2, 0.06)
+    seen = _seen(lon / 5000.0, _places(lon, 40.0), np.zeros(len(lon)))
+    means = average_points(seen, length=300.0, pause=0.1)
+    double = np.asarray(EddyError(EDDIES.kernel, tile=1e4, slab=1.0)(means))
+    with jax.enable_x64(False):
+        single = jax.tree.map(lambda leaf: jnp.asarray(leaf, jnp.float32), means)
+        kernel = jax.tree.map(
+            lambda leaf: jnp.asarray(leaf, jnp.float32), EDDIES.kernel
+        )
+        found = np.asarray(EddyError(kernel, tile=1e4, slab=1.0)(single))
+    assert found.dtype == np.float32
+    np.testing.assert_allclose(found, double, atol=3e-6 * EDDIES.std**2)
+
+
+def test_single_precision_cuts_pieces_after_a_long_way() -> None:
+    """After 150 million km of track, where a step is less than the rounding."""
+    lon = np.arange(0.0, 16.2, 0.06)
+    far = _places(np.arange(12000) * 180.0, 0.0)
+    places = np.concatenate([far, _places(lon, 0.0)])
+    times = np.r_[np.arange(12000) * 1e-4, 10.0 + lon / 5000.0]
+    with jax.enable_x64(False):
+        seen = _seen(times, places, np.zeros(len(times)))
+        means = average_points(seen, length=300.0, pause=1.0, gap=2e4)
+    # one mean for each point of the long way, then the six of the piece alone
+    assert len(means.values) == 12000 + 6
 
 
 # --- averages and their error ---
