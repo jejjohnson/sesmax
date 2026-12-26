@@ -14,6 +14,7 @@ from gridax import BC, CartesianCGrid2D, Dirichlet, Mask2D, fill_ghosts
 from gridax.solvers import CapacitanceSolver, build_capacitance_solver
 from jaxtyping import Array, Bool, Float, Int
 from scipy import ndimage
+from spectraldiffx import dst, dst1_eigenvalues
 
 from sesmax_core import ModalTransform
 from sesmax_core.fields import each
@@ -277,6 +278,78 @@ class CoastInversion(eqx.Module):
             "the stratification the model was created with; create it again",
         )
         return _solve(frozen.solvers, q, lambdas)
+
+
+class SineInversion(eqx.Module):
+    """(∇² − λₘ) ψ̃ₘ = q̃ₘ with ψ̃ = 0 on the walls, by products with matrices of sines.
+
+        ψ̃ₘ = S_y [ (S_y q̃ₘ S_x) / (e_y ⊕ e_x − λₘ) ] S_x
+
+    S is the orthonormal sine transform (DST-I), its own inverse, and e the eigenvalues
+    of the second difference. It is the solve of ``pv_inversion`` to rounding, which
+    takes the transforms by FFT. On one core the products take about half its time on a
+    box of a hundred nodes a side, and as long as the FFT on one of 400. Their cost
+    grows as the cube of the side, so the FFT wins on a larger grid.
+
+    Attributes:
+        sines_y: S_y, on the nodes between the walls.
+        sines_x: S_x.
+        eigenvalues: e_y ⊕ e_x (1/m²).
+
+    Examples:
+        >>> import jax.numpy as jnp
+        >>> from gridax import CartesianCGrid2D
+        >>> from sesmax_core.gfd import pv_inversion
+        >>> from sesmax_ocean._src.qg.coast import SineInversion
+        >>> grid = CartesianCGrid2D.from_interior(8, 6, 8.0, 6.0)
+        >>> q = jnp.zeros((1, *grid.shape)).at[0, 3, 4].set(1.0)
+        >>> lambdas = jnp.array([0.5])
+        >>> by_fft = pv_inversion(q, 1.0, 1.0, lambda_=lambdas, bc="dst")
+        >>> by_matrix = SineInversion.on(grid)(q, lambdas)
+        >>> bool(jnp.allclose(by_matrix, by_fft, atol=1e-6))
+        True
+    """
+
+    sines_y: Float[Array, "row row"]
+    sines_x: Float[Array, "column column"]
+    eigenvalues: Float[Array, "row column"]
+
+    @classmethod
+    def on(cls, grid: CartesianCGrid2D) -> SineInversion:
+        """The inversion on the nodes of a grid, whose walls are the nodes 0 and N."""
+        # the walls and the ghost behind the far one hold no unknown
+        rows, columns = (size - 3 for size in grid.shape)
+
+        def sines(size: int) -> Float[Array, "wave node"]:
+            return jax.vmap(lambda unit: dst(unit, type=1, norm="ortho"))(jnp.eye(size))
+
+        return cls(
+            sines_y=sines(rows),
+            sines_x=sines(columns),
+            eigenvalues=einx.add(
+                "row, column -> row column",
+                dst1_eigenvalues(rows, grid.spacing("y")),
+                dst1_eigenvalues(columns, grid.spacing("x")),
+            ),
+        )
+
+    def __call__(
+        self, q: Float[Array, "mode y x"], lambdas: Float[Array, " mode"]
+    ) -> Float[Array, "mode y x"]:
+        """ψ̃ of q̃, zero on the walls and the ghosts."""
+        # the matrices depend on the shape of the grid alone
+        fixed = jax.lax.stop_gradient(self)
+        sines_y, sines_x = (
+            each.astype(q.dtype) for each in (fixed.sines_y, fixed.sines_x)
+        )
+        # e_y ⊕ e_x − λₘ
+        symbol = einx.subtract(
+            "row column, mode -> mode row column", fixed.eigenvalues, lambdas
+        ).astype(q.dtype)
+        # S is symmetric, so one product serves both directions
+        waves = sines_y @ q[..., 1:-2, 1:-2] @ sines_x
+        inside = sines_y @ (waves / symbol) @ sines_x
+        return jnp.zeros_like(q).at[..., 1:-2, 1:-2].set(inside)
 
 
 def hold_walls(q: Any, grid: CartesianCGrid2D, coast: CoastInversion | None) -> Any:

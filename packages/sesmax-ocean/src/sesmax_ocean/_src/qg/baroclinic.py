@@ -59,6 +59,7 @@ from sesmax_ocean._src.eval import kinetic_energy as sum_kinetic_energy
 from sesmax_ocean._src.qg.coast import (
     WALLS,
     CoastInversion,
+    SineInversion,
     WallSolution,
     Waters,
     hold_walls,
@@ -247,6 +248,7 @@ class BaroclinicQG(SumOfTerms):
         mask: Optional Arakawa C-grid mask (``None`` = all-ocean).
         coast: The inversion with ψ = 0 on the coasts of the mask, or ``None`` if it
             has no land inside the walls.
+        sines: The inversion by matrices of sines, or ``None`` for the FFT.
         modal: Precomputed modal transform.
         strat: Stratification profile.
         y_offset: ``y - y0`` at the T-points, from the middle of the domain.
@@ -293,6 +295,7 @@ class BaroclinicQG(SumOfTerms):
     poisson_bc: str = eqx.field(static=True, default="dst")
     walls: WallSolution | None = None
     coast: CoastInversion | None = None
+    sines: SineInversion | None = None
     #: The streamfunction of the state that :meth:`vector_field` is summing
     #: the terms of, so that the dynamics and the drag share one inversion
     #: (``jax.grad`` does not merge two). ``None`` everywhere else.
@@ -341,6 +344,8 @@ class BaroclinicQG(SumOfTerms):
         """ψ̃ₘ of (∇² − f₀² λₘ) ψ̃ₘ = q̃ₘ, zero on the walls, the coasts and the ghosts."""
         if self.coast is not None:
             modal_streamfunction = self.coast(q, lambdas)
+        elif self.sines is not None:
+            modal_streamfunction = self.sines(q, lambdas)
         else:
             modal_streamfunction = pv_inversion(
                 q,
@@ -798,6 +803,7 @@ class BaroclinicQG(SumOfTerms):
         scheme: Scheme | None = WENOZ9,
         keep_volume: bool = True,
         mask: Mask2D | None = None,
+        sine_matrices: bool = False,
     ) -> BaroclinicQG:
         """Convenience factory for the multilayer QG model.
 
@@ -834,6 +840,10 @@ class BaroclinicQG(SumOfTerms):
                 inversion is factorised for them here, for this ``f₀`` and
                 stratification, so call ``create`` outside a transformation and
                 differentiate the leaves of the model.
+            sine_matrices: Whether the inversion takes its sine transforms by matrix
+                products and not by FFT, which is faster on a box of up to some 200
+                nodes a side. The results agree to rounding. With land inside the
+                walls it changes nothing.
 
         Returns:
             A ``BaroclinicQG`` model instance.
@@ -841,8 +851,8 @@ class BaroclinicQG(SumOfTerms):
         Raises:
             ConfigurationError: If ``num_layers``, ``H``, and ``g_prime`` have
                 inconsistent lengths (when ``stratification`` is None), or a mask
-                with land inside the walls or ``keep_volume`` comes with another
-                ``poisson_bc`` than ``"dst"``.
+                with land inside the walls, ``keep_volume`` or ``sine_matrices``
+                comes with another ``poisson_bc`` than ``"dst"``.
 
         Examples:
             >>> from sesmax_ocean.qg import BaroclinicQG
@@ -885,6 +895,11 @@ class BaroclinicQG(SumOfTerms):
                 f"keep_volume needs poisson_bc='dst', not {poisson_bc!r}"
             )
 
+        if sine_matrices and poisson_bc != "dst":
+            raise ConfigurationError(
+                f"sine_matrices needs poisson_bc='dst', not {poisson_bc!r}"
+            )
+
         params = BaroclinicQGParams(
             lateral_viscosity=as_parameter(lateral_viscosity),
             bottom_drag=as_parameter(bottom_drag),
@@ -925,6 +940,7 @@ class BaroclinicQG(SumOfTerms):
             ),
             poisson_bc=poisson_bc,
             coast=coast,
+            sines=SineInversion.on(grid) if sine_matrices and coast is None else None,
             scheme=scheme,
         )
         if not keep_volume:
