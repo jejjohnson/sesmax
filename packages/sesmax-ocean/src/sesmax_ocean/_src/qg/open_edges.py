@@ -43,12 +43,18 @@ class OpenBaroclinicQG(BaroclinicQG):
     ``diagnose`` gives the ψ and the velocities of the whole flow, and the
     enstrophy of q′.
 
+    A ``deep_current`` U_b, the same in every layer and place, carries the eddies
+    beside ψ and adds −U_b · ∇(qᵣ + q′). It tilts no interface, so it makes no gradient
+    of q that would hold them back, as the shear of ψ does. It is steady, and what
+    balances its own β V_b is left out with it.
+
     Attributes:
         reference_streamfunction: ψᵣ of each layer (m²/s), at the nodes of ψ.
         steady_forcing: Sₖ (1/s²), a tendency that does not change in time. It is a
             leaf of its own: a gradient in f₀, β or κ does not reach through the flow
             that `around` balanced it for.
         edge_damping: r (1/s), which is zero away from the edges.
+        deep_current: U_b, (east, north) in m/s, or ``None``.
 
     Examples:
         A uniform eastward current crosses the box and stays as it is:
@@ -74,6 +80,7 @@ class OpenBaroclinicQG(BaroclinicQG):
     reference_streamfunction: Float[Array, "layer y x"] = eqx.field(kw_only=True)
     steady_forcing: Float[Array, "layer y x"] = eqx.field(kw_only=True)
     edge_damping: Float[Array, "y x"] = eqx.field(kw_only=True)
+    deep_current: Float[Array, " 2"] | None = eqx.field(kw_only=True, default=None)
 
     @classmethod
     def around(
@@ -84,6 +91,7 @@ class OpenBaroclinicQG(BaroclinicQG):
         balanced: Float[ArrayLike, "layer y x"] | None = None,
         edge_rate: float = 0.0,
         edge_cells: int = 8,
+        deep_current: Float[ArrayLike, " 2"] | None = None,
     ) -> OpenBaroclinicQG:
         """``model`` with its edges open to the flow of ``streamfunction``.
 
@@ -101,13 +109,23 @@ class OpenBaroclinicQG(BaroclinicQG):
             edge_rate: The rate (1/s) at which q′ is damped on the edges. It falls to
                 zero ``edge_cells`` cells inside, as the square of the distance.
             edge_cells: The width of that rim, in cells.
+            deep_current: U_b, (east, north) in m/s, the same at all depths and in the
+                whole box: only what ``streamfunction`` does not hold.
 
         Raises:
             ConfigurationError: If a streamfunction has another shape than a layered
-                field of the model, or ``edge_cells`` is not positive.
+                field of the model, ``edge_cells`` is not positive, or there is a
+                ``deep_current`` and land, which a uniform current would cross.
         """
         if edge_cells < 1:
             raise ConfigurationError(f"edge_cells must be positive, not {edge_cells}")
+        current = None if deep_current is None else jnp.asarray(deep_current, float)
+        if current is not None and current.shape != (2,):
+            raise ConfigurationError(
+                f"deep_current is (east, north), not of the shape {current.shape}"
+            )
+        if current is not None and model.coast is not None:
+            raise ConfigurationError("a uniform deep_current would cross the land")
         shape = (model.consts.num_layers, *model.grid.shape)
         psi = _layered("streamfunction", streamfunction, shape)
         zeros = jnp.zeros(shape)
@@ -129,6 +147,7 @@ class OpenBaroclinicQG(BaroclinicQG):
                 reference_streamfunction=psi,
                 steady_forcing=forcing,
                 edge_damping=damping,
+                deep_current=current,
             )
 
         if balanced is None:
@@ -200,6 +219,23 @@ class OpenBaroclinicQG(BaroclinicQG):
     ) -> Float[Array, "layer y x"]:
         """qᵣ + q′ + βy."""
         return super()._total_vorticity(self.reference_vorticity + q)
+
+    def _advection(
+        self,
+        streamfunction: Float[Array, "layer y x"],
+        total_vorticity: Float[Array, "layer y x"],
+    ) -> Float[Array, "layer y x"]:
+        """−J(ψ, qᵣ + q′ + βy) − U_b · ∇(qᵣ + q′), as one flux."""
+        if self.deep_current is None:
+            return super()._advection(streamfunction, total_vorticity)
+        east, north = self.deep_current
+        eastward = jnp.arange(self.grid.Nx) * self.grid.spacing("x")
+        # ψ_deep = V_b x − U_b (y − y₀)
+        carrying = north * eastward - east * self.y_offset
+        both = einx.add("layer y x, y x -> layer y x", streamfunction, carrying)
+        # the flux of ψ + ψ_deep has −V_b β too, which a steady current does not feel
+        planetary = north * self.consts.coriolis_gradient
+        return super()._advection(both, total_vorticity) + planetary
 
     @property
     def terms(self) -> Term:

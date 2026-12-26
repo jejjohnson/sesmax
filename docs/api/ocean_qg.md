@@ -70,6 +70,31 @@ The model goes to a [`Problem`](experiment_problem.md) with a window of blocks, 
 
 `step_back` runs a block backward, and `nudged` pulls the sea level to observations through the PV, so that a pull on the thin line under a satellite spreads over about one deformation radius. [`back_and_forth`](experiment_mapping.md) needs the two. The backward block is a forward one of $-\psi$ with $-\beta$, not a negative $\Delta t$: an upwind scheme damps the small scales forward in time, and with a negative step it would amplify them until the run blows up.
 
+In the Southern Ocean the eddies move east at 2 to 3 km per day, and one layer does not do that on its own. The slope of the sea level that makes a current $U$ also makes a gradient of vorticity, which holds the eddies back, so a wave of the wavenumber $\kappa$ moves at
+
+$$
+c_\text{lon} = \frac{U \kappa^2 - \beta}{\kappa^2 + L_d^{-2}} .
+$$
+
+`deep_current` is a steady current $\mathbf{U}_b$ (east, north) that is the same at all depths. It makes no such gradient, so it carries the eddies at its full speed, and `step_back` and `following_flux` see it too:
+
+$$
+\partial_t q' = -J(\psi, q_b + q' + \beta y) - \mathbf{U}_b \cdot \nabla (q_b + q') .
+$$
+
+```python
+model = SeaLevelQG.create(..., background=maps, deep_current=(0.02, 0.0))  # m/s
+```
+
+The maps and the mean topography stay in $\psi$, so give it only what they do not hold. Eddies on the mean topography of two boxes of the Southern Ocean (CNES-CLS, 10 km cells, 20 days), as the shift between the anomaly and that of ten days later, in km per day to the east:
+
+| Box | Mean current | One eddy, 69 km | Random eddies | with 2 cm/s: one eddy | random | Drift on the tracks of 2020 |
+|---|---|---|---|---|---|---|
+| Indian sector, 92°E 50°S, $L_d$ = 17 km | 9 cm/s | 0.6 | 1.0 | 2.3 | 2.7 | 3.0 |
+| Pacific sector, 152°W 55°S, $L_d$ = 14 km | 13 cm/s | 0.8 | 1.3 | 2.5 | 3.0 | 1.8 |
+
+So the current is a setting of a region, here about 2 cm/s in the first box and 0.5 cm/s in the second. Whether it makes better maps has not been tried. It is one velocity for the box, which can have no land then.
+
 One-layer QG alone drifts away from the ocean, by about 7 cm in three days on the Gulf Stream. `following_flux` holds it a share $\alpha$ of the way to the maps,
 
 $$

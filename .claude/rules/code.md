@@ -26,6 +26,8 @@ Each foundation brings a rule. Breaking one runs fine on your example and fails 
 | A time-stepping loop or a Runge–Kutta scheme | diffrax through `Model.integrate` and `Model.step`; `rollout` for a trajectory; `imex_solver` for a stiff term and `stable_step` for an explicit step bound (`sesmax_core.solvers`, re-exported from `integrix.march`) |
 | `jnp.linalg.inv`, `solve` or a Cholesky on a covariance | lineax, gaussx |
 | A covariance function, or a product, a sum or a modulation of some | a kernel of kernellib (`RBF`, `Matern`, `Modulated`, `FeatureKernel`, …), on points $(t, y, x)$ |
+| A covariance whose size, scales or drift change by place, or wave packets that drift | `blended_covariance`, `drifting_covariance` (`sesmax_param.covariance`) |
+| The covariance of Kelvin and long Rossby waves along the equator | `equatorial_wave_covariance` (`sesmax_param.covariance`) |
 | The mean of a Gaussian given points or a linear observation | `build_prediction_cache` and `predict_mean`, `linear_gaussian_update` (`gaussx_infer`); `fit_covariance` (`sesmax_experiment.mapping`) to fit the scales of a kernel to the points of several windows, pyrox-gp to sample them |
 | An RBF, Fourier, wavelet or EOF basis | the `spatial_from_*` constructors (`sesmax_param.basis`), on `functax.basis` |
 | A control on directional waves of several scales, each with a lifetime | `wave_packet_forcing`, and `SumForcing` for any sum of forcings; `flux_series` for the fields of a forcing at many known times; `wave_packet_statistics` for their sizes and lifetimes from maps (`sesmax_param.basis`) |
@@ -49,7 +51,7 @@ Each foundation brings a rule. Breaking one runs fine on your example and fails 
 | A loop over chunks of a run, a cadence, a retry around a write | `run_chunks`, `Timeline`, `every_chunks` and the other schedules (`sesmax_experiment.run`); pipekit's `Branch`, `Sink`, `Retry`, `Try` |
 | An estimate of a state, a parameter or both from observations over a window, with its priors | `Problem`, `estimate`, `simulate`, `twin` and the methods `Minimise`, `LeastSquares`, `Ensemble`, `VariationalMethod` (`sesmax_experiment.problem`); a fit watched with `CostMonitor`, `ExpectedCostMonitor`, `InnovationMonitor` and `FitCheckpointing`, and ended early with `HeldOutMonitor`; the priors by path from `sesmax_param.priors` and `Component.priors` |
 | Altimeter tracks as observations of a window | `track_observations` (`sesmax_experiment.problem`) |
-| A one-layer QG of the sea level, between maps, for a 4D-Var | `SeaLevelQG`, held part of the way to its maps by `following_flux` (`sesmax_ocean.qg`) |
+| A one-layer QG of the sea level, between maps, for a 4D-Var | `SeaLevelQG`, held part of the way to its maps by `following_flux`, its eddies carried by a `deep_current` (`sesmax_ocean.qg`) |
 | A run described by a file, with its snapshots, metrics and manifest | `RunSpec`, `simulate`, `spinup`, `restart` (`sesmax_experiment.sim`); `sesmax-experiment simulate` |
 | What a package of models offers to a run | `Component`, `BuiltRun` (`sesmax_core.component`) |
 | A named ocean set-up (geometry, wind, initial condition) to run a model on | `sesmax_ocean.scenarios`; the run configs in `packages/sesmax-ocean/configs/` |
