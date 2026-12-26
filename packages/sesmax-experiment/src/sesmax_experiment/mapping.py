@@ -15,10 +15,23 @@ points before and after it, with an :func:`unresolved_covariance` for what the m
 leaves out, and :func:`blend_places` joins such maps around several centres.
 :func:`flow_smoother` fits all the maps of a period at once, on the :func:`box_sines` of
 a box, with a model that carries them and an error of the model that lasts for days.
+:func:`broad_map` fits the part of the field that is wider than a regional map to the
+:func:`average_points` of a whole ocean, on :func:`broad_shapes` that go round land and
+with the :class:`EddyError` that the eddies make. The regions map what is left.
 """
 
 from __future__ import annotations
 
+from sesmax_experiment._src.broad_map import (
+    AveragedPoints,
+    BroadMap,
+    BroadSystem,
+    EddyError,
+    average_points,
+    broad_map,
+    broad_system,
+)
+from sesmax_experiment._src.broad_shapes import BroadShapes, broad_shapes
 from sesmax_experiment._src.corrections import (
     CorrectionPattern,
     Explained,
@@ -64,10 +77,15 @@ from sesmax_experiment._src.nudging_ensemble import (
 
 
 __all__ = [
+    "AveragedPoints",
     "BoxSines",
+    "BroadMap",
+    "BroadShapes",
+    "BroadSystem",
     "CorrectionPattern",
     "CovarianceFit",
     "CovariancePull",
+    "EddyError",
     "Explained",
     "FlowMaps",
     "GriddedPulls",
@@ -76,11 +94,15 @@ __all__ = [
     "PassPulls",
     "Reversible",
     "SeparableParts",
+    "average_points",
     "back_and_forth",
     "back_and_forth_ensemble",
     "blend_places",
     "blend_windows",
     "box_sines",
+    "broad_map",
+    "broad_shapes",
+    "broad_system",
     "correction_pattern",
     "drift_covariance",
     "dynamic_interpolation",

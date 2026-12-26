@@ -234,4 +234,57 @@ maps = found.at(places)  # (T, M)
 
 The work grows as the cube of the number of sines. A large or very fine box is cheaper as patches that overlap, one call for each. With land, pass the model without it as `model_on_open_water` too.
 
+`broad_map` fits the part of the sea level that is wider than a regional map, once for the whole ocean. A seasonal rise crosses a basin, so regions that each guess it alone disagree where they meet. The fit takes this backbone out of the points, the regions map what is left, and it is added back at the end.
+
+$$
+\bar{y} = A \Phi w + \varepsilon,
+\qquad
+\Big(I + \sum_g \Phi_g^\top \Sigma_{\varepsilon,g}^{-1} \Phi_g\Big)\, \hat{w} = \sum_g \Phi_g^\top \Sigma_{\varepsilon,g}^{-1} \bar{y}_g .
+$$
+
+- $\Phi$ are the `broad_shapes`, bumps spread evenly over the sea and over the period. With independent amplitudes $w \sim \mathcal{N}(0, I)$ their sum has the covariance $\sigma^2 e^{-(r/L)^2 - (t/T)^2}$, with $r$ the straight line through the Earth. A map of the sea makes them go round land, so the Pacific does not feel the Atlantic across Panama.
+- $\bar{y} = A y$ are the `average_points` of pieces of the tracks, 300 km or so.
+- $\Sigma_\varepsilon$ is the `EddyError`: the covariance of the eddies between averages, and the noise. It counts inside groups $g$ of averages, those of one tile of the sphere and one slab of time.
+
+Places are points $(x, y, z)$ from the centre of the Earth, so the date line needs no care.
+
+```python
+from kernellib import EARTH_RADIUS_KM
+from kernellib.functional import lonlat_to_unit
+
+place = lambda lon, lat: EARTH_RADIUS_KM * lonlat_to_unit(jnp.stack([lon, lat], axis=1))
+
+shapes = broad_shapes(
+    std=0.099, length=1370.0, lifetime=103.0,  # m, km, days
+    span=(0.0, 43.0),
+    sea=(lat, lon, wet),  # cells of 1°, a narrow isthmus counted as land
+    spacing=700.0,
+)
+eddies = kl.RBF(lengthscale=jnp.array([20.0, 120.0, 120.0, 120.0]) / jnp.sqrt(2), variance=0.1**2)
+error = EddyError(eddies, tile=1000.0, slab=43.0)
+
+# tracks: a PointObservations on place(lon, lat), one satellite after the other
+means = average_points(tracks, length=300.0, pause=0.01)
+broad = broad_map(means, shapes, error=error)
+
+left = tracks.values - broad.at(tracks)  # (N,), what the regions map
+maps = regional_maps + broad.at(place(lon_of_map, lat_of_map), days)  # (T, M)
+```
+
+The regions must see the points less the backbone, and see it once: maps that start a model or hold its edges may already contain it. The kernel of a region should then hold no broad part.
+
+The system is a sum, so it can be built file by file:
+
+```python
+system = broad_system(means_of_first_slab, shapes, error=error)
+system = system + broad_system(means_of_next_slab, shapes, error=error)
+broad = system.solved()
+```
+
+Two calls count as independent, so cut the files at multiples of `slab`. Do not cut by satellite, because two satellites see the same eddies. The averages are few, so those of all satellites over a slab can be joined first.
+
+On a made-up globe with five satellites over 43 days, 262,000 averages and 3,500 shapes took 60 s and 1.4 GB on four cores. The error of the map was 1.8 cm on a broad signal of 10 cm, under eddies of 10 cm. It held 3 % of the variance of the eddies.
+
+A second, fast part, such as the waves that the wind makes, is another set of shapes: `broad_map(means, [slow, fast], error=error)`.
+
 ::: sesmax_experiment.mapping

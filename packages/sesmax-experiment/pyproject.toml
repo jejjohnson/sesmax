@@ -50,6 +50,8 @@ dependencies = [
     # The scores of a twin (diagnostix.skill); the latest tag, built on gridax
     # 0.4.3 (the root pyproject.toml holds gridax at 0.4.10).
     "diagnostix @ git+https://github.com/jejjohnson/diagnostix@v0.0.12",
+    # The ways round land and the nearest tiles of sesmax_experiment.mapping.broad_map.
+    "scipy>=1.14",
     # The axes of the observation operator (sesmax_experiment.problem.observations)
     # and the time stepping of Problem; sesmax-core's tags.
     "functax[jax] @ git+https://github.com/jejjohnson/functax@v0.0.21",
