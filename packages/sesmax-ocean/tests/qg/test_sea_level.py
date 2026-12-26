@@ -10,6 +10,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 from gridax import Mask2D
+from gridax.schemes import Upwind
 
 from sesmax_core.forcing import ConstantForcing, InterpolatedForcing
 from sesmax_core.train import rollout
@@ -217,11 +218,13 @@ def _there_and_back(model: SeaLevelQG, start: np.ndarray) -> tuple[float, float]
     return moved, left
 
 
-@pytest.mark.parametrize("beta", [0.0, 2e-11])
-def test_back_and_forth_returns_to_the_start(beta: float) -> None:
+@pytest.mark.parametrize(
+    ("beta", "current"), [(0.0, None), (2e-11, None), (2e-11, (0.05, -0.03))]
+)
+def test_back_and_forth_returns_to_the_start(beta: float, current: Any) -> None:
     """Arakawa's Jacobian damps nothing, so what is left is the time scheme's error."""
     jet = _jet()
-    model = _model(jet, coriolis_gradient=beta, scheme=None)
+    model = _model(jet, coriolis_gradient=beta, scheme=None, deep_current=current)
     moved, left = _there_and_back(model, jet + _eddy())
     assert moved > 0.03
     assert left < 0.01 * moved
@@ -370,3 +373,149 @@ def test_grad_of_a_held_run_with_respect_to_the_share() -> None:
 def test_holding_takes_two_blocks_or_more() -> None:
     with pytest.raises(ConfigurationError, match="two blocks"):
         following_flux(_model(_jet()), n_blocks=1, dt=BLOCK, share=0.5)
+
+
+# --- a deep current ---
+
+#: The Southern Ocean: L_d = 17 km, and a wave with 1/κ = 49 km.
+SOUTH = {"coriolis_parameter": -1.117e-4, "wave_speed": 1.117e-4 * 17e3}
+DAY = 86400.0
+
+
+@pytest.mark.parametrize("scheme", [Upwind(3), None])
+def test_no_current_is_the_run_without_one_to_the_bit(scheme: Any) -> None:
+    settings = {"coriolis_gradient": 2e-11, "scheme": scheme}
+    without = _model(_jet(), **settings)
+    still = _model(_jet(), **settings, deep_current=(0.0, 0.0))
+    start = _jet() + _eddy()
+    assert without.deep_current is None
+    np.testing.assert_array_equal(_step(still, start), _step(without, start))
+    state = SeaLevelQGState(sea_level=jnp.asarray(start))
+    back = [each.step_back(state, BLOCK, t0=BLOCK) for each in (still, without)]
+    np.testing.assert_array_equal(back[0].sea_level, back[1].sea_level)
+
+
+def _southern(nx: int, ny: int, cell: float, slope: float = 0.0, **changes: Any) -> Any:
+    """A box, its x and y from the middle, and a map with the current ``slope``."""
+    y, x = np.mgrid[: ny + 2, : nx + 2] * cell
+    x, y = x - 0.5 * nx * cell, y - 0.5 * ny * cell
+    # u = −(g/f₀) ∂η/∂y
+    tilted = -slope * SOUTH["coriolis_parameter"] / GRAVITY * y
+    model = SeaLevelQG.create(
+        nx=nx,
+        ny=ny,
+        Lx=nx * cell,
+        Ly=ny * cell,
+        background=ConstantForcing(jnp.asarray(tilted)),
+        substeps=6,
+        **SOUTH,
+        **changes,
+    )
+    return model, x, y, tilted
+
+
+def test_a_weak_eddy_moves_with_the_deep_current() -> None:
+    """At the full speed, though L_d is 17 km: 43 km east and 26 km south in 10 days."""
+    current = (0.05, -0.03)
+    model, x, y, _ = _southern(60, 60, 10e3, deep_current=current)
+
+    def eddy(days: float) -> np.ndarray:
+        east, north = (speed * days * DAY for speed in current)
+        return 1e-4 * np.exp(-((x - east) ** 2 + (y - north) ** 2) / (2 * 60e3**2))
+
+    start = SeaLevelQGState(sea_level=jnp.asarray(eddy(0.0)))
+    end = np.asarray(rollout(model, start, dt=BLOCK, n_steps=40).sea_level[-1])
+    moved = np.abs(eddy(10.0) - eddy(0.0)).max()
+    # the third-order scheme on six cells per 60 km
+    assert np.abs(end - eddy(10.0)).max() < 0.05 * moved
+    centre = [float((end * axis).sum() / end.sum()) for axis in (x, y)]
+    np.testing.assert_allclose(centre, [43.2e3, -25.92e3], rtol=0.01)
+
+
+def _drifted(start: np.ndarray, cell: float, time: float, speed: Any) -> np.ndarray:
+    """A sea level whose every wave has moved east at the speed of theory, by FFT."""
+    ky, kx = (2.0 * np.pi * np.fft.fftfreq(size, cell) for size in start.shape)
+    ky = ky[:, None]
+    phase = np.exp(-1j * kx * speed(kx**2 + ky**2) * time)
+    return np.fft.ifft2(np.fft.fft2(start) * phase).real
+
+
+@pytest.mark.parametrize("current", [None, (0.025, 0.0)])
+def test_a_wave_on_a_sloping_sea_level_moves_at_the_speed_of_theory(
+    current: Any,
+) -> None:
+    """(U κ² − β) / (κ² + 1/L_d²), and U_b more, for a packet of waves of 300 km."""
+    beta, slope = 1.47e-11, 0.3
+    deep = 0.0 if current is None else current[0]
+
+    def speed(squared: Any) -> Any:
+        return (slope * squared - beta) / (squared + 1.0 / 17e3**2) + deep
+
+    # 2.5 km/day for 1/κ = 49 km, where the current itself moves 26 km/day
+    np.testing.assert_allclose(speed(49e3**-2) - deep, 0.02844, rtol=1e-3)
+    model, x, y, tilted = _southern(
+        160, 108, 7.5e3, slope, coriolis_gradient=beta, deep_current=current
+    )
+    packet = 1e-5 * np.exp(-(x**2 + y**2) / (2 * 130e3**2)) * np.cos(x / 49e3)
+    start = SeaLevelQGState(sea_level=jnp.asarray(tilted + packet))
+    days = 10
+    end = rollout(model, start, dt=BLOCK, n_steps=4 * days).sea_level[-1] - tilted
+    expected = _drifted(packet, 7.5e3, days * DAY, speed)
+    change = np.abs(expected - packet).max()
+    assert change > 0.4 * packet.max()
+    # the differences of second order leave 4 % here, and 2 % on cells of 5 km
+    assert np.abs(end - expected).max() < 0.05 * change
+
+
+def test_a_current_to_the_north_makes_no_vorticity_at_rest() -> None:
+    """What balances its β V is left out with it, so a flat sea stays flat."""
+    model, *_, flat = _southern(
+        20, 20, 10e3, coriolis_gradient=2e-11, deep_current=(0.02, 0.04)
+    )
+    end = model.step(SeaLevelQGState(sea_level=jnp.asarray(flat)), BLOCK).sea_level
+    # a β V left in would raise about V β L_d² f₀/g Δt = 6e-5 m
+    assert float(jnp.abs(end).max()) < 1e-15
+
+
+def test_the_gradient_in_the_deep_current_matches_finite_differences() -> None:
+    base = _model(_jet(), coriolis_gradient=2e-11, deep_current=(0.02, 0.01))
+    start = SeaLevelQGState(sea_level=jnp.asarray(_jet() + _eddy()))
+
+    @jax.jit
+    def cost(current: jax.Array) -> jax.Array:
+        model = eqx.tree_at(lambda m: m.deep_current, base, current)
+        path = rollout(model, start, dt=BLOCK, n_steps=2).sea_level
+        return jnp.sum((path[-1] - _jet() - _eddy(2.6e5, 1.8e5)) ** 2)
+
+    at, step = jnp.array([0.02, 0.01]), 1e-5
+    expected = [
+        (cost(at + step * unit) - cost(at - step * unit)) / (2 * step)
+        for unit in jnp.eye(2)
+    ]
+    assert np.abs(expected).min() > 1e-3
+    # central differences: truncation and round-off meet near 1e-7
+    np.testing.assert_allclose(jax.grad(cost)(at), expected, rtol=1e-5)
+
+
+def test_the_flux_that_holds_the_maps_sees_the_current() -> None:
+    background, maps = _moving_maps(4)
+    model = _model(maps[0], background=background, deep_current=(0.1, 0.05))
+    flux = following_flux(model, n_blocks=3, dt=BLOCK, share=1.0)
+    held = eqx.tree_at(lambda m: m.flux, model, flux, is_leaf=lambda leaf: leaf is None)
+    start = SeaLevelQGState(sea_level=jnp.asarray(maps[0]))
+    path = rollout(held, start, dt=BLOCK, n_steps=3).sea_level
+    np.testing.assert_allclose(path, maps[1:], atol=1e-12)
+    still = _model(maps[0], background=background)
+    other = following_flux(still, n_blocks=3, dt=BLOCK, share=1.0)
+    apart = jnp.abs(flux(0.0, model.grid) - other(0.0, model.grid)).max()
+    assert float(apart) * BLOCK > 1e-3
+
+
+def test_rejects_a_current_across_land_or_with_one_component() -> None:
+    state = SeaLevelQGState(sea_level=jnp.zeros(SHAPE))
+    with pytest.raises(ConfigurationError, match="cross the land"):
+        _model(np.zeros(SHAPE), mask=_island(), deep_current=(0.02, 0.0)).step(
+            state, BLOCK
+        )
+    with pytest.raises(ConfigurationError, match="east, north"):
+        _model(np.zeros(SHAPE), deep_current=0.02).step(state, BLOCK)

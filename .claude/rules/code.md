@@ -50,7 +50,7 @@ Each foundation brings a rule. Breaking one runs fine on your example and fails 
 | A loop over chunks of a run, a cadence, a retry around a write | `run_chunks`, `Timeline`, `every_chunks` and the other schedules (`sesmax_experiment.run`); pipekit's `Branch`, `Sink`, `Retry`, `Try` |
 | An estimate of a state, a parameter or both from observations over a window, with its priors | `Problem`, `estimate`, `simulate`, `twin` and the methods `Minimise`, `LeastSquares`, `Ensemble`, `VariationalMethod` (`sesmax_experiment.problem`); a fit watched with `CostMonitor`, `ExpectedCostMonitor`, `InnovationMonitor` and `FitCheckpointing`, and ended early with `HeldOutMonitor`; the priors by path from `sesmax_param.priors` and `Component.priors` |
 | Altimeter tracks as observations of a window | `track_observations` (`sesmax_experiment.problem`) |
-| A one-layer QG of the sea level, between maps, for a 4D-Var | `SeaLevelQG`, held part of the way to its maps by `following_flux` (`sesmax_ocean.qg`) |
+| A one-layer QG of the sea level, between maps, for a 4D-Var | `SeaLevelQG`, held part of the way to its maps by `following_flux`, its eddies carried by a `deep_current` (`sesmax_ocean.qg`) |
 | A run described by a file, with its snapshots, metrics and manifest | `RunSpec`, `simulate`, `spinup`, `restart` (`sesmax_experiment.sim`); `sesmax-experiment simulate` |
 | What a package of models offers to a run | `Component`, `BuiltRun` (`sesmax_core.component`) |
 | A named ocean set-up (geometry, wind, initial condition) to run a model on | `sesmax_ocean.scenarios`; the run configs in `packages/sesmax-ocean/configs/` |

@@ -416,13 +416,20 @@ class BaroclinicQG(SumOfTerms):
         # qₖ + βy, the total PV of each layer
         total_vorticity = self._total_vorticity(potential_vorticity)
         # ∂ₜqₖ = −J(ψₖ, qₖ + βy)
-        if self.scheme is None:
-            advection = -arakawa_jacobian(streamfunction, total_vorticity, self.grid)
-        else:
-            advection = self._flux_form(streamfunction, total_vorticity, self.scheme)
+        advection = self._advection(streamfunction, total_vorticity)
         return BaroclinicQGState(
             potential_vorticity=placed(advection, state.potential_vorticity, "T")
         )
+
+    def _advection(
+        self,
+        streamfunction: Float[Array, "layer y x"],
+        total_vorticity: Float[Array, "layer y x"],
+    ) -> Float[Array, "layer y x"]:
+        """−J(ψₖ, qₖ + βy), with the scheme of the model."""
+        if self.scheme is None:
+            return -arakawa_jacobian(streamfunction, total_vorticity, self.grid)
+        return self._flux_form(streamfunction, total_vorticity, self.scheme)
 
     def _total_vorticity(
         self, q: Float[Array, "layer y x"]

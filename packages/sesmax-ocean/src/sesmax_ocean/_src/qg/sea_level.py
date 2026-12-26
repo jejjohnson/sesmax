@@ -20,7 +20,7 @@ from geophysix.constants import STANDARD
 from gridax import CartesianCGrid2D, Mask2D, ssh_to_streamfn, streamfn_to_ssh
 from gridax.schemes import Scheme, Upwind
 from integrix.march import heun_step
-from jaxtyping import Array, Float, PyTree, ScalarLike
+from jaxtyping import Array, ArrayLike, Float, PyTree, ScalarLike
 
 from sesmax_core import State
 from sesmax_core.domain import Domain
@@ -69,6 +69,18 @@ class SeaLevelQG(eqx.Module):
     the next map. The nodes next to an edge keep the PV of the map too, so a jump of
     the edges from one map to the next does not enter the box as a line of vorticity.
 
+    **A deep current.** One layer hides most of its mean flow from its eddies. The slope
+    of a sea level with the current U makes a gradient of q too, so a wave of the
+    wavenumber κ drifts east at only (U κ² − β) / (κ² + 1/L_d²): with L_d = 17 km and
+    1/κ = 49 km, 11 % of U, less what β takes. ``deep_current`` is a steady current U_b
+    that is the same at all depths. It makes no such gradient, so it carries the eddies
+    at its full speed:
+
+        ∂ₜq′ = −J(ψ, q_b + q′ + βy) − U_b · ∇(q_b + q′)
+
+    The maps and the mean topography stay in ψ, so U_b is only what they do not hold.
+    The sea level does not show it, nor do the currents taken from it.
+
     It has the ``step`` of a `sesmax_core.Model`, which `rollout` and an experiment's
     ``Problem`` call, and is not one: the flux arrives once per block, so there is no
     tendency to integrate. The step of a window is the block, such as six hours.
@@ -81,6 +93,8 @@ class SeaLevelQG(eqx.Module):
         substeps: The steps of the second-order Runge-Kutta scheme in a block.
         dynamics: Whether the flow moves the sea level. ``False`` leaves the flux alone,
             the run that says what the dynamics are worth.
+        deep_current: U_b, (east, north) in m/s, a leaf that a fit may estimate, or
+            ``None``.
 
     Examples:
         An eddy on a box of 1000 km, moved for six hours in steps of 20 minutes, with
@@ -106,6 +120,7 @@ class SeaLevelQG(eqx.Module):
     flux: ForcingProtocol | None = None
     substeps: int = eqx.field(static=True, default=18)
     dynamics: bool = eqx.field(static=True, default=True)
+    deep_current: Float[Array, " 2"] | None = None
 
     def __check_init__(self) -> None:
         if self.box.consts.num_layers != 1:
@@ -136,6 +151,7 @@ class SeaLevelQG(eqx.Module):
         mask: Mask2D | None = None,
         substeps: int = 18,
         dynamics: bool = True,
+        deep_current: Float[ArrayLike, " 2"] | None = None,
     ) -> SeaLevelQG:
         """Build the model from the size of the box and the speed of the long waves.
 
@@ -156,6 +172,9 @@ class SeaLevelQG(eqx.Module):
             mask: The land, or ``None``.
             substeps: The steps of the Runge-Kutta scheme in a block.
             dynamics: Whether the flow moves the sea level.
+            deep_current: U_b, (east, north) in m/s, a steady current that is the same
+                at all depths and in the whole box, or ``None``. There can be no land
+                in the box with it.
 
         Returns:
             The model.
@@ -177,7 +196,15 @@ class SeaLevelQG(eqx.Module):
             keep_volume=False,
             mask=mask,
         )
-        return cls(box, background, flux, substeps=substeps, dynamics=dynamics)
+        current = None if deep_current is None else jnp.asarray(deep_current, float)
+        return cls(
+            box,
+            background,
+            flux,
+            substeps=substeps,
+            dynamics=dynamics,
+            deep_current=current,
+        )
 
     @property
     def grid(self) -> CartesianCGrid2D:
@@ -265,10 +292,10 @@ class SeaLevelQG(eqx.Module):
         """The sea level one block earlier, which `step` would carry to ``state``.
 
         The flow is not run with a negative Δt, under which an upwind scheme amplifies
-        the small scales it damps. With s = −t, ψ → −ψ and β → −β the backward equation
-        of the PV is the forward one,
+        the small scales it damps. With s = −t, ψ → −ψ, β → −β and U_b → −U_b the
+        backward equation of the PV is the forward one,
 
-            ∂ₛ(−q′) = −J(−ψ, −q_b − q′ − βy),
+            ∂ₛ(−q′) = −J(−ψ, −q_b − q′ − βy) + U_b · ∇(−q_b − q′),
 
         so the scheme and the friction damp in both directions, and a run back and
         forth returns to its start only as closely as they allow.
@@ -287,8 +314,13 @@ class SeaLevelQG(eqx.Module):
         if model.flux is not None:
             sea_level = sea_level - dt * model.flux(start, model.grid)
         if model.dynamics:
+            # β → −β and U_b → −U_b, if there is one
             mirrored = eqx.tree_at(
-                lambda tree: tree.box.consts.coriolis_gradient, model, replace_fn=_minus
+                lambda tree: jax.tree.leaves(
+                    (tree.box.consts.coriolis_gradient, tree.deep_current)
+                ),
+                model,
+                replace_fn=_minus,
             )
             around = -model.background(start, model.grid)
             sea_level = -mirrored._moved(-sea_level, around, dt)
@@ -337,7 +369,9 @@ class SeaLevelQG(eqx.Module):
         f0 = self.box.consts.coriolis_parameter
         gravity = self.box.strat.g_prime[0]
         reference = ssh_to_streamfn(around, f0, gravity)
-        flow = OpenBaroclinicQG.around(self.box, _one_layer(reference))
+        flow = OpenBaroclinicQG.around(
+            self.box, _one_layer(reference), deep_current=self.deep_current
+        )
         free = _free_nodes(self.grid)
         # q′ = (∇² − 1/L_d²) (ψ − ψ_b), zero on the coasts
         streamfunction = ssh_to_streamfn(sea_level, f0, gravity)
