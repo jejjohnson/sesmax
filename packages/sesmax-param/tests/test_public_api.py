@@ -17,6 +17,7 @@ import sesmax_param
 
 SUBMODULES = [
     "basis",
+    "covariance",
     "da",
     "error",
     "forcing",

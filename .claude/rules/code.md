@@ -26,6 +26,7 @@ Each foundation brings a rule. Breaking one runs fine on your example and fails 
 | A time-stepping loop or a Runge–Kutta scheme | diffrax through `Model.integrate` and `Model.step`; `rollout` for a trajectory; `imex_solver` for a stiff term and `stable_step` for an explicit step bound (`sesmax_core.solvers`, re-exported from `integrix.march`) |
 | `jnp.linalg.inv`, `solve` or a Cholesky on a covariance | lineax, gaussx |
 | A covariance function, or a product, a sum or a modulation of some | a kernel of kernellib (`RBF`, `Matern`, `Modulated`, `FeatureKernel`, …), on points $(t, y, x)$ |
+| A covariance whose size, scales or drift change by place, or wave packets that drift | `blended_covariance`, `drifting_covariance` (`sesmax_param.covariance`) |
 | The mean of a Gaussian given points or a linear observation | `build_prediction_cache` and `predict_mean`, `linear_gaussian_update` (`gaussx_infer`); `fit_covariance` (`sesmax_experiment.mapping`) to fit the scales of a kernel to the points of several windows, pyrox-gp to sample them |
 | An RBF, Fourier, wavelet or EOF basis | the `spatial_from_*` constructors (`sesmax_param.basis`), on `functax.basis` |
 | A control on directional waves of several scales, each with a lifetime | `wave_packet_forcing`, and `SumForcing` for any sum of forcings; `flux_series` for the fields of a forcing at many known times; `wave_packet_statistics` for their sizes and lifetimes from maps (`sesmax_param.basis`) |

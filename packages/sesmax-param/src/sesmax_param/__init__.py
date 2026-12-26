@@ -7,6 +7,8 @@ out of ``sesmax_core`` (sesmax#261) and the parameterizations:
 - :mod:`sesmax_param.basis`: :class:`BasisForcing` and its vector version,
   the spatial and temporal bases with their per-mode priors, and the
   ``spatial_from_*`` constructors over functax's bases.
+- :mod:`sesmax_param.covariance`: :func:`blended_covariance`, whose settings change
+  by region, and :func:`drifting_covariance`, on kernellib's kernels (sesmax#559).
 - :mod:`sesmax_param.error`: :class:`ModelError`, model error as a forcing in
   tendency units with a separable prior, and :func:`bias` (sesmax#264).
 - :mod:`sesmax_param.da`: :func:`to_vardax`, which hands a model error to
@@ -64,6 +66,7 @@ from sesmax_param.basis import (
     wave_packet_forcing,
     wave_packet_statistics,
 )
+from sesmax_param.covariance import blended_covariance, drifting_covariance
 from sesmax_param.error import ModelError, bias
 from sesmax_param.forcing import (
     SeasonalWindForcing,
@@ -135,7 +138,9 @@ __all__ = [
     "WithPrior",
     "__version__",
     "bias",
+    "blended_covariance",
     "control_filter",
+    "drifting_covariance",
     "flux_series",
     "lognormal",
     "matern_spectral_density",

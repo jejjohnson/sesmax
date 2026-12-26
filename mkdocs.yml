@@ -85,6 +85,7 @@ nav:
   - Terms: terms.md
   - Forcing: forcing.md
   - "Param: bases": param_basis.md
+  - "Param: covariances": param_covariance.md
   - "Param: forcing": param_forcing.md
   - "Param: model error": param_error.md
   - "Param: model error in vardax": param_da.md

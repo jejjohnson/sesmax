@@ -45,7 +45,7 @@ solved = [
 times, series = blend_windows(windows, solved)
 ```
 
-The columns of the points are $(t, y, x)$, so a kernel that reads the time from the last one, such as kernellib's `Advected`, needs `.select((1, 2, 0))`.
+The columns of the points are $(t, y, x)$, so a kernel that reads the time from the last one, such as kernellib's `Advected`, needs `.select((1, 2, 0))`. [`blended_covariance`](param_covariance.md) joins the settings of several regions into one covariance.
 
 The solve is gaussx's, and the map is the mean that a `GPPrior` of pyrox-gp gives with the same kernel. pyrox-gp gives its variance too, and samples the parameters of a kernel, which `fit_covariance` below fits.
 
