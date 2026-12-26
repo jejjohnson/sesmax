@@ -113,6 +113,8 @@ project:
               title: "Step 13: channel flow"
         - title: Examples outside the series
           children:
+            - file: notebooks/eddy_energy_double_gyre.ipynb
+              title: An energy budget for unresolved eddies
             - title: Elliptic solves
               children:
                 - file: notebooks/inversion_methods.ipynb

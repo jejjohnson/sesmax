@@ -20,7 +20,7 @@ from sesmax_core.fields import placed, values
 from sesmax_ocean._src.qg.baroclinic import BaroclinicQG
 from sesmax_ocean._src.qg.barotropic import BarotropicQG
 from sesmax_ocean._src.qg.reparameterized import ReparameterizedQG
-from sesmax_ocean._src.swm._shared import POINTS
+from sesmax_ocean._src.swm._shared import points_of
 from sesmax_ocean._src.swm.multilayer import MultilayerShallowWater2D
 from sesmax_ocean._src.swm.nonlinear_2d import NonlinearShallowWater2D
 
@@ -137,8 +137,8 @@ def regrid_state(source: Model, state: PyTree, target: Model) -> PyTree:
 
     Raises:
         ValueError: If the models are not one class, on one domain, with one number
-            of layers and one kind of boundary; if ``target`` is coarser; or if
-            either has a coast, a seabed or spherical coordinates.
+            of layers and one kind of boundary; if only one has eddies; if ``target``
+            is coarser; or if either has a coast, a seabed or spherical coordinates.
 
     Examples:
         >>> import jax.numpy as jnp
@@ -162,7 +162,14 @@ def regrid_state(source: Model, state: PyTree, target: Model) -> PyTree:
         raise ValueError(
             f"cannot regrid a state of {layers[0]} layers to {layers[1]} layers"
         )
-    points = {"potential_vorticity": "X"} if isinstance(source, _QG) else POINTS
+    is_qg = isinstance(source, _QG)
+    eddies = [getattr(model, "eddies", None) is not None for model in (source, target)]
+    if eddies[0] != eddies[1]:
+        raise ValueError(
+            "cannot regrid between a model with an eddy energy and one without: "
+            "give both with_eddies(), or neither"
+        )
+    points = {"potential_vorticity": "X"} if is_qg else points_of(state)
     # The ghosts alone: the projection of a ReparameterizedQG is the target's.
     filled = getattr(source, "swm", source).apply_boundary_conditions(state)
     fields = {}

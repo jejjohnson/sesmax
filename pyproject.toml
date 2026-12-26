@@ -34,7 +34,7 @@ override-dependencies = [
     "gaussx-infer @ git+https://github.com/jejjohnson/gaussx@gaussx-infer-v0.11.2#subdirectory=packages/gaussx-infer",
     "gaussx @ git+https://github.com/jejjohnson/gaussx@gaussx-infer-v0.11.2#subdirectory=packages/gaussx",
     # diagnostix 0.0.12 sources gridax at gridax-v0.4.3; hold sesmax's tag.
-    "gridax[jax,pipekit] @ git+https://github.com/jejjohnson/gridax@gridax-v0.4.9#subdirectory=packages/gridax",
+    "gridax[jax,pipekit] @ git+https://github.com/jejjohnson/gridax@gridax-v0.4.10#subdirectory=packages/gridax",
     # filterax v0.0.10 pins kernellib v0.0.24; hold sesmax-param's v0.0.25.
     "kernellib @ git+https://github.com/jejjohnson/kernellib@v0.0.25",
     # vardax v0.5.2 sources argminax at v0.1.1; hold sesmax-experiment's v0.1.3.
@@ -48,7 +48,7 @@ override-dependencies = [
     "integrix @ git+https://github.com/jejjohnson/integrix@v0.0.19",
     # spectraldiffx 0.1.2 pins functax v0.0.6, geonnax v0.1.0 v0.0.10 and
     # integrix 0.0.19 v0.0.15, and meshax 0.1.0 (sesmax-ocean's [mesh]) needs
-    # v0.0.18 and geophysix v0.0.14, where gridax 0.4.9 sources v0.0.13. The wave
+    # v0.0.18 and geophysix v0.0.14, where gridax 0.4.10 sources v0.0.13. The wave
     # packets of sesmax-param came with functax v0.0.19, and the hats in time
     # with v0.0.21.
     "geophysix @ git+https://github.com/jejjohnson/geophysix@v0.0.14",

@@ -34,6 +34,8 @@ UPWIND = Upwind(1)
 
 #: The point of each field of a shallow-water state.
 POINTS = {"thickness": "T", "zonal_velocity": "U", "meridional_velocity": "V"}
+#: The energy of the unresolved eddies, which a layered model may carry.
+EDDY_ENERGY = "eddy_energy"
 _BOX = BC(x=Periodic(), y=Periodic())
 _FLAT, _WALL = Neumann(), Dirichlet(0.0)
 #: The boundary conditions of each ``bc_type``: the doubly periodic box, and
@@ -43,11 +45,13 @@ BCS = {
         "thickness": _BOX,
         "zonal_velocity": _BOX,
         "meridional_velocity": _BOX,
+        EDDY_ENERGY: _BOX,
     },
     "wall": {
         "thickness": BC(x=_FLAT, y=_FLAT),
         "zonal_velocity": BC(x=_WALL, y=_FLAT),
         "meridional_velocity": BC(x=_FLAT, y=_WALL),
+        EDDY_ENERGY: BC(x=_FLAT, y=_FLAT),
     },
 }
 
@@ -57,6 +61,21 @@ WALLS = {"periodic": "", "wall": "xy"}
 
 #: The faces of each ``bc_type`` a field wraps across.
 WRAPS = {"periodic": _BOX, "wall": None}
+
+
+def points_of(state: Any) -> dict[str, str]:
+    """The point of each field of a shallow-water state, by name.
+
+    Examples:
+        >>> from sesmax_ocean._src.swm._shared import points_of
+        >>> from sesmax_ocean.swm import MultilayerShallowWater2D
+        >>> model = MultilayerShallowWater2D.create(nx=4, ny=4)
+        >>> list(points_of(model.at_rest()).values())
+        ['T', 'U', 'V']
+        >>> points_of(model.with_eddies().at_rest())["eddy_energy"]
+        'T'
+    """
+    return POINTS | ({EDDY_ENERGY: "T"} if hasattr(state, EDDY_ENERGY) else {})
 
 
 def wrap(field: Any, grid: Any, bc: BC | None, at: str) -> Any:
@@ -235,11 +254,12 @@ def fill_box(state: Any, grid: CartesianCGrid2D, bc_type: str) -> Any:
         >>> filled.thickness[0]
         Array([1., 1., 1., 1., 1., 1.], dtype=float32)
     """
+    points = points_of(state)
     filled = fill_ghosts(
-        {name: getattr(state, name) for name in POINTS},
+        {name: getattr(state, name) for name in points},
         grid,
-        BCS[bc_type],
-        stagger=POINTS,
+        {name: BCS[bc_type][name] for name in points},
+        stagger=points,
     )
     return type(state)(**filled)
 
