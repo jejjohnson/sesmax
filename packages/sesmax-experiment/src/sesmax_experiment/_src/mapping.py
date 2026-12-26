@@ -29,7 +29,7 @@ from gaussx_infer import (
     predict_mean,
     predict_variance,
 )
-from gaussx_linalg import masked_obs_covariance
+from gaussx_linalg import grid_data, masked_obs_covariance
 from jax.flatten_util import ravel_pytree
 from jaxtyping import Array, ArrayLike, Bool, Float, Int, PyTree, ScalarLike
 
@@ -181,8 +181,7 @@ def optimal_interpolation(
     axes, gaussians = None, None
     if isinstance(places, RectilinearGrid):
         axes = tuple(jnp.asarray(axis.values, points.dtype) for axis in places.axes)
-        gaussians = None if with_slopes else _gaussians(target, axes)
-        places = _nodes(axes)
+        places = grid_data(list(axes))
     targets = jnp.asarray(places, points.dtype)
     clock = np.asarray(days, points.dtype)
     if targets.shape[1] + 1 != points.shape[1] - with_slopes:
@@ -190,6 +189,8 @@ def optimal_interpolation(
             f"optimal_interpolation: the places have {targets.shape[1]} coordinates, "
             f"and the points {points.shape[1] - with_slopes - 1}"
         )
+    if axes is not None and not with_slopes:
+        gaussians = _gaussians(target, axes)
     if with_slopes:
         kernel, target = kl.DerivativeIndexed(kernel), kl.DerivativeIndexed(target)
         targets = kl.derivative_inputs(targets, dims=())
@@ -387,12 +388,6 @@ def _read(
 ) -> Float[Array, " target"]:
     """x̂ = K_*S c at one time."""
     return predict_mean(solved, kernel(_at(time, places), sources))
-
-
-def _nodes(axes: Sequence[Float[Array, " _"]]) -> Float[Array, "node space"]:
-    """The nodes of a grid, row by row."""
-    mesh = jnp.meshgrid(*axes, indexing="ij")
-    return jnp.stack([each.ravel() for each in mesh], axis=-1)
 
 
 def _gaussians(

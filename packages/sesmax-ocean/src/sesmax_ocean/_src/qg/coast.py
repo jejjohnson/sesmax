@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from functools import partial
 from typing import Any, Literal
 
 import einx
@@ -10,6 +11,7 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
+from gaussx_linalg import EigenDecomposition, kronecker_sum_solve
 from gridax import BC, CartesianCGrid2D, Dirichlet, Mask2D, fill_ghosts
 from gridax.solvers import CapacitanceSolver, build_capacitance_solver
 from jaxtyping import Array, Bool, Float, Int
@@ -287,14 +289,13 @@ class SineInversion(eqx.Module):
 
     S is the orthonormal sine transform (DST-I), its own inverse, and e the eigenvalues
     of the second difference. It is the solve of ``pv_inversion`` to rounding, which
-    takes the transforms by FFT. On one core the products take about half its time on a
-    box of a hundred nodes a side, and as long as the FFT on one of 400. Their cost
-    grows as the cube of the side, so the FFT wins on a larger grid.
+    takes the transforms by FFT. On one core the products take about two thirds of its
+    time on a box of a hundred nodes a side, and as long as the FFT on one of 250. Their
+    cost grows as the cube of the side, so the FFT wins on a larger grid.
 
     Attributes:
-        sines_y: S_y, on the nodes between the walls.
-        sines_x: S_x.
-        eigenvalues: e_y ⊕ e_x (1/m²).
+        rows: S_y and e_y (1/m²), on the nodes between the walls.
+        columns: S_x and e_x.
 
     Examples:
         >>> import jax.numpy as jnp
@@ -310,27 +311,24 @@ class SineInversion(eqx.Module):
         True
     """
 
-    sines_y: Float[Array, "row row"]
-    sines_x: Float[Array, "column column"]
-    eigenvalues: Float[Array, "row column"]
+    rows: EigenDecomposition
+    columns: EigenDecomposition
 
     @classmethod
     def on(cls, grid: CartesianCGrid2D) -> SineInversion:
         """The inversion on the nodes of a grid, whose walls are the nodes 0 and N."""
+
+        def difference(size: int, spacing: float) -> EigenDecomposition:
+            units = jnp.eye(size)
+            sines = jax.vmap(lambda unit: dst(unit, type=1, norm="ortho"))(units)
+            # S is its own inverse
+            return EigenDecomposition(dst1_eigenvalues(size, spacing), sines, sines)
+
         # the walls and the ghost behind the far one hold no unknown
         rows, columns = (size - 3 for size in grid.shape)
-
-        def sines(size: int) -> Float[Array, "wave node"]:
-            return jax.vmap(lambda unit: dst(unit, type=1, norm="ortho"))(jnp.eye(size))
-
         return cls(
-            sines_y=sines(rows),
-            sines_x=sines(columns),
-            eigenvalues=einx.add(
-                "row, column -> row column",
-                dst1_eigenvalues(rows, grid.spacing("y")),
-                dst1_eigenvalues(columns, grid.spacing("x")),
-            ),
+            rows=difference(rows, grid.spacing("y")),
+            columns=difference(columns, grid.spacing("x")),
         )
 
     def __call__(
@@ -339,16 +337,12 @@ class SineInversion(eqx.Module):
         """ψ̃ of q̃, zero on the walls and the ghosts."""
         # the matrices depend on the shape of the grid alone
         fixed = jax.lax.stop_gradient(self)
-        sines_y, sines_x = (
-            each.astype(q.dtype) for each in (fixed.sines_y, fixed.sines_x)
+        factors = jax.tree.map(
+            lambda leaf: leaf.astype(q.dtype), (fixed.rows, fixed.columns)
         )
-        # e_y ⊕ e_x − λₘ
-        symbol = einx.subtract(
-            "row column, mode -> mode row column", fixed.eigenvalues, lambdas
-        ).astype(q.dtype)
-        # S is symmetric, so one product serves both directions
-        waves = sines_y @ q[..., 1:-2, 1:-2] @ sines_x
-        inside = sines_y @ (waves / symbol) @ sines_x
+        inside = jax.vmap(partial(kronecker_sum_solve, factors))(
+            q[..., 1:-2, 1:-2], lambdas.astype(q.dtype)
+        )
         return jnp.zeros_like(q).at[..., 1:-2, 1:-2].set(inside)
 
 

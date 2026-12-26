@@ -531,6 +531,7 @@ def test_matrices_of_sines_and_stored_steps_change_no_result() -> None:
         # with an upwind scheme, a current that is zero to rounding picks the side,
         # and with it the gradient
         model = _model(_jet(), coriolis_gradient=2e-11, scheme=None, **changes)
+        assert (model.box.sines is not None) == ("sine_matrices" in changes)
 
         def later(sea_level: jax.Array) -> jax.Array:
             state = SeaLevelQGState(sea_level=sea_level)
@@ -543,6 +544,7 @@ def test_matrices_of_sines_and_stored_steps_change_no_result() -> None:
 
         return [np.asarray(each) for each in both(start, push)]
 
+    # rounding, which was 1e-14 when this was written
     for one, other in zip(run(recompute=False, sine_matrices=True), run(), strict=True):
         np.testing.assert_allclose(one, other, atol=1e-11 * np.abs(other).max())
 

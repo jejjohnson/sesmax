@@ -877,4 +877,5 @@ def test_the_map_on_a_grid_is_that_at_its_nodes(kernel: Any) -> None:
     on_grid = optimal_interpolation(_observations(), kernel(), grid, days, **settings)
     for one, other in zip(on_grid, at_nodes, strict=True):
         assert one.shape == (3, 35)
+        # rounding, which was 1e-14 when this was written
         np.testing.assert_allclose(one, other, rtol=1e-10, atol=1e-13)
