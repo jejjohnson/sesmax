@@ -75,7 +75,7 @@ def _float64():
 def test_a_covariate_stays_known_unless_named():
     problem = _problem({SHIFT: Gaussian(0.0, 1.0)}, gain=1.2)
     assert problem.size == 1
-    _, _, observations = problem._placed(jnp.array([0.5]))
+    _, _, observations, _ = problem._placed(jnp.array([0.5]))
     assert float(observations.operator.shift) == pytest.approx(0.5)
     assert observations.operator.covariates.promoted == ()
     assert float(observations.operator.covariates.fields["gain"]) == 1.2
@@ -83,7 +83,7 @@ def test_a_covariate_stays_known_unless_named():
 
 def test_a_named_covariate_is_promoted_and_reached_by_the_gradient():
     problem = _problem({GAIN: Gaussian(1.0, 0.5)})
-    _, _, observations = problem._placed(jnp.array([0.4]))
+    _, _, observations, _ = problem._placed(jnp.array([0.4]))
     assert observations.operator.covariates.promoted == ("gain",)
     assert float(observations.operator.covariates.fields["gain"]) == pytest.approx(1.2)
     assert float(jnp.abs(jax.grad(problem.cost)(jnp.array([0.0]))[0])) > 1.0
