@@ -519,3 +519,38 @@ def test_rejects_a_current_across_land_or_with_one_component() -> None:
         )
     with pytest.raises(ConfigurationError, match="east, north"):
         _model(np.zeros(SHAPE), deep_current=0.02).step(state, BLOCK)
+
+
+@pytest.mark.slow
+def test_matrices_of_sines_and_stored_steps_change_no_result() -> None:
+    """The step and its adjoint, against the FFT and the rerun blocks."""
+    start = jnp.asarray(_jet() + _eddy())
+    push = jnp.asarray(_eddy(3.0e5, 2.2e5))
+
+    def run(**changes: Any) -> list[np.ndarray]:
+        # with an upwind scheme, a current that is zero to rounding picks the side,
+        # and with it the gradient
+        model = _model(_jet(), coriolis_gradient=2e-11, scheme=None, **changes)
+        assert (model.box.sines is not None) == ("sine_matrices" in changes)
+
+        def later(sea_level: jax.Array) -> jax.Array:
+            state = SeaLevelQGState(sea_level=sea_level)
+            return model.step(state, BLOCK).sea_level
+
+        @jax.jit
+        def both(sea_level: jax.Array, push: jax.Array) -> tuple[jax.Array, jax.Array]:
+            moved, pull = jax.vjp(later, sea_level)
+            return moved, pull(push)[0]
+
+        return [np.asarray(each) for each in both(start, push)]
+
+    # rounding, which was 1e-14 when this was written
+    for one, other in zip(run(recompute=False, sine_matrices=True), run(), strict=True):
+        np.testing.assert_allclose(one, other, atol=1e-11 * np.abs(other).max())
+
+
+def test_matrices_of_sines_need_walls() -> None:
+    with pytest.raises(ConfigurationError, match="sine_matrices"):
+        BaroclinicQG.create(
+            nx=8, ny=8, poisson_bc="fft", keep_volume=False, sine_matrices=True
+        )

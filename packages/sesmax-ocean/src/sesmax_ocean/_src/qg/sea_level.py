@@ -95,6 +95,8 @@ class SeaLevelQG(eqx.Module):
             the run that says what the dynamics are worth.
         deep_current: U_b, (east, north) in m/s, a leaf that a fit may estimate, or
             ``None``.
+        recompute: Whether a gradient runs each block again and does not store what
+            happens inside it.
 
     Examples:
         An eddy on a box of 1000 km, moved for six hours in steps of 20 minutes, with
@@ -121,6 +123,7 @@ class SeaLevelQG(eqx.Module):
     substeps: int = eqx.field(static=True, default=18)
     dynamics: bool = eqx.field(static=True, default=True)
     deep_current: Float[Array, " 2"] | None = None
+    recompute: bool = eqx.field(static=True, default=True)
 
     def __check_init__(self) -> None:
         if self.box.consts.num_layers != 1:
@@ -152,6 +155,8 @@ class SeaLevelQG(eqx.Module):
         substeps: int = 18,
         dynamics: bool = True,
         deep_current: Float[ArrayLike, " 2"] | None = None,
+        recompute: bool = True,
+        sine_matrices: bool = False,
     ) -> SeaLevelQG:
         """Build the model from the size of the box and the speed of the long waves.
 
@@ -175,6 +180,12 @@ class SeaLevelQG(eqx.Module):
             deep_current: U_b, (east, north) in m/s, a steady current that is the same
                 at all depths and in the whole box, or ``None``. There can be no land
                 in the box with it.
+            recompute: Whether a gradient runs each block again, which saves memory.
+                Every product with the tangent or the adjoint then runs the model once
+                more, so ``False`` makes a Gauss-Newton solve faster where the steps
+                of its window fit in memory.
+            sine_matrices: Whether the inversion of the PV takes its sine transforms
+                by matrix products, as in ``BaroclinicQG.create``.
 
         Returns:
             The model.
@@ -195,6 +206,7 @@ class SeaLevelQG(eqx.Module):
             scheme=scheme,
             keep_volume=False,
             mask=mask,
+            sine_matrices=sine_matrices,
         )
         current = None if deep_current is None else jnp.asarray(deep_current, float)
         return cls(
@@ -204,6 +216,7 @@ class SeaLevelQG(eqx.Module):
             substeps=substeps,
             dynamics=dynamics,
             deep_current=current,
+            recompute=recompute,
         )
 
     @property
@@ -256,7 +269,7 @@ class SeaLevelQG(eqx.Module):
         """The sea level one block later.
 
         A gradient stores the state of each block and runs the block again, so a long
-        window fits in memory.
+        window fits in memory. With ``recompute=False`` it stores every step.
 
         Args:
             state: The sea level at ``t0``.
@@ -271,7 +284,6 @@ class SeaLevelQG(eqx.Module):
 
         del adjoint
 
-        @eqx.filter_checkpoint
         def block(
             model: SeaLevelQG, sea_level: Float[Array, "y x"], t: ScalarLike
         ) -> Float[Array, "y x"]:
@@ -282,6 +294,8 @@ class SeaLevelQG(eqx.Module):
             # η + Δt F
             return sea_level + dt * model.flux(t, model.grid)
 
+        if self.recompute:
+            block = eqx.filter_checkpoint(block)
         # the leaves of a constrained parameter are read unwrapped
         sea_level = block(paramax.unwrap(self), values(state.sea_level), t0)
         return SeaLevelQGState(sea_level=sea_level)

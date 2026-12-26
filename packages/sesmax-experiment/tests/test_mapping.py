@@ -10,6 +10,7 @@ import jax.numpy as jnp
 import kernellib as kl
 import numpy as np
 import pytest
+from functax.geometry import Axis, RectilinearGrid
 
 from sesmax_experiment.mapping import (
     GriddedPulls,
@@ -847,3 +848,34 @@ def test_blocks_without_a_correction_do_not_count_as_a_pattern_that_lasts() -> N
     np.testing.assert_allclose(found.persistence, 1.26, atol=0.1)
     slope = jax.grad(lambda c: correction_pattern(c, 1.0).persistence)(every_other)
     assert jnp.isfinite(slope).all()
+
+
+def _three_scales() -> kl.AbstractKernel:
+    return (
+        kl.RBF(lengthscale=jnp.array([8.0, 0.9, 1.1]), variance=0.04)
+        + kl.RBF(lengthscale=jnp.array([3.0, 0.4, 0.5]), variance=0.005)
+        + kl.RBF(lengthscale=20.0, variance=0.01)
+    )
+
+
+@pytest.mark.parametrize(
+    "kernel",
+    [
+        pytest.param(_gaussian, id="one Gaussian"),
+        pytest.param(_three_scales, id="a sum of Gaussians"),
+        # not a product over the coordinates, so it is read node by node
+        pytest.param(lambda: kl.Matern(nu=1.5, lengthscale=2.0), id="Matern"),
+    ],
+)
+def test_the_map_on_a_grid_is_that_at_its_nodes(kernel: Any) -> None:
+    y, x = np.linspace(0.0, 5.0, 7), np.linspace(-1.0, 4.0, 5)
+    grid = RectilinearGrid((Axis(jnp.asarray(y)), Axis(jnp.asarray(x))))
+    nodes = np.stack(np.meshgrid(y, x, indexing="ij"), axis=-1).reshape(-1, 2)
+    settings = {"reach": 9.0, "group": 2, "return_variance": True}
+    days = [3.0, 4.0, 11.0]
+    at_nodes = optimal_interpolation(_observations(), kernel(), nodes, days, **settings)
+    on_grid = optimal_interpolation(_observations(), kernel(), grid, days, **settings)
+    for one, other in zip(on_grid, at_nodes, strict=True):
+        assert one.shape == (3, 35)
+        # rounding, which was 1e-14 when this was written
+        np.testing.assert_allclose(one, other, rtol=1e-10, atol=1e-13)
