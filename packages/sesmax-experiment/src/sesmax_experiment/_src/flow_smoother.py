@@ -20,9 +20,10 @@ import numpy as np
 from functax.basis.fourier import fourier_basis_1d
 from functax.geometry import Axis, Points, RectilinearGrid
 from functax.interp import Linear
+from gaussx_linalg import cholesky_logdet
 from jax.scipy.linalg import cho_solve
 from jax.scipy.special import gammainc
-from jaxtyping import Array, Float, Int, PyTree, ScalarLike
+from jaxtyping import Array, Bool, Float, Int, PyTree, ScalarLike
 from spectraldiffx import solve_helmholtz_2d
 
 from sesmax_experiment._src.mapping import finite, padded_rows
@@ -163,11 +164,17 @@ class FlowMaps(eqx.Module):
         sines: Φ.
         amplitudes: w at the time of each map.
         edges: L, a map with the edges of the first maps that fades into the box.
+        log_evidence: log p(y) of the points that the fit used, under the model
+            linearised around the last maps it was given.
+        covariances: cov(w | y) at the time of each map, or ``None`` if
+            `flow_smoother` ran without ``return_variance``.
     """
 
     sines: BoxSines
     amplitudes: Float[Array, "map mode"]
     edges: Float[Array, "map y x"]
+    log_evidence: Float[Array, ""]
+    covariances: Float[Array, "map mode mode"] | None = None
 
     @eqx.filter_jit
     def on_nodes(self) -> Float[Array, "map y x"]:
@@ -188,6 +195,35 @@ class FlowMaps(eqx.Module):
         )
         return inside + _read_nodes(self.sines, places, self.edges)
 
+    def variance_on_nodes(self) -> Float[Array, "map y x"]:
+        """The variance of the maps on the nodes, diag(Φ cov(w | y) Φᵀ).
+
+        Raises:
+            ValueError: If `flow_smoother` ran without ``return_variance``.
+        """
+        return self._spread(self.sines.on_nodes()).reshape(self.edges.shape)
+
+    def variance_at(self, places: Float[Array, "place 2"]) -> Float[Array, "map place"]:
+        """The variance of the maps at places (y, x) in the box.
+
+        Raises:
+            ValueError: If `flow_smoother` ran without ``return_variance``.
+        """
+        return self._spread(self.sines.at(jnp.asarray(places, self.edges.dtype)))
+
+    @eqx.filter_jit
+    def _spread(self, sines: Float[Array, "place mode"]) -> Float[Array, "map place"]:
+        if self.covariances is None:
+            raise ValueError("FlowMaps: run flow_smoother with return_variance=True")
+
+        def of_one(cov: Float[Array, "mode mode"]) -> Float[Array, " place"]:
+            across = einx.dot("place mode, mode other -> place other", sines, cov)
+            spread = einx.dot("place mode, place mode -> place", across, sines)
+            # on the edges it is zero, up to rounding
+            return jnp.maximum(spread, 0.0).astype(self.edges.dtype)
+
+        return jax.lax.map(of_one, self.covariances)
+
 
 def flow_smoother(
     model_around: ModelAround | None,
@@ -204,6 +240,7 @@ def flow_smoother(
     fade: float,
     mean: Float[Array, "y x"] | None = None,
     model_on_open_water: ModelAround | None = None,
+    return_variance: bool = False,
 ) -> FlowMaps:
     """Maps of a period by one linear fit, in which a model carries the map.
 
@@ -236,6 +273,22 @@ def flow_smoother(
     patches that overlap and join them with `blend_places`; this function takes one
     patch.
 
+    **Evidence.** The filter meets the points block by block, with the misfit r_b of
+    each to what the blocks before it say, and Σ_y,b the covariance of that misfit:
+
+        log p(y) = −½ ∑_b (r_bᵀ Σ_y,b⁻¹ r_b + log|Σ_y,b| + N_b log 2π).
+
+    It is the ``log_evidence`` of the result, and says which of two settings the points
+    favour, such as two deformation radii. That is fair only between runs with the same
+    points, edges and maps to linearise around, so with the same ``first_maps`` and
+    ``repeats=0``: a repeat runs around maps that have already seen the points.
+
+    **Error bars.** ``return_variance`` keeps the covariance of w given all the points.
+    It holds for the linearised model and the covariance it was given, no further. The
+    edges L count as known, so the variance falls to zero there, and the flow around
+    the first maps counts as the true one. In a prototype of the same fit, an interval
+    of 90 % held 86 % of the sea level of a reanalysis of the Gulf Stream.
+
     Args:
         model_around: From maps x_b (with ``mean``) and a number of steps to a model
             that takes that many steps in a call, such as ``SeaLevelQG`` with the maps
@@ -263,9 +316,15 @@ def flow_smoother(
             needs. A model that gives the maps back at a coast in every block would wipe
             the sines out there, since they do not vanish on it. With this one, a sine
             stays as it is on land, and at a coast only the flow changes it.
+        return_variance: Whether to find the variance of the maps too, which
+            ``variance_on_nodes`` and ``variance_at`` of the result read. The filter and
+            smoother then take two to three times as long, and keep a matrix of the size
+            of the sines squared per map: 105 MB for 661 sines and 30 maps in double
+            precision. In single precision a variance can be off by a hundredth of that
+            of the prior, so use double precision where the points leave less.
 
     Returns:
-        The maps at the times of the first maps.
+        The maps at the times of the first maps, with the log evidence of the points.
 
     Raises:
         ValueError: If there are fewer than two maps, no scale, or a number of blocks,
@@ -291,8 +350,7 @@ def flow_smoother(
     variance, rate = _amplitude_process(sines, scales)
     clock = _Clock(dt, blocks, substeps)
     seen = _by_block(observations, sines, _every_block(edges, blocks), clock)
-    amplitudes = jnp.zeros(())
-    for _ in range(repeats + 1):
+    for run in range(repeats + 1):
         flow = None
         if model_around is not None:
             level = beside + maps
@@ -302,10 +360,21 @@ def flow_smoother(
                 short=model_around(level, 1),
                 open_water=None if water is None else water(level, 1),
             )
-        amplitudes = _fitted(
-            flow, seen, sines, maps, edges, beside, variance, rate, state_of, clock
+        fitted = _fitted(
+            flow,
+            seen,
+            sines,
+            maps,
+            edges,
+            beside,
+            variance,
+            rate,
+            state_of,
+            clock,
+            # only the last fit is returned
+            return_variance and run == repeats,
         )
-        found = FlowMaps(sines, amplitudes, edges)
+        found = FlowMaps(sines, fitted.amplitudes, edges, *fitted[1:])
         maps = found.on_nodes()
     return found
 
@@ -332,6 +401,16 @@ class _Seen(eqx.Module):
     sines: Float[Array, "block point mode"]
     misfit: Float[Array, "block point"]
     variance: Float[Array, "block point"]
+    #: False for a row that pads
+    held: Bool[Array, "block point"]
+
+
+class _Fit(NamedTuple):
+    """What the smoother finds: w, log p(y), and cov(w | y) at the maps if asked for."""
+
+    amplitudes: Float[Array, "time mode"]
+    log_evidence: Float[Array, ""]
+    covariances: Float[Array, "map mode mode"] | None
 
 
 @eqx.filter_jit
@@ -427,6 +506,7 @@ def _by_block(
             misfit=some * (values[rows] - _read_nodes(sines, here, edge)),
             # a row that pads sees nothing, and any error does
             variance=jnp.where(some, variance[rows], 1.0),
+            held=some,
         )
 
     return eqx.filter_jit(jax.vmap(of_one))(edges, index, some)
@@ -444,8 +524,9 @@ def _fitted(
     rate: Float[Array, " mode"],
     state_of: Callable[[Float[Array, "y x"]], PyTree],
     clock: _Clock,
-) -> Float[Array, "map mode"]:
-    """w at the time of each map, with the flow around ``maps``."""
+    with_covariance: bool,
+) -> _Fit:
+    """The fit at the time of each map, with the flow around ``maps``."""
     size, intervals = len(variance), len(maps) - 1
     if flow is None:
         carry = jnp.broadcast_to(
@@ -456,8 +537,17 @@ def _fitted(
         nodes = sines.on_nodes().astype(maps.dtype)
         carry = _carried(flow, nodes, sines, mean + maps, state_of, clock)
         shift = _shifted(flow, nodes, sines, maps, edges, mean, carry, state_of, clock)
-    amplitudes = _smoothed(carry, shift, variance, rate * clock.dt, seen, clock.blocks)
-    return finite(amplitudes[:: clock.blocks], "flow_smoother").astype(maps.dtype)
+    fit = _smoothed(
+        carry,
+        shift,
+        variance,
+        rate * clock.dt,
+        seen,
+        clock.blocks,
+        with_covariance=with_covariance,
+    )
+    amplitudes = finite(fit.amplitudes[:: clock.blocks], "flow_smoother")
+    return fit._replace(amplitudes=amplitudes.astype(maps.dtype))
 
 
 def _read_amplitudes(
@@ -559,12 +649,22 @@ def _smoothed(
     rate: Float[Array, " mode"],
     seen: _Seen,
     blocks: int,
-) -> Float[Array, "block mode"]:
+    *,
+    with_covariance: bool = False,
+) -> _Fit:
     """w at every block given the points of all of them, with a block as unit of time.
 
     The covariance of (w, v) is kept as Σ_w, Σ_wv and Σ_v. gaussx's
     ``bryson_frazier_smoother`` gives the same means from a filter on (w, v) together,
     which keeps two matrices of twice the size for every block.
+
+    The covariance given all the points is Σ − Σ M Σ, with Σ that of the filter before
+    it reads the block. The pass back carries M, what the points of this block and of
+    the later ones tell, beside the pull that it carries for the mean:
+
+        M_b = Hᵀ Σ_y⁻¹ H + (I − G H)ᵀ Fᵀ M_b+1 F (I − G H),    G = Σ Hᵀ Σ_y⁻¹.
+
+    H reads w alone, so M is three blocks too. It is kept at the maps only.
     """
     kind = carry.dtype
     keep = jnp.exp(-rate)
@@ -590,8 +690,16 @@ def _smoothed(
         seen_w, seen_v = cov_w @ at.T, cov_wv.T @ at.T
         inner = (at @ seen_w).astype(points.misfit.dtype) + jnp.diag(points.variance)
         factor = jnp.linalg.cholesky(inner)
-        weights = cho_solve((factor, True), points.misfit - points.sines @ level)
+        misfit = points.misfit - points.sines @ level
+        weights = cho_solve((factor, True), misfit)
         before = (level, cov_w, cov_wv, factor, weights)
+        # a row that pads has no misfit and a variance of one, so only the count of
+        # the points has to leave it out
+        evidence = -0.5 * (
+            misfit @ weights
+            + cholesky_logdet(factor)
+            + jnp.sum(points.held) * jnp.log(2.0 * jnp.pi)
+        )
         level, slope = level + seen_w @ weights, slope + seen_v @ weights
         gain_w, gain_v = (
             cho_solve((factor, True), each.T).astype(kind) for each in (seen_w, seen_v)
@@ -607,7 +715,10 @@ def _smoothed(
         cov_w = kept * (flow @ cov_w @ flow.T + across + across.T + cov_v) + added[0]
         cov_wv = kept * (across + cov_v) + added[1]
         cov_v = kept * cov_v + added[2]
-        return (level, slope, 0.5 * (cov_w + cov_w.T), cov_wv, cov_v), before
+        return (level, slope, 0.5 * (cov_w + cov_w.T), cov_wv, cov_v), (
+            before,
+            evidence,
+        )
 
     def backward(state: Any, inputs: Any) -> tuple[Any, Any]:
         pull_w, pull_v = state
@@ -622,8 +733,53 @@ def _smoothed(
         flow = carry[jnp.maximum(block - 1, 0) // blocks]
         return (flow.T @ pull_w, pull_v), found
 
+    def informed(state: Any, inputs: Any) -> tuple[Any, None]:
+        """One block of the pass back for the covariance."""
+        (told_w, told_wv, told_v), kept_covs = state
+        block, points, (_, cov_w, cov_wv, factor, _) = inputs
+        at = points.sines.astype(kind)
+        # --- the points of the block: M = N + Hᵀ (K + K C K) H − U K H − (U K H)ᵀ ---
+        # with N what the later blocks tell, K = Σ_y⁻¹, U = N Σ Hᵀ and C = H Σ U
+        seen_w, seen_v = cov_w @ at.T, cov_wv.T @ at.T
+        again_w = told_w @ seen_w + told_wv @ seen_v
+        again_v = told_wv.T @ seen_w + told_v @ seen_v
+        inner = seen_w.T @ again_w + seen_v.T @ again_v
+        read = cho_solve((factor, True), at).astype(kind)
+        cross = again_w @ read
+        told_w = told_w + at.T @ read + read.T @ inner @ read - cross - cross.T
+        told_wv = told_wv - read.T @ again_v.T
+        # --- the covariance at a map ---
+
+        def given_all(covs: Array) -> Array:
+            half = cov_w @ told_wv @ cov_wv.T
+            less = cov_w @ told_w @ cov_w + half + half.T + cov_wv @ told_v @ cov_wv.T
+            return covs.at[block // blocks].set(cov_w - 0.5 * (less + less.T))
+
+        kept_covs = jax.lax.cond(
+            block % blocks == 0, given_all, lambda covs: covs, kept_covs
+        )
+        # --- one block back ---
+        flow = carry[jnp.maximum(block - 1, 0) // blocks]
+        told_w, told_wv, told_v = kept * told_w, kept * told_wv, kept * told_v
+        both = told_w + told_wv
+        told_v = both + told_wv.T + told_v
+        told_w = flow.T @ told_w @ flow
+        return ((told_w, flow.T @ both, told_v), kept_covs), None
+
     rest = tuple(jnp.diag(each).astype(kind) for each in (rest_w, rest_wv, rest_v))
     count = jnp.arange(len(shift))
-    _, before = jax.lax.scan(forward, (zero, zero, *rest), (count, shift, seen))
+    _, (before, evidence) = jax.lax.scan(
+        forward, (zero, zero, *rest), (count, shift, seen)
+    )
     _, found = jax.lax.scan(backward, (zero, zero), (count, seen, before), reverse=True)
-    return found
+    covariances = None
+    if with_covariance:
+        size = len(variance)
+        start = (
+            (jnp.zeros((size, size), kind),) * 3,
+            jnp.zeros((len(carry) + 1, size, size), kind),
+        )
+        (_, covariances), _ = jax.lax.scan(
+            informed, start, (count, seen, before), reverse=True
+        )
+    return _Fit(found, jnp.sum(evidence), covariances)

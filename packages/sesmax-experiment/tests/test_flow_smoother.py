@@ -11,6 +11,7 @@ import jax.numpy as jnp
 import kernellib as kl
 import numpy as np
 import pytest
+from scipy.stats import multivariate_normal
 
 from sesmax_experiment._src.flow_smoother import (
     _carried,
@@ -166,8 +167,11 @@ def _dense(
     points: list[tuple[np.ndarray, np.ndarray]],
     noise: float,
     blocks: int,
-) -> np.ndarray:
-    """The mean of the amplitudes, from the covariance of all the blocks at once."""
+) -> tuple[np.ndarray, float, np.ndarray]:
+    """The mean of the amplitudes, log p(y) and the covariance of the amplitudes.
+
+    All from the covariance of all the blocks at once.
+    """
     size = len(variance)
     zero, one = np.zeros((size, size)), np.eye(size)
     keep = np.diag(np.exp(-rate))
@@ -199,11 +203,15 @@ def _dense(
     inner = seen @ prior @ seen.T + noise**2 * np.eye(row)
     missed = np.concatenate([y for _, y in points]) - seen @ first
     found = first + prior @ seen.T @ np.linalg.solve(inner, missed)
-    return found.reshape(len(points), size)
+    whole = prior - prior @ seen.T @ np.linalg.solve(inner, seen @ prior)
+    covs = whole.reshape(len(points), size, len(points), size)
+    evidence = float(multivariate_normal(cov=inner).logpdf(missed))
+    each = np.arange(len(points))
+    return found.reshape(len(points), size), evidence, covs[each, :, each]
 
 
-def test_the_smoother_is_the_dense_solve_of_the_whole_period() -> None:
-    rng = np.random.default_rng(1)
+def _small_case(rng: np.random.Generator) -> tuple[Any, ...]:
+    """Three sines and nine blocks, of which three have no points."""
     size, blocks, noise = 3, 4, 0.3
     carry = np.eye(size) + 0.3 * rng.normal(size=(2, size, size))
     shift = 0.1 * rng.normal(size=(2 * blocks, size))
@@ -213,23 +221,83 @@ def test_the_smoother_is_the_dense_solve_of_the_whole_period() -> None:
         (rng.normal(size=(n, size)), rng.normal(size=n))
         for n in (2, 0, 1, 3, 0, 0, 2, 1, 1)
     ]
+    return carry, shift, variance, rate, points, noise, blocks
+
+
+def _rows(points: list[tuple[np.ndarray, np.ndarray]], noise: float) -> _Seen:
+    """The points of each block, in rooms for three."""
 
     def padded(rows: np.ndarray, fill: float = 0.0) -> np.ndarray:
         room = [(0, 3 - len(rows))] + [(0, 0)] * (rows.ndim - 1)
         return np.pad(rows, room, constant_values=fill)
 
-    seen = _Seen(
+    return _Seen(
         sines=jnp.asarray(np.stack([padded(at) for at, _ in points])),
         misfit=jnp.asarray(np.stack([padded(y) for _, y in points])),
         variance=jnp.asarray(
             np.stack([padded(np.full(len(y), noise**2), 1.0) for _, y in points])
         ),
+        held=jnp.asarray(np.stack([padded(np.ones(len(y))) > 0 for _, y in points])),
     )
-    found = _smoothed(
-        *(jnp.asarray(each) for each in (carry, shift, variance, rate)), seen, blocks
+
+
+def test_the_smoother_is_the_dense_solve_of_the_whole_period() -> None:
+    *process, points, noise, blocks = _small_case(np.random.default_rng(1))
+    fit = _smoothed(
+        *(jnp.asarray(each) for each in process),
+        _rows(points, noise),
+        blocks,
+        with_covariance=True,
     )
-    expected = _dense(carry, shift, variance, rate, points, noise, blocks)
-    np.testing.assert_allclose(found, expected, atol=1e-10)
+    mean, evidence, covs = _dense(*process, points, noise, blocks)
+    np.testing.assert_allclose(fit.amplitudes, mean, atol=1e-10)
+    np.testing.assert_allclose(fit.log_evidence, evidence, rtol=1e-10)
+    # at the maps only, one every ``blocks`` blocks
+    np.testing.assert_allclose(fit.covariances, covs[::blocks], atol=1e-10)
+
+
+def test_an_interval_of_90_percent_holds_the_truth_90_percent_of_the_time() -> None:
+    draws = 4000
+    rng = np.random.default_rng(4)
+    carry, shift, variance, rate, points, noise, blocks = _small_case(rng)
+    # --- draws of the process, written out: w and its rate v, from rest ---
+    size, keep = len(variance), np.exp(-rate)
+    rest = np.array([[variance, rate * variance], [rate * variance] * 2])
+    rest[1, 1] = 2.0 * rate**2 * variance
+    still = np.array([[keep, keep], [0.0 * keep, keep]])
+    added = rest - np.einsum("abm,bcm,dcm->adm", still, rest, still)
+
+    def noise_of(cov: np.ndarray) -> np.ndarray:
+        """Draws of (w, v), independent between the sines."""
+        factor = np.linalg.cholesky(np.moveaxis(cov, -1, 0))
+        return np.einsum("mab,nmb->anm", factor, rng.normal(size=(draws, size, 2)))
+
+    w, v = noise_of(rest)
+    truth = [w]
+    for t in range(len(points) - 1):
+        pushed, turned = noise_of(added)
+        w = keep * (w @ carry[t // blocks].T + shift[t] + v) + pushed
+        v = keep * v + turned
+        truth.append(w)
+
+    seen = _rows(points, noise)
+    values = np.einsum("bpm,bnm->nbp", seen.sines, np.stack(truth))
+    values = seen.held * (values + noise * rng.normal(size=values.shape))
+
+    def fitted(misfit: jax.Array) -> Any:
+        return _smoothed(
+            *(jnp.asarray(each) for each in (carry, shift, variance, rate)),
+            dataclasses.replace(seen, misfit=misfit),
+            blocks,
+            with_covariance=True,
+        )
+
+    fit = jax.vmap(fitted)(jnp.asarray(values))
+    spread = np.sqrt(np.diagonal(fit.covariances, axis1=2, axis2=3))
+    missed = np.asarray(fit.amplitudes)[:, ::blocks] - np.stack(truth[::blocks], axis=1)
+    held = np.mean(np.abs(missed) < 1.645 * spread, axis=0)
+    # nine shares of 4000 independent draws each: four standard errors
+    np.testing.assert_allclose(held, 0.9, atol=4.0 * np.sqrt(0.09 / draws))
 
 
 def test_without_the_flow_it_is_an_optimal_interpolation() -> None:
@@ -257,6 +325,7 @@ def test_without_the_flow_it_is_an_optimal_interpolation() -> None:
         dt=1.0 / blocks,
         blocks=blocks,
         fade=80.0,
+        return_variance=True,
     )
     kernel = in_place.select((1, 2)) * kl.Matern(
         nu=1.5, lengthscale=jnp.sqrt(3.0) * lifetime
@@ -272,10 +341,57 @@ def test_without_the_flow_it_is_an_optimal_interpolation() -> None:
     expected = expected.reshape(days + 1, len(cells))
     np.testing.assert_allclose(maps.at(cells), expected, atol=2e-3)
     assert np.abs(expected).max() > 0.1
+    told = np.asarray(kernel(targets, points))
+    left = 0.04 - np.sum(told * np.linalg.solve(noisy, told.T).T, axis=1)
+    left = left.reshape(days + 1, len(cells))
+    np.testing.assert_allclose(maps.variance_at(cells), left, atol=2e-3 * 0.04)
+    evidence = multivariate_normal(cov=noisy).logpdf(values)
+    np.testing.assert_allclose(maps.log_evidence, evidence, atol=0.1)
     # the nodes and the places between them hold the same maps
+    node = np.array([[Y[10], X[12]]])
+    np.testing.assert_allclose(maps.at(node)[:, 0], maps.on_nodes()[:, 10, 12])
     np.testing.assert_allclose(
-        maps.at(np.array([[Y[10], X[12]]]))[:, 0], maps.on_nodes()[:, 10, 12]
+        maps.variance_at(node)[:, 0], maps.variance_on_nodes()[:, 10, 12]
     )
+
+
+def test_the_variance_is_that_of_the_prior_where_no_point_reaches() -> None:
+    sines = box_sines(Y, X, shortest=200.0)
+    kernel = kl.RBF(lengthscale=jnp.array([60.0, 60.0]), variance=0.04)
+
+    def fit(places: Any, **asked: Any) -> Any:
+        count = len(places)
+        return flow_smoother(
+            lambda maps, steps: _Wind(maps, 40.0, steps),
+            _points(np.full(count, 0.1), np.ones(count), places),
+            sines,
+            jnp.zeros((3, *NORTH.shape)),
+            [(kernel, 4.0)],
+            dt=0.5,
+            blocks=2,
+            substeps=2,
+            fade=80.0,
+            **asked,
+        )
+
+    near = np.array([[300.0, 200.0], [320.0, 260.0]])
+    seen = fit(near, return_variance=True)
+    blind = fit(np.zeros((0, 2)), return_variance=True)
+    spread, prior = seen.variance_on_nodes(), blind.variance_on_nodes()
+    assert np.all(spread <= prior * (1.0 + 1e-9) + 1e-12)
+    assert spread[1, 8, 6] < 0.1 * prior[1, 8, 6]
+    # 500 km down the wind, where the covariance of sines cut off at 200 km still rings
+    # by a few per cent of its size, and the variance by the square of that
+    np.testing.assert_allclose(spread[:, 10, 20], prior[:, 10, 20], rtol=5e-3)
+    np.testing.assert_allclose(blind.log_evidence, 0.0, atol=1e-12)
+    np.testing.assert_allclose(spread[:, 0], 0.0, atol=1e-12)
+    # asking for it leaves the maps alone
+    plain = fit(near)
+    np.testing.assert_array_equal(plain.amplitudes, seen.amplitudes)
+    with pytest.raises(ValueError, match="return_variance"):
+        plain.variance_on_nodes()
+    with pytest.raises(ValueError, match="return_variance"):
+        plain.variance_at(near)
 
 
 def test_a_flow_that_carries_the_map_beats_one_that_does_not() -> None:

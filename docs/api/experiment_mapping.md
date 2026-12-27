@@ -215,15 +215,16 @@ def qg_around(maps, substeps):  # the model around some maps
 
 
 sines = box_sines(*domain.coords_axis, shortest=80e3)
+model_error = [
+    (kl.RBF(lengthscale=jnp.array([84e3, 84e3]), variance=0.207**2), 12.0 * DAY),
+    (kl.RBF(lengthscale=jnp.array([41e3, 41e3]), variance=0.07**2), 4.4 * DAY),
+]
 found = flow_smoother(
     qg_around,
     tracks,  # the anomaly, in metres and seconds from the first map
     sines,
     first_maps,  # daily, by optimal interpolation, with some days before and after
-    [
-        (kl.RBF(lengthscale=jnp.array([84e3, 84e3]), variance=0.207**2), 12.0 * DAY),
-        (kl.RBF(lengthscale=jnp.array([41e3, 41e3]), variance=0.07**2), 4.4 * DAY),
-    ],
+    model_error,
     state_of=SeaLevelQGState,
     dt=DAY / 4,
     fade=80e3,
@@ -231,6 +232,29 @@ found = flow_smoother(
 )
 maps = found.at(places)  # (T, M)
 ```
+
+`return_variance=True` finds the error bars too, as `found.variance_at(places)` and `found.variance_on_nodes()`. They are those of the linearised model: the variance falls to zero at the edges, which count as known, and the flow around the first maps counts as the true one. So expect them to be somewhat narrow.
+
+`found.log_evidence` is $\log p(y)$ of the points, which chooses the settings that no map shows, such as the deformation radius of the model. Compare runs with the same points and the same first maps, without repeats, since a repeat runs around maps that have already seen the points:
+
+```python
+def evidence(wave_speed):  # c = f₀ L_d, in m/s
+    def around(maps, substeps):
+        background = InterpolatedForcing.from_data(DAY * jnp.arange(len(maps)), maps)
+        return SeaLevelQG.create(
+            **box, background=background, substeps=substeps, wave_speed=wave_speed
+        )
+
+    return flow_smoother(
+        around, tracks, sines, first_maps, model_error, state_of=SeaLevelQGState,
+        dt=DAY / 4, fade=80e3, mean=mean_topography, repeats=0,
+    ).log_evidence
+
+
+best = max([1.8, 2.2, 2.7, 3.3, 4.0], key=evidence)
+```
+
+The scales and lifetimes of the model error can be chosen the same way. Choose them with the radius: an error that changes within days explains the points without the flow, and the evidence then hardly depends on the radius.
 
 The work grows as the cube of the number of sines. A large or very fine box is cheaper as patches that overlap, one call for each. With land, pass the model without it as `model_on_open_water` too.
 
