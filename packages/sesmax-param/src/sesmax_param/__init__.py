@@ -9,7 +9,9 @@ out of ``sesmax_core`` (sesmax#261) and the parameterizations:
   ``spatial_from_*`` constructors over functax's bases.
 - :mod:`sesmax_param.covariance`: :func:`blended_covariance`, whose settings change
   by region, and :func:`drifting_covariance`, on kernellib's kernels (sesmax#559);
-  :func:`equatorial_wave_covariance`, the waves that the equator traps (sesmax#561).
+  :func:`equatorial_wave_covariance`, the waves that the equator traps (sesmax#561);
+  :func:`rossby_wave_covariance`, the slow waves away from it (sesmax#549); and
+  :func:`inertia_gravity_covariance`, the internal tides (sesmax#569).
 - :mod:`sesmax_param.error`: :class:`ModelError`, model error as a forcing in
   tendency units with a separable prior, and :func:`bias` (sesmax#264).
 - :mod:`sesmax_param.da`: :func:`to_vardax`, which hands a model error to
@@ -73,6 +75,8 @@ from sesmax_param.covariance import (
     blended_covariance,
     drifting_covariance,
     equatorial_wave_covariance,
+    inertia_gravity_covariance,
+    rossby_wave_covariance,
 )
 from sesmax_param.error import ModelError, bias
 from sesmax_param.forcing import (
@@ -162,12 +166,14 @@ __all__ = [
     "drifting_covariance",
     "equatorial_wave_covariance",
     "flux_series",
+    "inertia_gravity_covariance",
     "lognormal",
     "matern_spectral_density",
     "packet_centers",
     "path_name",
     "priors",
     "residual",
+    "rossby_wave_covariance",
     "spatial_from_divfree",
     "spatial_from_eof",
     "spatial_from_fourier",

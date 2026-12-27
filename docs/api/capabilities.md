@@ -904,6 +904,13 @@ Every public name in `sesmax_core`, `sesmax_experiment`, `sesmax_ocean`, `sesmax
 | `blended_covariance` | function | A covariance whose size, scales and drift change by place without a jump. |
 | `drifting_covariance` | function | The covariance of a field that drifts while it changes. |
 
+### Covariances of waves that each move at the speed the linear equations give them. (`sesmax_param._src.dispersive_waves`)
+
+| Name | Kind | What it does |
+|---|---|---|
+| `inertia_gravity_covariance` | function | The covariance of the sea level of internal tides, waves of one period. |
+| `rossby_wave_covariance` | function | The covariance of Rossby waves, each of which moves at its own speed. |
+
 ### The covariance of the long waves that the equator traps, on kernellib's kernels. (`sesmax_param._src.equatorial_waves`)
 
 | Name | Kind | What it does |
@@ -1988,6 +1995,7 @@ Covariance kernels and their algebra: the covariances of the maps of `sesmax_exp
 | `LatitudeScaled` | class | Amplitude modulation by latitude, $k(x, y) = s(\phi_x)\,s(\phi_y)\,k_0(x, y)$. |
 | `LegendreLatitudeFn` | class | A function of latitude, $f(\phi) = \sum_{j=0}^{J-1} w_j\,P_j(\sin\phi)$. |
 | `Linear` | class | Linear kernel, ``k(x, x') = sigma^2 x^T x' + b``. |
+| `LinearModelKernel` | class | The covariance that a linear model and random pushes give a field. |
 | `LinearTransform` | class | A stationary kernel of a linearly transformed lag. |
 | `LocalityPreservingProjections` | class | Locality preserving projections (He & Niyogi, 2003). |
 | `Matern` | class | Matern kernel with closed-form ``nu in {0.5, 1.5, 2.5}``. |
