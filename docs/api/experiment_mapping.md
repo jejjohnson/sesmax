@@ -99,6 +99,16 @@ maps = optimal_interpolation(
 )
 ```
 
+A twin experiment samples many simulated or reanalysis months along the same passes. The points, the kernel and the errors are then the same every month, so one factor of the covariance serves them all. `values` takes the months, one per row and one column per point, in `optimal_interpolation`, `log_evidence` and `fit_covariance`:
+
+```python
+maps = optimal_interpolation(tracks, kernel, places, days, reach=31.0, group=30, values=months)  # (month, day, place)
+evidence = log_evidence(kernel, [tracks], values=[months])  # (month,)
+fit = fit_covariance(two_scales, start, [tracks], values=[months], log_prior=log_prior)
+```
+
+For 20 months of 2000 points this took 0.3 s in place of 5 s for the maps, and 0.1 s in place of 2 s for the evidence, on four cores. It does not help with real satellites, whose passes move from month to month.
+
 On the four satellites of the 2020a challenge, in float64 on four cores, a daily map from the 7900 points within 7 days of it took 2.5 s on a ¼° grid. One solve of MIOST with two maps, from 9000 points and packets of eight wavelengths (38 000 amplitudes), took 16 s.
 
 `back_and_forth` is the back-and-forth nudging of Auroux and Blum: the model runs over a window forth, back and forth again, and after each step `gridded_pulls` draw it to the passes of the satellites within `fade` of that time. The model is any `Nudgeable`, such as [`SeaLevelQG`](ocean_qg.md), whose edges follow the maps of an optimal interpolation. The taper of the pulls is $\cos^2$ by default; filterax's `localization_matrix` holds the one of Gaspari and Cohn.

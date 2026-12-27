@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import equinox as eqx
@@ -12,6 +13,7 @@ import numpy as np
 import pytest
 from functax.geometry import Axis, RectilinearGrid
 
+from sesmax_experiment._src.mapping import solved
 from sesmax_experiment.mapping import (
     GriddedPulls,
     back_and_forth,
@@ -411,6 +413,91 @@ def test_a_row_that_does_not_count_may_hold_anything() -> None:
         optimal_interpolation(seen, _gaussian(), **settings),
         atol=1e-12,
     )
+
+
+def _series(seen: PointObservations | list[PointObservations], count: int) -> Any:
+    """Series of values at the points of one set or several."""
+    sets = [seen] if isinstance(seen, PointObservations) else seen
+    points = sum(len(each.values) for each in sets)
+    return np.random.default_rng(5).normal(0.0, 0.1, (count, points))
+
+
+@pytest.mark.parametrize("on_grid", [False, True])
+@pytest.mark.parametrize("group", [1, 4])
+def test_many_series_at_the_same_points_are_a_loop_over_them(
+    on_grid: bool, group: int
+) -> None:
+    valid = jnp.arange(60) % 7 != 0
+    seen = _observations(valid=valid)
+    many = _series(seen, 3)
+    # what an invalid point holds does not matter
+    many[:, ~np.asarray(valid)] = np.nan
+    axis = Axis(jnp.linspace(0.0, 5.0, 4))
+    places = RectilinearGrid((axis, axis)) if on_grid else np.ones((3, 2))
+    settings = {"reach": 7.0, "group": group, "return_variance": True}
+    # the last day has no point near it
+    days = [3.0, 4.0, 11.0, 80.0]
+    maps, variance = optimal_interpolation(
+        seen, _gaussian(), places, days, values=many, **settings
+    )
+    assert maps.shape == (3, *variance.shape)
+    for series, found in zip(many, maps, strict=True):
+        one = eqx.tree_at(lambda each: each.values, seen, jnp.asarray(series))
+        alone, spread = optimal_interpolation(
+            one, _gaussian(), places, days, **settings
+        )
+        np.testing.assert_allclose(found, alone, atol=1e-13)
+        np.testing.assert_array_equal(variance, spread)
+    assert np.abs(maps[:, 0]).max() > 0.01
+
+
+def test_many_series_of_heights_and_currents() -> None:
+    height, current = _observations(20), _observations(15, observable="v")
+    many = _series([height, current], 2)
+    slopes = {"v": (1, 3.0)}
+    places = np.ones((3, 2))
+    maps = optimal_interpolation(
+        [height, current],
+        _gaussian(),
+        places,
+        [9.0],
+        reach=9.0,
+        slopes=slopes,
+        values=many,
+    )
+    for series, found in zip(many, maps, strict=True):
+        sets = [
+            eqx.tree_at(lambda each: each.values, height, jnp.asarray(series[:20])),
+            eqx.tree_at(lambda each: each.values, current, jnp.asarray(series[20:])),
+        ]
+        alone = optimal_interpolation(
+            sets, _gaussian(), places, [9.0], reach=9.0, slopes=slopes
+        )
+        np.testing.assert_allclose(found, alone, atol=1e-13)
+
+
+@pytest.mark.parametrize("count", [1, 9])
+def test_many_series_take_one_factor(count: int) -> None:
+    seen = _observations(23)
+    points = jnp.column_stack([seen.times, seen.coords])
+    program, *_ = eqx.filter_make_jaxpr(solved)(
+        _gaussian(),
+        points,
+        jnp.asarray(_series(seen, count)),
+        jnp.full(23, 0.05**2),
+        seen.valid,
+        "test",
+    )
+    assert len(re.findall(r"\bcholesky\b", str(program))) == 1
+
+
+def test_series_need_a_value_at_every_point() -> None:
+    seen = _observations(20)
+    for wrong in (np.zeros((3, 19)), np.zeros(20), np.zeros((0, 20))):
+        with pytest.raises(ValueError, match="for each of the 20 points"):
+            optimal_interpolation(
+                seen, _gaussian(), np.ones((1, 2)), [3.0], reach=7.0, values=wrong
+            )
 
 
 def test_windows_of_one_series_blend_back_into_it() -> None:

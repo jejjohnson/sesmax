@@ -18,7 +18,7 @@ import kernellib as kl
 import numpy as np
 import optimistix as optx
 from gaussx_infer import log_marginal_likelihood
-from jaxtyping import Array, Bool, Float, PyTree, ScalarLike
+from jaxtyping import Array, ArrayLike, Bool, Float, PyTree, ScalarLike
 
 from sesmax_experiment._src.mapping import observed_covariance
 from sesmax_experiment._src.problem.observations import PointObservations
@@ -34,7 +34,8 @@ class CovarianceFit(eqx.Module):
         scales: θ⋆, in the structure of ``start``.
         noise: s⋆, the factor on the standard deviation of the observations, one if it
             was not fitted.
-        log_evidence: log p(y_w; θ⋆, s⋆) of each window.
+        log_evidence: log p(y_w; θ⋆, s⋆) of each window, or of each series of each
+            window, the windows one after the other.
         log_prior: log p(θ⋆).
         converged: Whether the minimiser met its tolerances.
         n_steps: The steps that it took.
@@ -42,7 +43,7 @@ class CovarianceFit(eqx.Module):
 
     scales: PyTree
     noise: Float[Array, ""]
-    log_evidence: Float[Array, " window"]
+    log_evidence: Float[Array, " series"]
     log_prior: Float[Array, ""]
     converged: Bool[Array, ""]
     n_steps: int
@@ -91,9 +92,12 @@ class _Windows(eqx.Module):
     """The points of the windows, padded to one size."""
 
     points: Float[Array, "window point coord"]
-    values: Float[Array, "window point"]
+    #: one row per series, those that a window does not have being zero
+    values: Float[Array, "window series point"]
     variance: Float[Array, "window point"]
     held: Bool[Array, "window point"]
+    #: which rows of the values are there
+    given: Bool[Array, "window series"]
     #: G_j at the points, for a covariance in `SeparableParts`
     patterns: Float[Array, "window part point point"] | None = None
 
@@ -104,6 +108,7 @@ def fit_covariance(
     windows: Sequence[PointObservations],
     *,
     log_prior: Callable[[PyTree], Float[Array, ""]],
+    values: Sequence[Float[ArrayLike, "_ _"]] | None = None,
     fit_noise: bool = True,
     solver: optx.AbstractMinimiser | None = None,
     max_steps: int = 200,
@@ -127,6 +132,10 @@ def fit_covariance(
     factors each again, so the memory is that of the largest window alone. Every fourth
     point of a track is usually enough here.
 
+    Many months sampled along the same passes, as in a twin experiment, are one window
+    with a row of ``values`` per month: each adds its evidence, and one factor serves
+    them all.
+
     Args:
         kernel_of: From θ to k_θ, a kernel on points (t, *place). Where parts of k_θ
             cost much and do not change with θ, `SeparableParts` computes them once.
@@ -136,6 +145,9 @@ def fit_covariance(
             out. The time may count from any date if the kernel is stationary.
         log_prior: log p(θ), up to a constant. A scale that the points say nothing
             about stays where this puts it.
+        values: For each window an array with one series of values per row, in place of
+            the ``values`` of the window. A point that is not ``valid`` is left out of
+            every series. The windows may have different numbers of series.
         fit_noise: Whether to fit s, one factor for all the points; it has no prior.
             ``False`` keeps the errors as they are given.
         solver: An optimistix minimiser of the cost, which is divided by the number of
@@ -146,7 +158,7 @@ def fit_covariance(
         The fit. ``kernel_of(fit.scales)`` is the kernel.
 
     Raises:
-        ValueError: If there is no window.
+        ValueError: If there is no window, or ``values`` does not fit the windows.
         EquinoxRuntimeError: If the cost at the start is not finite.
 
     Examples:
@@ -177,8 +189,10 @@ def fit_covariance(
     if not windows:
         raise ValueError("fit_covariance: give at least one window")
     start = jax.tree.map(lambda leaf: jnp.asarray(leaf, dtype=float), start)
-    padded = _padded(windows, centred=kernel_of(start).is_stationary)
-    count = jnp.maximum(jnp.sum(padded.held), 1)
+    padded, given = _padded(windows, values, centred=kernel_of(start).is_stationary)
+    # the points of each window, once per series
+    seen = jnp.sum(padded.held, axis=1) * jnp.sum(padded.given, axis=1)
+    count = jnp.maximum(jnp.sum(seen), 1)
     covariance_of = kernel_of
     if isinstance(kernel_of, SeparableParts):
         padded = _with_patterns(padded, kernel_of.patterns)
@@ -205,7 +219,7 @@ def fit_covariance(
     return CovarianceFit(
         scales=scales,
         noise=noise,
-        log_evidence=_evidence(covariance_of(scales), padded, noise),
+        log_evidence=_evidence(covariance_of(scales), padded, noise)[given],
         log_prior=log_prior(scales),
         converged=solution.result == optx.RESULTS.successful,
         n_steps=int(solution.stats["num_steps"]),
@@ -216,8 +230,9 @@ def log_evidence(
     kernel: kl.AbstractKernel,
     windows: Sequence[PointObservations],
     *,
+    values: Sequence[Float[ArrayLike, "_ _"]] | None = None,
     noise: ScalarLike = 1.0,
-) -> Float[Array, " window"]:
+) -> Float[Array, " series"]:
     """How likely the points of each window are under a covariance.
 
         log p(y_w) = log N(y_w; 0, k(S_w, S_w) + s² Σ_ε)
@@ -229,13 +244,16 @@ def log_evidence(
         kernel: k, on points (t, *place).
         windows: The points of each window. The rows that are not ``valid`` are left
             out.
+        values: For each window an array with one series of values per row, in place of
+            the ``values`` of the window. One factor of the covariance serves them all.
         noise: s, a factor on the standard deviation of the observations.
 
     Returns:
-        One value per window, zero for a window without a point.
+        One value per window, zero for a window without a point. With ``values``, one
+        per series, those of the first window first.
 
     Raises:
-        ValueError: If there is no window.
+        ValueError: If there is no window, or ``values`` does not fit the windows.
 
     Examples:
         >>> import jax.numpy as jnp
@@ -254,9 +272,8 @@ def log_evidence(
     """
     if not windows:
         raise ValueError("log_evidence: give at least one window")
-    return _evidence(
-        kernel, _padded(windows, centred=kernel.is_stationary), jnp.asarray(noise)
-    )
+    padded, given = _padded(windows, values, centred=kernel.is_stationary)
+    return _evidence(kernel, padded, jnp.asarray(noise))[given]
 
 
 @eqx.filter_jit
@@ -264,8 +281,8 @@ def _evidence(
     kernel: kl.AbstractKernel | Sequence[kl.AbstractKernel],
     padded: _Windows,
     noise: Float[Array, ""],
-) -> Float[Array, " window"]:
-    """log p(y_w) of each window, one after the other.
+) -> Float[Array, "window series"]:
+    """log p(y_w) of each series of each window, one window after the other.
 
     ``kernel`` is k, or the T_j where the windows hold the patterns G_j.
     """
@@ -279,16 +296,19 @@ def _evidence(
 
     # a gradient keeps no matrix of a window, and builds it again
     @eqx.filter_checkpoint
-    def of_one(window: _Windows) -> Float[Array, ""]:
+    def of_one(window: _Windows) -> Float[Array, " series"]:
         covariance = observed_covariance(
             gram(window), noise**2 * window.variance, window.held
         )
-        log_density = log_marginal_likelihood(
-            jnp.zeros_like(window.values), covariance, window.values
-        )
+        origin = jnp.zeros_like(window.variance)
+        # the covariance does not depend on y, so one factor serves every series
+        log_density = jax.vmap(
+            lambda values: log_marginal_likelihood(origin, covariance, values)
+        )(window.values)
         # a padded row counts as a standard normal at zero
         empty = jnp.sum(~window.held)
-        return log_density + 0.5 * empty * jnp.log(2.0 * jnp.pi)
+        log_density = log_density + 0.5 * empty * jnp.log(2.0 * jnp.pi)
+        return jnp.where(window.given, log_density, 0.0)
 
     return jax.lax.map(of_one, padded)
 
@@ -323,12 +343,37 @@ def _minimised(
     return optx.minimise(cost, solver, first, max_steps=max_steps, throw=False)
 
 
-def _padded(windows: Sequence[PointObservations], *, centred: bool) -> _Windows:
-    """The valid points of each window, with rows that are not held at the end."""
+def _padded(
+    windows: Sequence[PointObservations],
+    values: Sequence[Float[ArrayLike, "_ _"]] | None,
+    *,
+    centred: bool,
+) -> tuple[_Windows, Bool[np.ndarray, "window series"]]:
+    """The valid points of each window, with rows that are not held at the end.
+
+    Beside them, which series are there, in NumPy so that it picks rows under ``jit``.
+    """
+    if values is None:
+        series = [np.asarray(each.values)[None] for each in windows]
+    else:
+        series = [np.asarray(each) for each in values]
+        shapes = [each.shape for each in series]
+        counts = [len(each.values) for each in windows]
+        if len(shapes) != len(counts) or any(
+            len(shape) != 2 or shape[1] != count
+            for shape, count in zip(shapes, counts, strict=True)
+        ):
+            raise ValueError(
+                f"values needs one array (series, point) per window, with {counts} "
+                f"points, and has the shapes {shapes}"
+            )
+    most = max(1, *(len(each) for each in series))
     rows = [np.flatnonzero(np.asarray(each.valid)) for each in windows]
     size = max(1, *(len(each) for each in rows))
 
-    def of_one(window: PointObservations, valid: np.ndarray) -> _Windows:
+    def of_one(
+        window: PointObservations, seen: np.ndarray, valid: np.ndarray
+    ) -> _Windows:
         points = np.column_stack([np.asarray(window.times), np.asarray(window.coords)])[
             valid
         ]
@@ -339,10 +384,12 @@ def _padded(windows: Sequence[PointObservations], *, centred: bool) -> _Windows:
         empty = size - len(valid)
         return _Windows(
             points=np.pad(points, ((0, empty), (0, 0))),
-            values=np.pad(np.asarray(window.values)[valid], (0, empty)),
+            values=np.pad(seen[:, valid], ((0, most - len(seen)), (0, empty))),
             variance=np.pad(std[valid] ** 2, (0, empty)),
             held=np.arange(size) < len(valid),
+            given=np.arange(most) < len(seen),
         )
 
-    each = [of_one(*pair) for pair in zip(windows, rows, strict=True)]
-    return jax.tree.map(lambda *leaves: jnp.asarray(np.stack(leaves)), *each)
+    each = [of_one(*parts) for parts in zip(windows, series, rows, strict=True)]
+    padded = jax.tree.map(lambda *leaves: jnp.asarray(np.stack(leaves)), *each)
+    return padded, np.stack([one.given for one in each])
