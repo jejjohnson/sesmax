@@ -64,10 +64,11 @@ def optimal_interpolation(
     group: int = 1,
     target_kernel: kl.AbstractKernel | None = None,
     slopes: Mapping[str, tuple[int, float]] | None = None,
+    values: Float[ArrayLike, "series point"] | None = None,
     return_variance: bool = False,
 ) -> (
-    Float[np.ndarray, "time target"]
-    | tuple[Float[np.ndarray, "time target"], Float[np.ndarray, "time target"]]
+    Float[np.ndarray, "*series time target"]
+    | tuple[Float[np.ndarray, "*series time target"], Float[np.ndarray, "time target"]]
 ):
     """Maps of a field of mean zero from the points near each time.
 
@@ -94,6 +95,15 @@ def optimal_interpolation(
     are derivatives of k and it needs no scale of its own. Give the currents as sets of
     points beside the heights, and `geostrophic_slopes` as ``slopes``. The maps are of
     the height. Take what the wind does to a drifter out first.
+
+    **Many months at the same points.** A twin experiment samples many simulated months
+    along the same passes. Give them as the rows of ``values``, Y, and one factor of
+    the covariance serves them all,
+
+        X̂ = Y (k(S, S) + σ_ε² I)⁻¹ k(S, s_*).
+
+    A month then costs two triangular solves, and the variance is the same for each.
+    The passes of real satellites move from month to month, so each needs its own call.
 
     **On a grid.** A Gaussian is a product over its coordinates. So the map of a sum of
     Gaussians on a grid takes one matrix per axis and no matrix of all the nodes by all
@@ -123,6 +133,9 @@ def optimal_interpolation(
         slopes: The observables that are a slope of the field, c ∂x/∂s_d, as the axis d
             of a place and the factor c. The kernel must be pointwise and have a slope,
             which a Matérn-1/2 does not.
+        values: Y, one series of values per row at all the points, set after set, in
+            place of the ``values`` of the observations. A point is there in every
+            series or, where it is not ``valid``, in none.
         return_variance: Whether to return the variance of the maps too,
 
                 var x(s_*) = k(s_*, s_*) − k(s_*, S) (k(S, S) + σ_ε² I)⁻¹ k(S, s_*).
@@ -132,12 +145,14 @@ def optimal_interpolation(
 
     Returns:
         The maps, one row per time; with ``return_variance``, the maps and their
-        variances.
+        variances. With ``values`` there is one such set of maps per series, and one
+        variance for all.
 
     Raises:
         ValueError: If ``group`` is not positive, the times do not increase, the
-            places and the points have different numbers of coordinates, or two sets
-            observe different things that ``slopes`` does not name.
+            places and the points have different numbers of coordinates, ``values``
+            does not have a column per point, or two sets observe different things
+            that ``slopes`` does not name.
         EquinoxRuntimeError: If a solve fails, as with two points at one place and
             time and no error.
 
@@ -175,7 +190,7 @@ def optimal_interpolation(
         raise ValueError(f"optimal_interpolation: group must be positive, not {group}")
     if np.any(np.diff(days) <= 0.0):
         raise ValueError("optimal_interpolation: the times must increase")
-    points, values, variance, kept, with_slopes = _joined(observations, slopes)
+    points, values, variance, kept, with_slopes = _joined(observations, slopes, values)
     target = kernel if target_kernel is None else target_kernel
     stationary = kernel.is_stationary and target.is_stationary
     axes, gaussians = None, None
@@ -220,8 +235,9 @@ def optimal_interpolation(
             axes = tuple(
                 axis - middle for axis, middle in zip(axes, centre[1:], strict=False)
             )
-    maps = np.zeros((len(days), len(targets)), dtype=points.dtype)
-    spread = np.zeros_like(maps)
+    shape = (len(days), len(targets))
+    maps = np.zeros((*values.shape[:-1], *shape), dtype=points.dtype)
+    spread = np.zeros(shape, dtype=points.dtype)
     row = 0
     for each, rows, some in zip(sets, padded, held, strict=True):
         sources, solution = points[rows], None
@@ -229,7 +245,7 @@ def optimal_interpolation(
             solution = solved(
                 kernel,
                 sources,
-                values[rows],
+                values[..., rows],
                 variance[rows],
                 jnp.asarray(some),
                 "optimal_interpolation",
@@ -237,11 +253,11 @@ def optimal_interpolation(
             )
         for offset, time in enumerate(clock[row : row + len(each)]):
             if solution is not None and gaussians is not None:
-                maps[row + offset] = _read_grid(
-                    gaussians, axes, time, sources, solution.alpha
-                ).ravel()
+                on_grid = _read_grid(gaussians, axes, time, sources, solution.alpha)
+                maps[..., row + offset, :] = einx.id("... y x -> ... (y x)", on_grid)
             elif solution is not None:
-                maps[row + offset] = _read(target, targets, time, sources, solution)
+                read = _read(target, targets, time, sources, solution)
+                maps[..., row + offset, :] = read
             if return_variance:
                 spread[row + offset] = _spread(
                     target, targets, time, sources, solution, jnp.asarray(some)
@@ -277,9 +293,10 @@ def geostrophic_slopes(
 def _joined(
     observations: PointObservations | Sequence[PointObservations],
     slopes: Mapping[str, tuple[int, float]] | None,
+    series: Float[ArrayLike, "series point"] | None = None,
 ) -> tuple[
     Float[Array, "point coord"],
-    Float[Array, " point"],
+    Float[Array, "*series point"],
     Float[Array, " point"],
     Bool[Array, " point"],
     bool,
@@ -288,13 +305,24 @@ def _joined(
 
     The last value says whether there is a slope among them. The points then have the
     column of `kernellib.derivative_inputs`, the coordinate that a row is the derivative
-    along, or −1. A value c ∂x/∂s is divided by c, and its error too.
+    along, or −1. A value c ∂x/∂s is divided by c, and its error too. ``series`` stands
+    in for the values, one row per series.
     """
     if isinstance(observations, PointObservations):
         observations = [observations]
+    observed = [each.values for each in observations]
+    if series is not None:
+        ends = np.cumsum([len(each) for each in observed])
+        many = jnp.asarray(series, jnp.result_type(*observed))
+        if many.ndim != 2 or len(many) == 0 or many.shape[1] != ends[-1]:
+            raise ValueError(
+                f"optimal_interpolation: values has the shape {many.shape}, and needs "
+                f"a row per series and a column for each of the {ends[-1]} points"
+            )
+        observed = jnp.split(many, ends[:-1], axis=1)
     named = {} if slopes is None else slopes
     sets, fields, with_slopes = [], [], False
-    for each in observations:
+    for each, seen in zip(observations, observed, strict=True):
         is_slope = isinstance(each.observable, str) and each.observable in named
         axis, factor = named[each.observable] if is_slope else (0, 1.0)
         if not is_slope and each.observable not in fields:
@@ -306,16 +334,17 @@ def _joined(
         along = (1 + axis,) if is_slope else ()
         rows = kl.derivative_inputs(rows, dims=along, values=not is_slope)
         std = jnp.broadcast_to(each.std, each.values.shape) / factor
-        sets.append((rows, each.values / factor, std**2, valid))
+        sets.append((rows, seen / factor, std**2, valid))
         with_slopes = with_slopes or is_slope
     if len(fields) > 1:
         raise ValueError(
             f"optimal_interpolation: the sets observe {fields}; one solve maps one "
             "field, and `slopes` names those that are slopes of it"
         )
-    points, values, variance, valid = (
-        jnp.concatenate(parts) for parts in zip(*sets, strict=True)
-    )
+    # the values may have a row per series, so the points are their last axis
+    each_points, each_values, *others = zip(*sets, strict=True)
+    points, values = jnp.concatenate(each_points), jnp.concatenate(each_values, axis=-1)
+    variance, valid = (jnp.concatenate(parts) for parts in others)
     if not with_slopes:
         points = points[:, :-1]
     return points, values, variance, valid, with_slopes
@@ -349,18 +378,27 @@ def observed_covariance(
 def solved(
     kernel: kl.AbstractKernel,
     sources: Float[Array, "source coord"],
-    values: Float[Array, " source"],
+    values: Float[Array, "*series source"],
     variance: Float[Array, " source"],
     held: Bool[Array, " source"],
     name: str,
     *,
     keep_factor: bool = False,
 ) -> PredictionCache:
-    """The solution of (K + σ_ε² I) c = y for ``name``, zero on the rows that pad."""
-    cache = build_prediction_cache(
-        observed_covariance(kernel.gram(sources), variance, held),
-        jnp.where(held, values, 0.0),
-    )
+    """The solution of (K + σ_ε² I) c = y for ``name``, zero on the rows that pad.
+
+    With a row of values per series, a column of c per series.
+    """
+    covariance = observed_covariance(kernel.gram(sources), variance, held)
+    seen = jnp.where(held, values, 0.0)
+    if seen.ndim == 1:
+        cache = build_prediction_cache(covariance, seen)
+    else:
+        # the covariance does not depend on y, so one factor serves every series
+        cache = eqx.filter_vmap(
+            lambda one: build_prediction_cache(covariance, one),
+            out_axes=PredictionCache(alpha=1, operator=None, factor=None),
+        )(seen)
     # without the N × N matrix, and its factor, which the mean does not need
     return PredictionCache(
         alpha=finite(cache.alpha, name),
@@ -385,9 +423,10 @@ def _read(
     time: ScalarLike,
     sources: Float[Array, "source coord"],
     solved: PredictionCache,
-) -> Float[Array, " target"]:
+) -> Float[Array, "*series target"]:
     """x̂ = K_*S c at one time."""
-    return predict_mean(solved, kernel(_at(time, places), sources))
+    read = predict_mean(solved, kernel(_at(time, places), sources))
+    return read if read.ndim == 1 else einx.id("target series -> series target", read)
 
 
 def _gaussians(
@@ -410,9 +449,13 @@ def _read_grid(
     axes: tuple[Float[Array, " y"], Float[Array, " x"]],
     time: ScalarLike,
     sources: Float[Array, "source coord"],
-    solution: Float[Array, " source"],
-) -> Float[Array, "y x"]:
+    solution: Float[Array, " source *columns"],
+) -> Float[Array, "*columns y x"]:
     """x̂ on the nodes of a grid at one time, under a sum of Gaussians."""
+    if solution.ndim == 2:
+        return jax.vmap(
+            lambda one: _read_grid(gaussians, axes, time, sources, one), in_axes=1
+        )(solution)
 
     def of_one(lengths: Float[Array, " coord"], variance: Array) -> Float[Array, "y x"]:
         # k_t(t, t_n), k_y(y_i, y_n) and k_x(x_j, x_n)

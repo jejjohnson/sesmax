@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import equinox as eqx
@@ -238,3 +239,98 @@ def test_fixed_patterns_give_the_fit_of_the_whole_kernel() -> None:
     np.testing.assert_allclose(found.log_evidence, plain.log_evidence, rtol=1e-8)
     for name in start:
         np.testing.assert_allclose(found.scales[name], plain.scales[name], atol=1e-6)
+
+
+def _months(seed: int, count: int, months: int) -> tuple[PointObservations, np.ndarray]:
+    """Many draws of the field at the points of one window, not all of which count."""
+    seen = _drawn(seed, count)
+    points = jnp.column_stack([seen.times, seen.coords])
+    gram = np.asarray(_two_scales(TRUTH).gram(points)) + 0.01**2 * np.eye(count)
+    draws = np.random.default_rng(seed).normal(size=(months, count))
+    values = draws @ np.linalg.cholesky(gram).T
+    valid = np.arange(count) % 9 != 0
+    # what an invalid point holds does not matter
+    values[:, ~valid] = np.nan
+    return eqx.tree_at(lambda each: each.valid, seen, jnp.asarray(valid)), values
+
+
+def _one_by_one(seen: PointObservations, values: np.ndarray) -> list[PointObservations]:
+    return [
+        eqx.tree_at(lambda each: each.values, seen, jnp.asarray(month))
+        for month in values
+    ]
+
+
+def test_the_evidence_of_many_series_is_that_of_each() -> None:
+    """In two windows with different numbers of points and series."""
+    first, second = _months(1, 40, 3), _months(2, 25, 5)
+    kernel = _two_scales(TRUTH)
+    together = log_evidence(
+        kernel, [first[0], second[0]], values=[first[1], second[1]], noise=1.3
+    )
+    alone = log_evidence(
+        kernel, [*_one_by_one(*first), *_one_by_one(*second)], noise=1.3
+    )
+    assert together.shape == (8,)
+    np.testing.assert_allclose(together, alone, rtol=1e-11)
+
+
+@pytest.mark.parametrize("separable", [False, True])
+def test_a_fit_to_many_series_is_that_to_one_window_each(separable: bool) -> None:
+    pattern = kl.RBF(lengthscale=2.0).select((1, 2))
+
+    def in_time(scales: Any) -> tuple[kl.AbstractKernel, ...]:
+        length, size = jnp.exp(scales["time"]), jnp.exp(2.0 * scales["size"])
+        return (kl.RBF(lengthscale=length, variance=size).select((0,)),)
+
+    parts = SeparableParts(patterns=(pattern,), in_time=in_time)
+    kernel_of = parts if separable else (lambda scales: pattern * in_time(scales)[0])
+    start = {"time": np.log(5.0), "size": np.log(0.07)}
+
+    def log_prior(scales: Any) -> Any:
+        return -0.5 * sum((scales[name] - start[name]) ** 2 for name in start)
+
+    seen, values = _months(3, 40, 4)
+    settings = {"log_prior": log_prior, "fit_noise": False}
+    together = fit_covariance(kernel_of, start, [seen], values=[values], **settings)
+    alone = fit_covariance(kernel_of, start, _one_by_one(seen, values), **settings)
+    assert together.converged and alone.converged
+    for name in start:
+        np.testing.assert_allclose(together.scales[name], alone.scales[name], atol=1e-6)
+        assert abs(float(together.scales[name]) - start[name]) > 0.05
+    np.testing.assert_allclose(together.log_evidence, alone.log_evidence, rtol=1e-8)
+
+
+def test_the_series_must_fit_the_windows() -> None:
+    seen, values = _months(1, 20, 2)
+    for wrong in ([values, values], [values[:, 1:]], [values[0]]):
+        with pytest.raises(ValueError, match="one array"):
+            log_evidence(_two_scales(TRUTH), [seen], values=wrong)
+
+
+@pytest.mark.parametrize("many", [False, True])
+def test_the_evidence_and_its_gradient_compile(many: bool) -> None:
+    first, second = _months(1, 20, 3), _months(2, 15, 2)
+    sets = [first[0], second[0]]
+    values = [first[1], second[1]] if many else None
+
+    def total(noise: Any) -> Any:
+        kernel = _two_scales(TRUTH)
+        return jnp.sum(log_evidence(kernel, sets, values=values, noise=noise))
+
+    expected, slope = jax.value_and_grad(total)(1.2)
+    found, compiled = jax.jit(jax.value_and_grad(total))(1.2)
+    np.testing.assert_allclose(found, expected, rtol=1e-10)
+    np.testing.assert_allclose(compiled, slope, rtol=1e-10)
+
+
+def test_the_evidence_of_many_series_takes_one_factor() -> None:
+    seen, values = _months(1, 20, 6)
+    program = jax.make_jaxpr(
+        lambda noise: log_evidence(
+            _two_scales(TRUTH), [seen], values=[values], noise=noise
+        )
+    )(1.0)
+    shapes = re.findall(r":f64\[([\d,]+)\] = cholesky\b", str(program))
+    # a matrix of the valid points, not one per series
+    assert set(shapes) == {"17,17"}
