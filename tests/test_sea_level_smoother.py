@@ -30,7 +30,7 @@ def _float64() -> Any:
         yield
 
 
-def _around(beta: float, land: np.ndarray | None = None) -> Any:
+def _around(beta: float, land: np.ndarray | None = None, **changes: Any) -> Any:
     """From maps and the steps in a block to QG on a box of 600 km."""
 
     def model(maps: Any, substeps: int) -> SeaLevelQG:
@@ -45,9 +45,27 @@ def _around(beta: float, land: np.ndarray | None = None) -> Any:
             coriolis_gradient=beta,
             mask=None if land is None else Mask2D.from_mask(~land),
             substeps=substeps,
+            **changes,
         )
 
     return model
+
+
+def _two_eddies(y: np.ndarray, x: np.ndarray) -> np.ndarray:
+    """Two eddies, which turn around each other."""
+    return sum(
+        0.5 * np.exp(-((x - east) ** 2 + (y - 3e5) ** 2) / 7e4**2)
+        for east in (2.4e5, 3.6e5)
+    )
+
+
+def _run(model: SeaLevelQG, level: np.ndarray) -> np.ndarray:
+    """The sea level at the start of every block."""
+    step = jax.jit(lambda level: model.step(SeaLevelQGState(level), BLOCK).sea_level)
+    levels = [level]
+    for _ in range(4 * DAYS):
+        levels.append(np.asarray(step(levels[-1])))
+    return np.stack(levels)
 
 
 @pytest.mark.slow
@@ -58,20 +76,13 @@ def test_the_flow_lowers_the_error_of_the_maps_even_without_beta(coast: bool) ->
     land = (y > 4.2e5) & (x < 2.5e5) if coast else None
     around = _around(BETA, land)
 
-    # --- a truth: two eddies that turn around each other ---
+    # --- a truth ---
     still = np.zeros((DAYS + 1, *y.shape))
-    level = sum(
-        0.5 * np.exp(-((x - east) ** 2 + (y - 3e5) ** 2) / 7e4**2)
-        for east in (2.4e5, 3.6e5)
-    )
+    level = _two_eddies(y, x)
     model = around(still, 12)
     if coast:
         level = np.where(land, 0.0, level)
-    step = jax.jit(lambda level: model.step(SeaLevelQGState(level), BLOCK).sea_level)
-    truth = [level]
-    for _ in range(4 * DAYS):
-        truth.append(np.asarray(step(truth[-1])))
-    truth = np.stack(truth)
+    truth = _run(model, level)
 
     # --- a few points at the starts of blocks and on nodes ---
     rng = np.random.default_rng(0)
@@ -110,3 +121,50 @@ def test_the_flow_lowers_the_error_of_the_maps_even_without_beta(coast: bool) ->
     # the fit does not know that f varies
     carried, still_water = error(_around(0.0, land)), error(None)
     assert carried < 0.85 * still_water
+
+
+@pytest.mark.slow
+def test_the_points_choose_the_deformation_radius_of_the_ocean_they_come_from() -> None:
+    speed = 2.7  # m/s, a radius c / f₀ of 30 km
+    still = np.zeros((DAYS + 1, 26, 26))
+    model = _around(BETA, wave_speed=speed)(still, 12)
+    y, x = np.meshgrid(*model.domain.coords_axis, indexing="ij")
+    truth = _run(model, _two_eddies(y, x))
+
+    rng = np.random.default_rng(0)
+    block = rng.integers(0, len(truth), 400)
+    row, column = rng.integers(5, 19, (2, 400))
+    seen = PointObservations(
+        values=jnp.asarray(truth[block, row, column] + 0.005 * rng.normal(size=400)),
+        std=0.005,
+        coords=jnp.asarray(np.column_stack([y[row, 0], x[0, column]])),
+        times=jnp.asarray(BLOCK * block),
+        valid=jnp.ones(400, dtype=bool),
+        observable="ssh",
+    )
+    sines = box_sines(*model.domain.coords_axis, shortest=9e4)
+
+    def fit(model_around: Any, first_maps: Any) -> Any:
+        return flow_smoother(
+            model_around,
+            seen,
+            sines,
+            first_maps,
+            # what the model gets wrong lasts. Where it changes in days, it explains
+            # the points as well as the flow does, and they no longer tell the radii
+            # apart
+            [(kl.RBF(lengthscale=jnp.array([5e4, 5e4]), variance=0.02), 20.0 * DAY)],
+            state_of=SeaLevelQGState,
+            dt=BLOCK,
+            # around the same maps for every radius, which makes the evidence fair
+            repeats=0,
+            fade=8e4,
+        )
+
+    first = fit(None, jnp.asarray(still)).on_nodes()
+    half, right, twice = (
+        float(fit(_around(BETA, wave_speed=c), first).log_evidence)
+        for c in (0.5 * speed, speed, 2.0 * speed)
+    )
+    # it leads by 20 or more with each of three draws of the points
+    assert right > max(half, twice) + 10.0
