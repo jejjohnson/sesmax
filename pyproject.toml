@@ -17,7 +17,7 @@ members = ["packages/*"]
 [tool.uv]
 # filterax, argminax v0.1.3 and kernellib pin the gaussx packages at
 # gaussx-v0.10.0, and vardax v0.5.2 needs gaussx-infer >= 0.11.1: force one tag,
-# gaussx-infer-v0.11.2, across the graph. filterax is on 0.11 from v0.0.10, the
+# gaussx-linalg-v0.11.2, across the graph. filterax is on 0.11 from v0.0.10, the
 # first that takes its tapers and distances from kernellib and geophysix and not
 # from gaussx-infer, which dropped them in 0.11.0. vardax v0.5.2 pins
 # pipekit at pipekit-train-v0.3.3, and
@@ -26,17 +26,17 @@ members = ["packages/*"]
 # imports: force sesmax-core's one tag, pipekit-ops-v0.4.2, everywhere (bump
 # these with packages/sesmax-core/pyproject.toml).
 override-dependencies = [
-    # Every gaussx package at the one tag gaussx-infer-v0.11.2 (gaussx-linalg
-    # 0.11.1, gaussx-sketch 0.10.0). The one-package ``gaussx`` stays as the thin re-exporter, for the dependencies below
+    # Every gaussx package at the one tag gaussx-linalg-v0.11.2 (gaussx-linalg
+    # 0.11.2, gaussx-infer 0.11.3, gaussx-sketch 0.10.0). The one-package ``gaussx`` stays as the thin re-exporter, for the dependencies below
     # that still declare it.
-    "gaussx-sketch @ git+https://github.com/jejjohnson/gaussx@gaussx-infer-v0.11.2#subdirectory=packages/gaussx-sketch",
-    "gaussx-linalg @ git+https://github.com/jejjohnson/gaussx@gaussx-infer-v0.11.2#subdirectory=packages/gaussx-linalg",
-    "gaussx-infer @ git+https://github.com/jejjohnson/gaussx@gaussx-infer-v0.11.2#subdirectory=packages/gaussx-infer",
-    "gaussx @ git+https://github.com/jejjohnson/gaussx@gaussx-infer-v0.11.2#subdirectory=packages/gaussx",
+    "gaussx-sketch @ git+https://github.com/jejjohnson/gaussx@gaussx-linalg-v0.11.2#subdirectory=packages/gaussx-sketch",
+    "gaussx-linalg @ git+https://github.com/jejjohnson/gaussx@gaussx-linalg-v0.11.2#subdirectory=packages/gaussx-linalg",
+    "gaussx-infer @ git+https://github.com/jejjohnson/gaussx@gaussx-linalg-v0.11.2#subdirectory=packages/gaussx-infer",
+    "gaussx @ git+https://github.com/jejjohnson/gaussx@gaussx-linalg-v0.11.2#subdirectory=packages/gaussx",
     # diagnostix 0.0.12 sources gridax at gridax-v0.4.3; hold sesmax's tag.
     "gridax[jax,pipekit] @ git+https://github.com/jejjohnson/gridax@gridax-v0.4.10#subdirectory=packages/gridax",
-    # filterax v0.0.10 pins kernellib v0.0.24; hold sesmax-param's v0.0.25.
-    "kernellib @ git+https://github.com/jejjohnson/kernellib@v0.0.25",
+    # filterax v0.0.10 pins kernellib v0.0.24; hold sesmax-param's v0.0.27.
+    "kernellib @ git+https://github.com/jejjohnson/kernellib@v0.0.27",
     # vardax v0.5.2 sources argminax at v0.1.1; hold sesmax-experiment's v0.1.3.
     "argminax @ git+https://github.com/jejjohnson/argminax@v0.1.3",
     # vardax v0.5.2 sources diagnostix at v0.0.11; hold sesmax's v0.0.12.

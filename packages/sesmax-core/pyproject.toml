@@ -39,8 +39,8 @@ dependencies = [
     # (``gauss_flows_maps.reparam.Reparametrised``).
     "gauss-flows-maps @ git+https://github.com/jejjohnson/gauss_flows.git@gauss-flows-maps-v0.2.1#subdirectory=packages/gauss-flows-maps",
     # The CG and known-value solves of the elliptic inversions (``sesmax_core.gfd``).
-    # Every gaussx package at the one tag gaussx-infer-v0.11.2.
-    "gaussx-linalg @ git+https://github.com/jejjohnson/gaussx@gaussx-infer-v0.11.2#subdirectory=packages/gaussx-linalg",
+    # Every gaussx package at the one tag gaussx-linalg-v0.11.2.
+    "gaussx-linalg @ git+https://github.com/jejjohnson/gaussx@gaussx-linalg-v0.11.2#subdirectory=packages/gaussx-linalg",
     # The grids, masks and C-grid operators every grid-based model is written
     # on, with gridax.solvers (the ``jax`` extra: masked operators, multigrid,
     # capacitance) and gridax.pipekit (the ``pipekit`` extra: the diagnostic
