@@ -61,7 +61,7 @@ model = PeriodicBaroclinicQG.create(
 state = model.state_of(psi)  # ψ of each layer, (2, 128, 128), in m²/s
 ```
 
-The state is a `BaroclinicQGState` on the nodes, without a ghost ring. Derivatives and the inversion are spectral, and the products are dealiased with the 2/3 rule, so with no friction and no current the energy and the enstrophy change only by the error of the time step. Everything that the model shows, in `diagnose` and in its [observables](ocean_observables.md), is the departure: add $U_k$ to a velocity, and $-f_0 U_1 y / g$ to a sea level, for the whole flow.
+The state is a `BaroclinicQGState` on the nodes, without a ghost ring. Derivatives and the inversion are spectral, and the products are dealiased with the 2/3 rule, so with no friction and no current the energy and the enstrophy $\frac{1}{2} \sum_k H_k \int q_k^2 \, \mathrm{d}A$ change only by the error of the time step. The enstrophy of a single layer holds only for $\beta = 0$, because β exchanges it between the layers; so does `total_enstrophy` of `diagnose`, a sum without the depths. Everything that the model shows, in `diagnose` and in its [observables](ocean_observables.md), is the departure: add $U_k$ to a velocity, and $-f_0 U_1 y / g$ to a sea level, for the whole flow.
 
 `nonlinear=False` leaves out $J(\psi_k, q_k)$. Each wavenumber then steps on its own, by the matrix that a covariance of linear quasi-geostrophic waves takes.
 

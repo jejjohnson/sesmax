@@ -15,6 +15,7 @@ import einx
 import equinox as eqx
 import jax
 import jax.numpy as jnp
+import paramax
 from jaxtyping import Array, ArrayLike, Float, PyTree
 from spectraldiffx import FourierGrid2D, SpectralDerivative2D, SpectralHelmholtzSolver2D
 
@@ -33,6 +34,7 @@ from sesmax_ocean._src.qg.baroclinic import (
     BaroclinicQGPhysConsts,
     BaroclinicQGState,
 )
+from sesmax_ocean._src.qg.open_edges import _layered
 from sesmax_ocean._src.terms import LateralViscosity, SumOfTerms, VorticityDrag
 from sesmax_param.parameterizations import RayleighRelaxation
 
@@ -80,7 +82,8 @@ class PeriodicBaroclinicQG(SumOfTerms):
     derivatives and the inversion are those of the Fourier series, and a product drops
     the waves it cannot hold (the 2/3 rule), so does ``apply_boundary_conditions``. With
     no friction and no background the energy −½ Σₖ Hₖ ∫ ψₖ qₖ dA and the enstrophy
-    ½ ∫ qₖ² dA of each layer change only by the error of the time step.
+    ½ Σₖ Hₖ ∫ qₖ² dA change only by the error of the time step. The enstrophy of one
+    layer, and the sum without Hₖ that ``diagnose`` gives, hold for β = 0 only.
 
     Algorithm:
         1. Project q on the vertical modes.
@@ -189,14 +192,14 @@ class PeriodicBaroclinicQG(SumOfTerms):
             raise ConfigurationError(
                 f"len(H) ({num_layers}) and len(g_prime) ({len(g_prime)}) must be equal"
             )
-        current = (
-            jnp.zeros(num_layers)
-            if background_current is None
-            else jnp.asarray(background_current, float)
+        current = as_parameter(
+            jnp.zeros(num_layers) if background_current is None else background_current
         )
-        if current.shape != (num_layers,):
+        # a constrained parameter has its shape once it is unwrapped
+        shape = jnp.shape(paramax.unwrap(current))
+        if shape != (num_layers,):
             raise ConfigurationError(
-                f"background_current has the shape {current.shape}, not ({num_layers},)"
+                f"background_current has the shape {shape}, not ({num_layers},)"
             )
         strat = StratificationProfile.from_layers(H=list(H), g_prime=list(g_prime))
         return cls(
@@ -226,10 +229,21 @@ class PeriodicBaroclinicQG(SumOfTerms):
     @property
     def background_gradient(self) -> Float[Array, " layer"]:
         """Γ = β + f₀² A U, the northward gradient of the background's vorticity."""
-        current = self.modal.to_modal(self.params.background_current)
-        # f₀² A U
-        stretching = self.modal.to_layer(self.helmholtz_lambdas * current)
-        return self.consts.coriolis_gradient + stretching
+        model = paramax.unwrap(self)
+        # Γ = β + f₀² A U
+        stretching = model._stretching(model.params.background_current)
+        return model.consts.coriolis_gradient + stretching
+
+    def _stretching(
+        self, field: Float[Array, "layer ..."]
+    ) -> Float[Array, "layer ..."]:
+        """f₀² A x, through the vertical modes, as the inversion has it."""
+        stretched = einx.multiply(
+            "mode, mode ... -> mode ...",
+            self.helmholtz_lambdas,
+            self.modal.to_modal(field),
+        )
+        return self.modal.to_layer(stretched)
 
     @property
     def _calculus(self) -> SpectralDerivative2D:
@@ -276,24 +290,14 @@ class PeriodicBaroclinicQG(SumOfTerms):
             >>> float(jnp.abs(rest.potential_vorticity).max())
             0.0
         """
-        psi = jnp.asarray(streamfunction)
+        model = paramax.unwrap(self)
         shape = (self.consts.num_layers, self.grid.Ny, self.grid.Nx)
-        if psi.shape != shape:
-            raise ConfigurationError(
-                f"streamfunction has the shape {psi.shape}, not {shape}"
-            )
+        psi = _layered("streamfunction", streamfunction, shape)
         mean = einx.mean("layer [y x] -> layer", psi)
         departure = einx.subtract("layer y x, layer -> layer y x", psi, mean)
-        # f₀² A ψ
-        stretching = self.modal.to_layer(
-            einx.multiply(
-                "mode, mode y x -> mode y x",
-                self.helmholtz_lambdas,
-                self.modal.to_modal(departure),
-            )
-        )
         # q = (∇² − f₀² A) ψ
-        vorticity = jax.vmap(self._calculus.laplacian)(departure) - stretching
+        relative = jax.vmap(self._calculus.laplacian)(departure)
+        vorticity = relative - model._stretching(departure)
         return BaroclinicQGState(potential_vorticity=vorticity)
 
     @property

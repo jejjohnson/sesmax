@@ -10,6 +10,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+from gauss_flows_maps.reparam import Reparametrised
 
 from sesmax_ocean.errors import ConfigurationError
 from sesmax_ocean.observables import ocean_observables
@@ -33,7 +34,7 @@ def _float64() -> Any:
         yield
 
 
-def _model(current: tuple[float, ...] | None = None, **kw: Any) -> PeriodicBaroclinicQG:
+def _model(current: Any = None, **kw: Any) -> PeriodicBaroclinicQG:
     settings = {"coriolis_parameter": F0, "coriolis_gradient": BETA, **BOX, **kw}
     return PeriodicBaroclinicQG.create(
         H=H, g_prime=G_PRIME, background_current=current, **settings
@@ -208,29 +209,45 @@ def test_nothing_grows_below_the_critical_shear() -> None:
     assert above.real.max() > 1e-3 * np.abs(above).max()
 
 
-def test_energy_and_enstrophy_hold_to_the_time_step() -> None:
-    model = _model()
+@pytest.mark.parametrize("beta", [0.0, BETA])
+def test_energy_and_enstrophy_hold_to_the_time_step(beta: float) -> None:
+    """Σₖ Hₖ of each for any β, and the enstrophy of a single layer without β."""
+    model = _model(coriolis_gradient=beta)
     psi = _flow()
 
     def invariants(state: Any) -> np.ndarray:
-        q = state.potential_vorticity
-        flow = model.diagnose(state).streamfunction
-        energy = -0.5 * np.sum(np.array(H)[:, None, None] * np.asarray(flow * q))
-        return np.array([energy, *np.sum(np.asarray(q) ** 2, axis=(1, 2))])
+        q = np.asarray(state.potential_vorticity)
+        flow = np.asarray(model.diagnose(state).streamfunction)
+        energy = np.array(H) @ np.sum(flow * q, axis=(1, 2))
+        enstrophy = np.sum(q**2, axis=(1, 2))
+        single = enstrophy if beta == 0.0 else []
+        return np.array([energy, np.array(H) @ enstrophy, *single])
 
-    still = eqx.tree_at(lambda m: m.consts.coriolis_gradient, model, jnp.asarray(0.0))
-    start = invariants(still.apply_boundary_conditions(still.state_of(psi)))
-    moved = _run(still, psi, 10.0, 80)
-    before = still.state_of(psi).potential_vorticity
-    change = np.abs(np.asarray(moved.potential_vorticity - before)).max()
-    assert change > 0.3 * np.abs(np.asarray(before)).max()
-    drifts = [
-        np.abs(invariants(_run(still, psi, 10.0, steps)) / start - 1).max()
-        for steps in (80, 160)
-    ]
+    before = model.state_of(psi)
+    start = invariants(model.apply_boundary_conditions(before))
+    ends = [_run(model, psi, 10.0, steps) for steps in (80, 160)]
+    change = ends[0].potential_vorticity - before.potential_vorticity
+    assert jnp.abs(change).max() > 0.3 * jnp.abs(before.potential_vorticity).max()
+    drifts = [np.abs(invariants(end) / start - 1).max() for end in ends]
     # the steps are of order 5, so half the step leaves at most 1/16 of the drift
     assert drifts[0] < 1e-4
     assert drifts[1] < drifts[0] / 16
+
+
+def test_a_constrained_parameter_works_as_its_value() -> None:
+    current = Reparametrised("softplus").parameter(jnp.array([0.25, 0.1]))
+    constrained, plain = _model(current), _model((0.25, 0.1))
+    np.testing.assert_allclose(
+        constrained.background_gradient, plain.background_gradient, rtol=1e-12
+    )
+    f0 = Reparametrised("softplus").parameter(jnp.asarray(F0))
+    constrained = eqx.tree_at(lambda m: m.consts.coriolis_parameter, constrained, f0)
+    state, expected = constrained.state_of(_flow()), plain.state_of(_flow())
+    np.testing.assert_allclose(
+        constrained.vector_field(0.0, state).potential_vorticity,
+        plain.vector_field(0.0, expected).potential_vorticity,
+        atol=1e-18,
+    )
 
 
 def test_a_shifted_start_gives_a_shifted_run() -> None:
