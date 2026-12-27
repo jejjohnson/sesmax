@@ -102,4 +102,57 @@ The sizes and lifetimes are placeholders. The speed is a prior and not a constan
 
 On a made-up band of 8000 km with both waves and eddies, seen along the tracks of one satellite, the RMS error of the maps was 1.7 cm with the waves, whose settings were off by a tenth to a half, and 1.9 cm with the best broad scale and drift that a fit found in their place. It has not been tried on real tracks. A Kelvin wave crosses 4700 km in 21 days, so take a band as long as the basin, a `reach` of weeks and double precision.
 
+## Rossby waves away from the equator
+
+An eddy that keeps its place while it fades is the usual covariance. Linear theory says that it moves west instead, and that its long waves move faster than its short ones. `rossby_wave_covariance` takes any covariance in space, splits it into the waves of a periodic box, and moves each at its own speed:
+
+$$
+\omega(\kappa) = u \cdot \kappa - \frac{\beta\, \kappa_\text{lon}}{\lVert \kappa \rVert^2 + L_d^{-2}} .
+$$
+
+At 15° of latitude, where the deformation radius $L_d$ is about 60 km, in km and days:
+
+```python
+import jax.numpy as jnp
+import kernellib as kl
+from sesmax_experiment.mapping import optimal_interpolation
+from sesmax_param import rossby_wave_covariance
+
+waves = rossby_wave_covariance(
+    kl.RBF(lengthscale=80.0, variance=0.1**2),  # in space
+    kl.RBF(lengthscale=60.0),  # in time: how long a wave lasts
+    deformation_radius=60.0,
+    coriolis_gradient=1.9e-3,  # beta, 1/(km day)
+    box=1500.0,  # larger than the region, since the waves repeat after it
+    shortest=125.0,
+)
+maps = optimal_interpolation(tracks, waves, places, days, reach=30.0)
+```
+
+On a made-up ocean of such waves, 10 cm tall and seen at 300 points with an error of 1 cm, the expected error of the map was 0.9 cm with this covariance, 1.0 cm with the best single drift to the west and 1.3 cm with a covariance that stands still. This checks the maths only, since the ocean came from the same equations. It has not been tried on real tracks. At 15° a wave of 400 km moves by 3.6 km per day. In the Gulf Stream $L_d$ is 24.5 km, the same wave moves by 0.8 km per day, and the term does not matter.
+
+## Internal tides beside the eddies
+
+A pass sees eddies and internal tides at once. If the covariance knows eddies only, the tide goes into their map. `inertia_gravity_covariance` is the covariance of waves of one period. Shallow water ties the period to a wavelength, so the wavenumbers lie near a ring, at 162 km for the lunar tide with the numbers below:
+
+```python
+from sesmax_param import inertia_gravity_covariance
+
+eddies = kl.RBF(lengthscale=jnp.array([15.0, 80.0, 80.0]), variance=0.06**2)
+tide = inertia_gravity_covariance(
+    wave_speed=2.7 * 86.4,  # c, km/day
+    coriolis_parameter=9.4e-5 * 86400.0,  # f0, 1/day
+    period=12.42 / 24.0,
+    std=0.03,
+    spread=0.03,  # the width of the ring over its radius
+    lifetime=15.0,
+    box=3000.0,  # the waves repeat after it, and go 173 km per day
+)
+only_eddies = optimal_interpolation(
+    tracks, eddies + tide, places, days, reach=21.0, target_kernel=eddies
+)
+```
+
+The times must keep their hours, since the tide turns almost twice a day. A wide ring holds many frequencies, which lose their common phase within days whatever `lifetime` is, so fit the two together. A box that is too small lets the tide come back from its other side, and the cost grows with its square. On made-up eddies of 6 cm and a tide of 3 cm in a box of 8000 km, seen at 300 points, the expected error of the eddy map was 1.7 cm with this term, 2.0 cm with the tide as noise without a pattern and 2.5 cm with the tide ignored. This too checks the maths and not the ocean: real tides bend around eddies and lose their phase.
+
 ::: sesmax_param.covariance

@@ -30,14 +30,14 @@ dependencies = [
     # The spatial and temporal bases of the forcing bank.
     "functax[jax] @ git+https://github.com/jejjohnson/functax@v0.0.21",
     # The kernels that the covariance of the wave packets is made of.
-    "kernellib @ git+https://github.com/jejjohnson/kernellib@v0.0.25",
+    "kernellib @ git+https://github.com/jejjohnson/kernellib@v0.0.27",
     # The grids, interpolation and stencils of the wind-stress operators.
     "gridax[jax,pipekit] @ git+https://github.com/jejjohnson/gridax@gridax-v0.4.10#subdirectory=packages/gridax",
     # The reference density the wind-stress operators default to.
     "geophysix @ git+https://github.com/jejjohnson/geophysix@v0.0.14",
     # The Gaussian priors and the linear solves of the bases.
-    # Every gaussx package at the one tag gaussx-infer-v0.11.2.
-    "gaussx-infer @ git+https://github.com/jejjohnson/gaussx@gaussx-infer-v0.11.2#subdirectory=packages/gaussx-infer",
+    # Every gaussx package at the one tag gaussx-linalg-v0.11.2.
+    "gaussx-infer @ git+https://github.com/jejjohnson/gaussx@gaussx-linalg-v0.11.2#subdirectory=packages/gaussx-infer",
     "lineax>=0.1.1",
     # The non-negative least squares of the packet statistics.
     "scipy>=1.14",
