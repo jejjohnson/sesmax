@@ -37,6 +37,34 @@ Three scripts of `packages/sesmax-ocean/scripts/` use it for a hindcast of the G
 
 Persistence is the first map unchanged, the trend carries on the change of the last two days with a decay of two days, and the fade relaxes the first map to the mean of many years in 30 days. From one day the model beats persistence by 2 to 6 % until day 45, and adds up to 3 % to the fade. The fit improves the first ten days a little, by about 3 % at day 5, and makes the forecast worse after day 15. The gain on the four tuning starts was larger, so do not judge the fit on those. Up to day 5 the trend beats every model. Part of that is the maps themselves: each is an analysis that has seen the satellite passes of the days after it, so a real forecast would do worse at first. Cells of 10 km gave the same ratios on eight starts of 2019.
 
+## A box that wraps around
+
+`PeriodicBaroclinicQG` is the layered model without walls: what leaves the box in the east comes back in the west, and the same north and south. Each layer $k$ has a steady current $U_k$ to the east, and the state is the departure from it, so it wraps around although the current's streamfunction $-U_k y$ does not. It is the usual box for eddies that feed on a sheared current, with statistics that are the same everywhere. With $\mathbf{q} = (\nabla^2 - f_0^2 \mathbf{A}) \boldsymbol{\psi}$,
+
+$$
+\partial_t q_k = -J(\psi_k, q_k) - U_k \partial_x q_k - \Gamma_k \partial_x \psi_k - \delta_{kK} \kappa \nabla^2 \psi_K - r q_k + \nu \nabla^2 q_k - \nu_4 \nabla^4 q_k,
+\qquad \boldsymbol{\Gamma} = \beta \mathbf{1} + f_0^2 \mathbf{A} \mathbf{U} .
+$$
+
+```python
+from sesmax_ocean.qg import PeriodicBaroclinicQG
+
+# the Gulf Stream's shear in two layers: eddies grow on it
+model = PeriodicBaroclinicQG.create(
+    nx=128, ny=128, Lx=1.024e6, Ly=1.024e6,
+    H=(500.0, 4000.0),
+    g_prime=(9.81, 0.018),
+    background_current=(0.25, 0.0),  # m/s
+    bottom_drag=1.0e-7,
+    hyperviscosity=1.0e10,
+)
+state = model.state_of(psi)  # ψ of each layer, (2, 128, 128), in m²/s
+```
+
+The state is a `BaroclinicQGState` on the nodes, without a ghost ring. Derivatives and the inversion are spectral, and the products are dealiased with the 2/3 rule, so with no friction and no current the energy and the enstrophy change only by the error of the time step. Everything that the model shows, in `diagnose` and in its [observables](ocean_observables.md), is the departure: add $U_k$ to a velocity, and $-f_0 U_1 y / g$ to a sea level, for the whole flow.
+
+`nonlinear=False` leaves out $J(\psi_k, q_k)$. Each wavenumber then steps on its own, by the matrix that a covariance of linear quasi-geostrophic waves takes.
+
 ## The sea level, in blocks
 
 `SeaLevelQG` is the forward model of a reduced-order 4D-Var of altimetry, as in Le Guillou et al. Its state is the sea level $\eta$ of a one-layer QG, what an altimeter sees. A step is a block of a few hours: the open model above carries $\psi = g \eta / f_0$ around the map of the start of the block, and then a flux is added,

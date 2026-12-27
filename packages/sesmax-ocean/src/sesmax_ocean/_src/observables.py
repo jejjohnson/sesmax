@@ -8,7 +8,7 @@ import einx
 import jax.numpy as jnp
 import paramax
 from geophysix.constants import STANDARD
-from gridax import CField, ssh_to_streamfn
+from gridax import CartesianCGrid2D, CField, ssh_to_streamfn
 from jaxtyping import Array, Float, PyTree
 
 from sesmax_core import Model
@@ -16,6 +16,7 @@ from sesmax_core.component import Observable
 from sesmax_core.fields import values
 from sesmax_ocean._src.qg.baroclinic import BaroclinicQG
 from sesmax_ocean._src.qg.barotropic import BarotropicQG
+from sesmax_ocean._src.qg.periodic import PeriodicBaroclinicQG
 from sesmax_ocean._src.qg.reparameterized import ReparameterizedQG
 from sesmax_ocean._src.qg.sea_level import SeaLevelQG
 from sesmax_ocean._src.spherical.qg import SphericalQG
@@ -172,6 +173,39 @@ def _sea_level(model: SeaLevelQG) -> dict[str, Callable[[PyTree], CField]]:
     }
 
 
+def _periodic(model: PeriodicBaroclinicQG) -> dict[str, Observable]:
+    """η = f₀ ψ₁ / g, u and v at the nodes, with the first row and column once more.
+
+    So a point between the last node and the end of the box, where it starts again, has
+    a value on each side.
+    """
+    unwrapped = paramax.unwrap(model)
+    box = unwrapped.grid
+
+    def wrapped(name: str, factor: Float[Array, ""] | float) -> Read:
+        def read(state: PyTree) -> Float[Array, "y x"]:
+            top = getattr(unwrapped.diagnose(state), name)[0]
+            return factor * jnp.pad(top, ((0, 1), (0, 1)), "wrap")
+
+        return read
+
+    # the T-points of a C-grid with its ghost ring: the nodes 0 … N, from x = 0 to L
+    nodes = CartesianCGrid2D.from_interior(
+        box.Nx - 1, box.Ny - 1, box.Lx - box.dx, box.Ly - box.dy
+    )
+    # η = f₀ ψ₁ / g
+    height = unwrapped.consts.coriolis_parameter / unwrapped.strat.g_prime[0]
+    reads = {
+        "ssh": wrapped("streamfunction", height),
+        "u": wrapped("zonal_velocity", 1.0),
+        "v": wrapped("meridional_velocity", 1.0),
+    }
+    return {
+        name: Observable(read=_located(read, "T"), grid=nodes)
+        for name, read in reads.items()
+    }
+
+
 def ocean_observables(model: Model | SeaLevelQG) -> dict[str, Observable]:
     """What an ocean model shows: sea-surface height and surface velocity.
 
@@ -195,7 +229,9 @@ def ocean_observables(model: Model | SeaLevelQG) -> dict[str, Observable]:
     velocities sit where ``diagnose`` puts them: u from a y-difference of ψ at V,
     v from an x-difference at U; the spherical ones at U and V. `SeaLevelQG` has the
     height as its state, and its velocities are the slopes of it, placed as in the
-    other Cartesian QG models.
+    other Cartesian QG models. `PeriodicBaroclinicQG` shows its departure from the
+    background current, all three at its nodes, up to the far edges where the box
+    starts again.
 
     Args:
         model: The model. One that is not the ocean's, or runs on a mesh, shows
@@ -235,6 +271,8 @@ def ocean_observables(model: Model | SeaLevelQG) -> dict[str, Observable]:
         >>> ocean_observables(LinearShallowWater2D.create(nx=4, ny=4))
         {}
     """
+    if isinstance(model, PeriodicBaroclinicQG):
+        return _periodic(model)
     if isinstance(model, BarotropicQG | BaroclinicQG | SphericalQG):
         reads = _quasi_geostrophic(model)
     elif isinstance(model, _SHALLOW_WATER):
