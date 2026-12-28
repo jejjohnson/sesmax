@@ -129,7 +129,9 @@ waves = rossby_wave_covariance(
 maps = optimal_interpolation(tracks, waves, places, days, reach=30.0)
 ```
 
-On a made-up ocean of such waves, 10 cm tall and seen at 300 points with an error of 1 cm, the expected error of the map was 0.9 cm with this covariance, 1.0 cm with the best single drift to the west and 1.3 cm with a covariance that stands still. This checks the maths only, since the ocean came from the same equations. It has not been tried on real tracks. At 15° a wave of 400 km moves by 3.6 km per day. In the Gulf Stream $L_d$ is 24.5 km, the same wave moves by 0.8 km per day, and the term does not matter.
+On a made-up ocean of such waves, 10 cm tall and seen at 300 points with an error of 1 cm, the expected error of the map was 0.9 cm with this covariance, 1.0 cm with the best single drift to the west and 1.3 cm with a covariance that stands still. This checks the maths only, since the ocean came from the same equations. At 15° a wave of 400 km moves by 3.6 km per day. In the Gulf Stream $L_d$ is 24.5 km, the same wave moves by 0.8 km per day, and the term does not matter.
+
+On real tracks it hardly changed the maps ([below](#on-real-tracks)). The data do fit moving waves better in the two gyres, where the log evidence rose by 60 and 159. But three or four altimeters seem to pass often enough that the map gains little from knowing where an eddy goes. Fewer satellites, forecasts and regions closer to the equator, where the motion matters more, were not tried.
 
 ## Internal tides beside the eddies
 
@@ -154,5 +156,19 @@ only_eddies = optimal_interpolation(
 ```
 
 The times must keep their hours, since the tide turns almost twice a day. A wide ring holds many frequencies, which lose their common phase within days whatever `lifetime` is, so fit the two together. A box that is too small lets the tide come back from its other side, and the cost grows with its square. On made-up eddies of 6 cm and a tide of 3 cm in a box of 8000 km, seen at 300 points, the expected error of the eddy map was 1.7 cm with this term, 2.0 cm with the tide as noise without a pattern and 2.5 cm with the tide ignored. This too checks the maths and not the ocean: real tides bend around eddies and lose their phase.
+
+On real tracks it changed nothing (next section). The tracks of DUACS come with a predicted internal tide taken out, of 0.65 cm near Hawaii. With that put back in, the map got worse by 0.022 cm, and this term won 0.011 cm of it back. Wide swaths, such as those of SWOT, were not tried.
+
+## On real tracks
+
+Both covariances were tried on nadir altimeters in December 2026, for [#549](https://github.com/jejjohnson/sesmax/issues/549) and [#569](https://github.com/jejjohnson/sesmax/issues/569). Each model was fitted by its evidence on the satellites that make the maps. The error is that on a satellite which no fit and no map used, CryoSat-2 in 2020 and SARAL in 2016, over four windows of 45 days in the gyres and two in the Gulf Stream:
+
+| Region | Eddies that stand still | Rossby waves | With an internal tide |
+| --- | --- | --- | --- |
+| North Pacific gyre, 20 to 30° N, 2020 | 3.490 cm | 3.493 cm | 3.491 cm |
+| South Atlantic gyre, 20 to 30° S, 2020 | 2.996 cm | 2.982 cm | 2.996 cm |
+| Gulf Stream, 33 to 43° N, 2016 | 6.940 cm | 6.943 cm | 6.943 cm |
+
+A change of 0.1 cm would have counted as a gain, so neither helps a map from such tracks. The fits of the tide stopped at 100 steps, with an evidence at most 3 above that without the tide.
 
 ::: sesmax_param.covariance

@@ -75,6 +75,12 @@ def rossby_wave_covariance(
     of 400 km moves by 0.8 km per day, and the term does not help there. At 15°, with
     L_d = 60 km, it moves by 3.6 km per day, and the longest by almost 7.
 
+    **On real tracks it hardly changed the maps** where three or four nadir altimeters
+    see the region. The error on a satellite left out went from 3.490 to 3.493 cm in the
+    North Pacific gyre, from 2.996 to 2.982 cm in the South Atlantic gyre and from 6.940
+    to 6.943 cm in the Gulf Stream (sesmax issue 549). Fewer satellites and forecasts,
+    where the motion has to fill longer gaps, were not tried.
+
     The sum repeats after ``box``, so take a box larger than the region, plus a few of
     the scales of ``in_space``, plus the way that the waves and the current go in the
     longest lag. The cost of a matrix grows with the number of waves, about
@@ -178,6 +184,13 @@ def inertia_gravity_covariance(
     region plus the way it goes while it lasts, and several times 1/(w κ_P). In a test
     with w = 0.03 and lags of up to 21 days, a box of 1536 km gave a covariance that was
     wrong by as much as its own size, and one of 5000 km by 3 % of that.
+
+    **It did not improve maps from corrected nadir tracks.** The tracks of DUACS come
+    with a predicted internal tide taken out. The error on a satellite left out stayed
+    within 0.003 cm in the North Pacific gyre with Hawaii, in the South Atlantic gyre
+    and in the Gulf Stream. With the predicted tide put back near Hawaii, the map got
+    worse by 0.022 cm, and this kernel won half of that back (sesmax issue 569). Wide
+    swaths were not tried.
 
     **A satellite may see a tide as a slow signal**, if it returns at almost one phase.
     Then the data cannot tell it from eddies, which shows in the variance of the parts.
