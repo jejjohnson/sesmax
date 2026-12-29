@@ -86,7 +86,9 @@ class EverySimSeconds(FrameSchedule):
         self.t0 = t0
 
     def _count(self, t: float) -> int:
-        return math.floor((t - self.t0) / self.interval * (1.0 + 1e-9))
+        # the rounding of a time near t is larger than that of a short interval
+        reached = t - self.t0 + 4.0 * math.ulp(max(abs(t), abs(self.t0)))
+        return math.floor(reached / self.interval * (1.0 + 1e-9))
 
     def _apply(self, frame: ChunkFrame) -> bool:
         return self._count(frame.info.t1) > self._count(frame.info.t0)

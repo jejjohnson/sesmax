@@ -13,9 +13,11 @@ implicitly — letting the caller take baroclinic-scale time steps.
 The hard part — the variable-coefficient Helmholtz solve ``div(h grad w)`` —
 is **not** re-implemented here: it is injected as ``helm_solve``, which the
 caller builds from the existing multigrid solver
-(``build_multigrid_solver(mask, dx, dy, coeff=h, bc="neumann")``, which is
-itself callable; the free surface of a closed basin has zero normal transport
-through the coast, hence the Neumann wall).
+(``build_multigrid_solver(mask, dx, dy, lambda_=1 / (g * tau * dt), coeff=h,
+bc="neumann")``, which is itself callable; the free surface of a closed basin
+has zero normal transport through the coast, hence the Neumann wall). The
+``lambda_`` is the free surface: without it the solve removes all the divergence
+of the transport, which is a rigid lid.
 This module is the thin operator that wires the transport, the solve, and the
 gradient correction together.
 
@@ -65,7 +67,8 @@ def barotropic_filter(
     2. builds the Helmholtz right-hand side
        :math:`\text{rhs} = \frac{1}{g\,\tau\,\Delta t}\, \nabla\!\cdot(U_{bt}, V_{bt})`;
     3. solves the variable-coefficient Helmholtz problem
-       :math:`\nabla\!\cdot(h\,\nabla w) = \text{rhs}` via the injected
+       :math:`\nabla\!\cdot(h\,\nabla w) - \lambda w = \text{rhs}`,
+       :math:`\lambda = 1 / (g\,\tau\,\Delta t)`, via the injected
        ``helm_solve``;
     4. returns the implicit fast-mode momentum correction
        :math:`\text{filt}_u = -g\,\tau\,\partial_x w`,
@@ -73,6 +76,13 @@ def barotropic_filter(
 
     The returned corrections are single-layer (barotropic) fields the caller
     adds back to every layer's momentum tendency, e.g. ``dt_u += filt_u``.
+
+    Here :math:`w = \partial_t \eta` is the rate of the surface over the step, and
+    the implicit pressure is that of :math:`\eta + \tau w`. The new transport is
+    :math:`U_{bt} - g\,\tau\,\Delta t\,h\,\nabla w`, and :math:`w` is minus its
+    divergence, which gives the Helmholtz problem. The function cannot see
+    :math:`\lambda`: it is the solver's. A solver with :math:`\lambda = 0` forces
+    :math:`\nabla\!\cdot` of the new transport to zero, a rigid lid.
 
     ``helm_solve`` is invoked as a plain callable (``helm_solve(rhs)``); pass
     the :class:`~gridax.solvers.MultigridSolver` object itself (it is callable via
@@ -105,11 +115,12 @@ def barotropic_filter(
         Time step.
     helm_solve : Callable[[Array], Array]
         Solver for the variable-coefficient Helmholtz problem
-        ``div(h grad w) = rhs`` at T-points, e.g. a
-        :class:`~gridax.solvers.MultigridSolver` built with ``coeff=h`` and
-        ``bc="neumann"`` (zero transport through the coast; the multigrid
-        default is the Dirichlet wall of the streamfunction solves).  The
-        solver object is itself callable.
+        ``div(h grad w) - w / (g tau dt) = rhs`` at T-points, e.g. a
+        :class:`~gridax.solvers.MultigridSolver` built with ``coeff=h``,
+        ``lambda_=1 / (g * tau * dt)`` and ``bc="neumann"`` (zero
+        transport through the coast; the multigrid default is the Dirichlet
+        wall of the streamfunction solves).  The solver object is itself
+        callable.
     layer_axis : int, optional
         Axis to sum the layers over.  Default ``-3``.
 

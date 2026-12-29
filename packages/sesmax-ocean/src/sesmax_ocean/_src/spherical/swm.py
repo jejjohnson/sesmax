@@ -1,8 +1,8 @@
 """Single-layer shallow water on a sphere (vector-invariant form), and its state.
 
-∂ₜh = −∇·(h u), ∂ₜu = q (h v)‾ − (1/(R cos φ)) ∂_λP + ν ∇²u − κ u and
-∂ₜv = −q (h u)‾ − (1/R) ∂_φP + ν ∇²v − κ v, with q = (ζ + f)/h, f = 2Ω sin φ and
-P = K + g (h + b) over a seabed of height b.
+∂ₜh = −∇·(h u), ∂ₜu = q (h v)‾ − (1/(R cos φ)) ∂_λP + ν Fᵘ − κ u and
+∂ₜv = −q (h u)‾ − (1/R) ∂_φP + ν Fᵛ − κ v, with F the divergence of the strain,
+q = (ζ + f)/h, f = 2Ω sin φ and P = K + g (h + b) over a seabed of height b.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from geophysix.earth import SPHERE
 from gridax import (
     BC,
     CField,
+    Constant,
     Dirichlet,
     GridOps,
     Mask2D,
@@ -56,13 +57,13 @@ from sesmax_ocean._src.swm._shared import (
     UPWIND,
     FreeSlip,
     above_seabed,
+    corner_mean,
     filled_seabed,
     thickness_tendency,
-    velocity_laplacian,
     vortex_force,
     wrap,
 )
-from sesmax_ocean._src.terms import BottomDrag, LateralViscosity, SumOfTerms
+from sesmax_ocean._src.terms import BottomDrag, SumOfTerms
 
 
 # Periodic in longitude, solid walls with free slip in latitude.
@@ -221,10 +222,11 @@ class SphericalSWM(SumOfTerms):
     """Shallow water on a sphere, in vector-invariant form, on a C-grid.
 
     ∂ₜh = −∇·(h u),
-    ∂ₜu = q (h v)‾ − (1/(R cos φ)) ∂_λP + ν ∇²u − κ u,
-    ∂ₜv = −q (h u)‾ − (1/R) ∂_φP + ν ∇²v − κ v,
-    with q = (ζ + f)/h the potential vorticity and P = K + g (h + b) the
-    Bernoulli potential over a seabed of height b (zero unless given). Every
+    ∂ₜu = q (h v)‾ − (1/(R cos φ)) ∂_λP + ν Fᵘ − κ u,
+    ∂ₜv = −q (h u)‾ − (1/R) ∂_φP + ν Fᵛ − κ v,
+    with q = (ζ + f)/h the potential vorticity, P = K + g (h + b) the
+    Bernoulli potential over a seabed of height b (zero unless given) and F the
+    divergence of the strain, ∇²u on a plane (:meth:`friction`). Every
     horizontal derivative carries the spherical metric, the factor 1/(R cos φ) in
     longitude and 1/R in latitude, supplied by the grid.
 
@@ -315,15 +317,62 @@ class SphericalSWM(SumOfTerms):
         )
         return self._wrap(slipped, "X")
 
-    def _laplacian(self, velocity: Any, at: str) -> Any:
-        """The Laplacian of a velocity component, with free slip along coasts."""
-        return velocity_laplacian(
-            velocity,
-            self.grid,
-            self.mask,
-            at,
-            thickness_bc=_BAND["thickness"],
-            wraps=_WRAP,
+    def friction(
+        self, t: float, state: PyTree, args: PyTree | None = None
+    ) -> SphericalSWMState:
+        """The lateral friction ν F, the divergence of a stress on the sphere.
+
+        With the tension D_T at T and the shear D_S at X, free of trace,
+
+            D_T = (1/(R cos φ)) ∂_λu − (cos φ/R) ∂_φ(v / cos φ)
+            D_S = (cos φ/R) ∂_φ(u / cos φ) + (1/(R cos φ)) ∂_λv
+            Fᵘ = (1/(R cos φ)) ∂_λD_T + (1/(R cos² φ)) ∂_φ(cos² φ D_S)
+            Fᵛ = (1/(R cos φ)) ∂_λD_S − (1/(R cos² φ)) ∂_φ(cos² φ D_T).
+
+        On a plane it is ∇²u and ∇²v. The Laplacian of each component alone
+        leaves out that the axes turn along a parallel, and so brakes a solid-body
+        rotation, which has no strain. This one gives it no friction, keeps the
+        angular momentum between the walls, and only removes kinetic energy.
+        Walls and coasts are free slip: no flow through them and no shear on them.
+        """
+        grid = self.grid
+        u = self._masked(values(state.zonal_velocity), "U")
+        v = self._masked(values(state.meridional_velocity), "V")
+        latitude = latitudes(grid)
+        # cos φ on the rows of T and U, and on those of V and X
+        cos_t = jnp.cos(latitude)
+        cos_x = jnp.cos(latitude + 0.5 * grid.dlat)
+
+        def slope(
+            field: Float[Array, "y x"], axis: str, src: str, dst: str
+        ) -> Float[Array, "y x"]:
+            return self.ops.difference(field, axis=axis, src=src, dst=dst)
+
+        # --- strain ---
+        # u / cos φ, even about the walls, so that they have no shear
+        turning = fill_ghosts(u / cos_t, grid, _BAND["zonal_velocity"], stagger="U")
+        # D_T, at T
+        tension = slope(u, "x", "U", "T") - cos_t * slope(v / cos_x, "y", "V", "T")
+        tension = self._wrap(tension, "T")
+        # D_S, at X, zero on the corners without four wet cells
+        shear = cos_x * slope(turning, "y", "U", "X") + slope(v, "x", "V", "X")
+        shear = self._wrap(shear, "X")
+
+        # --- its divergence ---
+        # Fᵘ, at U
+        across = slope(cos_x**2 * shear, "y", "X", "U") / cos_t**2
+        zonal = slope(tension, "x", "T", "U") + across
+        # Fᵛ, at V
+        along = slope(cos_t**2 * tension, "y", "T", "V") / cos_x**2
+        meridional = slope(shear, "x", "X", "V") - along
+
+        viscosity = self.params.lateral_viscosity
+        return SphericalSWMState(
+            thickness=each(jnp.zeros_like, state.thickness),
+            zonal_velocity=placed(viscosity * zonal, state.zonal_velocity, "U"),
+            meridional_velocity=placed(
+                viscosity * meridional, state.meridional_velocity, "V"
+            ),
         )
 
     def _mass_tendency(self, h: Any, u: Any, v: Any) -> Any:
@@ -341,12 +390,12 @@ class SphericalSWM(SumOfTerms):
         sum at the walls. The leaves are read as stored: on a model with
         constrained parameters, take ``paramax.unwrap(model).terms``.
 
-        The dynamics and the Laplacian are bound methods, so each term carries
+        The dynamics and the friction are bound methods, so each term carries
         the whole model: priors and gradients go through the model
         (``priors(model)``, ``jax.grad`` with respect to ``model``), not through
         ``terms``, whose leaves repeat the model's.
         """
-        return TermFn(self.dynamics) + self.wind + self.viscosity + self.drag
+        return TermFn(self.dynamics) + self.wind + TermFn(self.friction) + self.drag
 
     def dynamics(
         self, t: float, state: PyTree, args: PyTree | None = None
@@ -427,15 +476,6 @@ class SphericalSWM(SumOfTerms):
         )
 
     @property
-    def viscosity(self) -> LateralViscosity:
-        """The lateral viscosity ν ∇²u, with the metric of the sphere."""
-        return LateralViscosity(
-            self.params.lateral_viscosity,
-            self._laplacian,
-            fields=(("zonal_velocity", "U"), ("meridional_velocity", "V")),
-        )
-
-    @property
     def drag(self) -> BottomDrag:
         """The linear bottom drag −κ u."""
         return BottomDrag(
@@ -500,15 +540,17 @@ class SphericalSWM(SumOfTerms):
             zonal, meridional, thickness, self.f_field
         )
 
-        # The PV invariants live at X-points, whose dual cells sit half
-        # a latitude step north of the T-cells: their area goes as
-        # cos(φ_T + Δφ/2), not cos φ_T. Reusing the T weights biases
-        # the enstrophy and the cubic Casimir, increasingly so towards
-        # the poles.
-        inside = (slice(1, -1), slice(1, -1))
-        area_at_x = grid.area(at="X")[inside]
-        thickness_at_x = self.ops.interpolate(thickness, src="T", dst="X")[inside]
-        vorticity_at_x = potential_vorticity[inside]
+        # The PV invariants live at X-points. The water a corner holds is a
+        # quarter of h A from each cell around it, none from land or beyond a
+        # wall, so the corners of a wall count half and those hold ∫ h dA in all.
+        # Their q is that of the dynamics, f / h on walls and coasts.
+        volume = self._masked(thickness * grid.area(at="T"), "T")
+        volume = fill_ghosts(volume, grid, BC(x=Periodic(), y=Constant(0.0)))
+        # one column of each pair that the period makes the same, both walls
+        corners = (slice(None, -1), slice(1, -1))
+        volume_at_x = corner_mean(volume)[corners]
+        vorticity_at_x = self._potential_vorticity(zonal, meridional, thickness)
+        vorticity_at_x = vorticity_at_x[corners]
 
         # ``kinetic_energy`` returns the *specific* energy K, so it has to
         # be weighted by the thickness before it can be added to the
@@ -521,13 +563,13 @@ class SphericalSWM(SumOfTerms):
             energy_density += gravity * thickness * self.seabed
         # ∫ (h K + ½ g h² + g h b) dA
         energy = area_sum(energy_density, grid)
-        # ∫ ½ q² h dA, on the dual cells
-        enstrophy_density = area_at_x * vorticity_at_x**2 * thickness_at_x
+        # ∫ ½ q² h dA
+        enstrophy_density = volume_at_x * vorticity_at_x**2
         enstrophy = 0.5 * einx.sum("[y x]", enstrophy_density)
         # ∫ h dA
         mass = area_sum(thickness, grid)
-        # ∫ q³ h dA, on the dual cells
-        casimir_density = area_at_x * vorticity_at_x**3 * thickness_at_x
+        # ∫ q³ h dA
+        casimir_density = volume_at_x * vorticity_at_x**3
         casimir = einx.sum("[y x]", casimir_density)
 
         return SphericalSWMDiagnostics(

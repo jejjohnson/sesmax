@@ -681,6 +681,20 @@ class TestOutput:
         ds = io.load_dataset(tmp_path / "next" / "output.zarr")
         np.testing.assert_array_equal(ds["time"], [150.0, 300.0, 450.0, 600.0])
 
+    def test_a_time_since_1970_does_not_widen_a_write(self, tmp_path: Path) -> None:
+        """A billionth of 1.75e9 s is longer than the chunks, not than the run."""
+        t0 = 1.75e9
+        spec = dataclasses.replace(
+            lorenz96(output=OutputSpec(fields=["x"], every=0.2)),
+            timestepping=TimesteppingSpec(
+                t0=t0, t1=t0 + 0.4, dt=0.01, save_interval=0.1
+            ),
+        )
+        with jax.enable_x64(True):
+            simulate(spec, tmp_path)
+        ds = io.load_dataset(tmp_path / "output.zarr")
+        np.testing.assert_allclose(ds["time"] - t0, [0.0, 0.2, 0.4], atol=1e-6)
+
     @pytest.mark.parametrize(
         ("output", "match"),
         [

@@ -116,11 +116,9 @@ class StratificationProfile(eqx.Module):
         N2_interfaces = N2_surface * jnp.exp(z_interfaces / scale_depth)
         g_prime_internal = N2_interfaces * H_val
         g_prime = jnp.concatenate([jnp.array([g]), g_prime_internal])
-        # Layer densities
-        z_centres = -(jnp.arange(n_layers) + 0.5) * H_val
-        N2_centres = N2_surface * jnp.exp(z_centres / scale_depth)
-        drho = rho0 * N2_centres * H_val / g
-        rho = rho0 + jnp.cumsum(drho)
+        # ρ₁ = ρ₀ and ρₖ₊₁ − ρₖ = ρ₀ g′ₖ₊₁ / g, the densities these g′ stand for
+        drho = rho0 * g_prime_internal / g
+        rho = rho0 + jnp.concatenate([jnp.zeros(1), jnp.cumsum(drho)])
         return StratificationProfile(H=H, g_prime=g_prime, rho=rho)
 
     @staticmethod

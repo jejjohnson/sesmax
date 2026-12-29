@@ -504,3 +504,20 @@ class TestSphericalQgFactoryPreservesConstrainedParameters:
 
     def test_plain_numbers_still_work(self):
         assert float(build(bottom_drag=1e-7).params.bottom_drag) == pytest.approx(1e-7)
+
+
+def test_gradients_are_finite_with_no_vorticity():
+    """The inversion is linear, so its gradient at q = 0 is that at any other q."""
+    with jax.enable_x64(True):
+        model = build(nx=16, ny=8)
+        psi = smooth_streamfunction(model, 1.0)
+
+        def loss(q):
+            return jnp.vdot(psi, model.invert_pv(q))
+
+        at_rest = jax.grad(loss)(jnp.zeros(model.grid.shape))
+        moving = jax.grad(loss)(model.laplacian(psi))
+    assert np.abs(at_rest).max() > 0.0
+    np.testing.assert_allclose(
+        at_rest, moving, rtol=1e-4, atol=1e-4 * np.abs(moving).max()
+    )

@@ -116,7 +116,7 @@ def wrap(field: Any, grid: Any, bc: BC | None, at: str) -> Any:
 
 def velocity_laplacian(
     velocity: Any,
-    grid: CartesianCGrid2D | SphericalCGrid2D,
+    grid: CartesianCGrid2D,
     mask: Mask2D | None,
     at: str,
     *,
@@ -126,8 +126,9 @@ def velocity_laplacian(
     """The Laplacian of a velocity component, with free slip along the coasts.
 
     ∇²u = (1/A) [δₓ(A_T δₓu) + δᵧ(A_X δᵧu)] for u at U, and the same for v at V
-    with the axes swapped, where A is the cell area at each point (which carries
-    the metric of the sphere). Along the component the gradients are at T, and
+    with the axes swapped, where A is the cell area at each point. Not on a
+    sphere, where the axes turn along a parallel: see ``SphericalSWM.friction``.
+    Along the component the gradients are at T, and
     the velocity on a coast is zero. Across it they are at X, and a coast has no
     shear: the gradient is zero on the corners without four wet cells.
 
@@ -181,7 +182,7 @@ def velocity_laplacian(
     along_term = difference(normal, grid, axis=along, src="T", dst=at, mask=mask)
     # δ(A_X δu) across it
     across_term = difference(shear, grid, axis=across, src="X", dst=at, mask=mask)
-    # ∇²u = (1/A) [δ(A_T δu) + δ(A_X δu)], which on the sphere is (1/cos φ) δ(cos φ δu)
+    # ∇²u = (1/A) [δ(A_T δu) + δ(A_X δu)]
     total = along_term + across_term
     return placed(total / grid.area(at=at), velocity, at)
 

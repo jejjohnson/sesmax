@@ -14,10 +14,10 @@ memory grow linearly with the number of steps. That is fine for the CLI
 wrong for anything differentiated end to end. `rollout` and `rollout_loss`
 are the jit-native path.
 
-The carrier is ``(t, state)``: every step integrates from the current time
-``t`` (``model.step(state, dt, t0=t)``), so time-dependent forcing is
-evaluated at the right time — unlike a bare ``ForwardModel`` rollout, which
-restarts each substep from the same ``t0``.
+`rollout` carries the number of the step beside the state: every step
+integrates from its own time ``tₙ`` (``model.step(state, dt, t0=tₙ)``), so
+time-dependent forcing is evaluated at the right time — unlike a bare
+``ForwardModel`` rollout, which restarts each substep from the same ``t0``.
 
 The adjoint of each step's solve decides which derivatives a rollout has.
 Diffrax's default, ``RecursiveCheckpointAdjoint``, gives reverse mode only,
@@ -39,6 +39,8 @@ import jax.numpy as jnp
 from integrix.adjoint import to_diffrax_adjoint
 from jaxtyping import Array, PyTree
 from pipekit_jax import JaxOperator, Rollout
+
+from sesmax_core._src.model import Model
 
 
 class ModelStep(JaxOperator):
@@ -66,10 +68,14 @@ class ModelStep(JaxOperator):
 
     def _apply(self, carrier: tuple[Array, PyTree]) -> tuple[Array, PyTree]:
         t, state = carrier
+        return t + self.dt, self.advance(state, self.dt, t)
+
+    def advance(self, state: PyTree, dt: float | Array, t: Array) -> PyTree:
+        """The state one step of ``dt`` after ``t``."""
         if self.adjoint is None:
-            return t + self.dt, self.model.step(state, self.dt, t0=t)
+            return self.model.step(state, dt, t0=t)
         adjoint = to_diffrax_adjoint(self.adjoint)
-        return t + self.dt, self.model.step(state, self.dt, t0=t, adjoint=adjoint)
+        return self.model.step(state, dt, t0=t, adjoint=adjoint)
 
     def get_config(self) -> dict[str, Any]:
         """Debug config: the model class, the step size and the adjoint."""
@@ -79,6 +85,30 @@ class ModelStep(JaxOperator):
             "dt": self.dt,
             "adjoint": adjoint,
         }
+
+
+class _CountedStep(JaxOperator):
+    """The step of `rollout`: ``(n, s) ↦ (n + 1, step(s))``, at tₙ = t₀ + n Δt.
+
+    Adding Δt to a single-precision clock n times adds n roundings, all of one
+    sign for most Δt. A count is exact, so tₙ is rounded once. A solve from tₙ to
+    tₙ₊₁ goes between the two as they are stored, so the solves add up to the whole
+    window. A model with a ``step`` of its own gets Δt as it was given.
+    """
+
+    forbid_in_yaml: ClassVar[bool] = True
+
+    step: ModelStep
+    t0: Array
+
+    def _apply(self, carrier: tuple[Array, PyTree]) -> tuple[Array, PyTree]:
+        count, state = carrier
+        # tₙ and tₙ₊₁
+        start = self.t0 + count * self.step.dt
+        end = self.t0 + (count + 1) * self.step.dt
+        solves = getattr(type(self.step.model), "step", None) is Model.step
+        dt = end - start if solves else self.step.dt
+        return count + 1, self.step.advance(state, dt, start)
 
 
 def rollout(
@@ -118,15 +148,16 @@ def rollout(
         The states, stacked along a new leading axis:
         ``[n_steps // save_every (+1), ...]`` per leaf.
     """
+    t_start = jnp.asarray(t0, dtype=jnp.result_type(float))
+    step = ModelStep(model=model, dt=dt, adjoint=adjoint)
     scan = Rollout(
-        step=ModelStep(model=model, dt=dt, adjoint=adjoint),
+        step=_CountedStep(step=step, t0=t_start),
         n_steps=n_steps,
         save_every=save_every,
         include_initial=include_initial,
         checkpoint=checkpoint,
     )
-    t_start = jnp.asarray(t0, dtype=jnp.result_type(float))
-    _, trajectory = scan((t_start, state0))
+    _, trajectory = scan((jnp.asarray(0), state0))
     return trajectory
 
 

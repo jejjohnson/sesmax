@@ -77,6 +77,15 @@ def solid_body_rotation(model, speed=JET_SPEED):
     )
 
 
+def islands():
+    """A mask of the default grid with one island about the equator."""
+    wet = np.ones((26, 50), dtype=bool)
+    wet[9:17, 21:29] = False
+    mask = Mask2D.from_mask(wet)
+    assert int((~np.asarray(mask.wet(at="T"))).sum()) == 64
+    return mask
+
+
 class TestCoriolis:
     def test_is_the_full_latitudinal_sine(self):
         model = build()
@@ -543,6 +552,132 @@ class TestCornerInvariantsUseCornerAreas:
         )
         enstrophy = float(model.diagnose(state).enstrophy)
         assert np.isfinite(enstrophy) and enstrophy > 0.0
+
+    @pytest.mark.parametrize("island", [False, True])
+    def test_the_two_hemispheres_count_the_same(self, island):
+        """∫ q³ h dA is odd in latitude, so it is zero for a layer at rest."""
+        with jax.enable_x64(True):
+            model = build(mask=islands() if island else None)
+            diagnostics = model.diagnose(at_rest(model))
+            q = 2.0 * OMEGA_EARTH / DEPTH
+            scale = q**3 * float(diagnostics.mass)
+            assert abs(float(diagnostics.cubic_casimir)) < 1e-12 * scale
+
+    def test_enstrophy_of_a_layer_at_rest(self):
+        """∫ ½ f²/H dA = (4π R² Ω² / 3H) (sin³ φ₁), φ₁ the latitude of the walls."""
+        with jax.enable_x64(True):
+            want = 8.0 * np.pi * RADIUS**2 * OMEGA_EARTH**2 / (3.0 * DEPTH)
+            want *= np.sin(np.deg2rad(80.0)) ** 3
+            errors = []
+            for ny in (24, 48):
+                model = build(nx=8, ny=ny)
+                enstrophy = float(model.diagnose(at_rest(model)).enstrophy)
+                errors.append(abs(enstrophy / want - 1.0))
+            assert errors[1] < 2e-3
+            # second order: the walls count half
+            assert errors[0] / errors[1] == pytest.approx(4.0, rel=0.1)
+
+
+class TestFriction:
+    """The friction is the divergence of a stress on the sphere."""
+
+    @staticmethod
+    def flow(model, seed=0):
+        rng = np.random.default_rng(seed)
+        state = SphericalSWMState(
+            thickness=jnp.full(model.grid.shape, DEPTH),
+            zonal_velocity=jnp.asarray(rng.normal(size=model.grid.shape)),
+            meridional_velocity=jnp.asarray(rng.normal(size=model.grid.shape)),
+        )
+        return model.apply_boundary_conditions(state)
+
+    def test_solid_body_rotation_has_none(self):
+        """No strain, no friction; ∇²u of the component alone is u (2 − sec² φ)/R²."""
+        with jax.enable_x64(True):
+            model = build(lateral_viscosity=1.0)
+            slowed = model.friction(0.0, solid_body_rotation(model))
+            scale = JET_SPEED / RADIUS**2
+            np.testing.assert_allclose(slowed.zonal_velocity / scale, 0.0, atol=1e-9)
+            np.testing.assert_allclose(
+                slowed.meridional_velocity / scale, 0.0, atol=1e-9
+            )
+
+    @pytest.mark.parametrize("coast", [False, True])
+    def test_it_drains_energy_and_keeps_angular_momentum(self, coast):
+        with jax.enable_x64(True):
+            model = build(lateral_viscosity=1.0, mask=islands() if coast else None)
+            state = self.flow(model)
+            slowed = model.vector_field(0.0, state)
+            still = eqx.tree_at(
+                lambda m: m.params.lateral_viscosity, model, jnp.asarray(0.0)
+            ).vector_field(0.0, state)
+            inside = (slice(1, -1), slice(1, -1))
+            area_u = np.asarray(model.grid.area(at="U"))[inside]
+            area_v = np.asarray(model.grid.area(at="V"))[inside]
+            force_u = (slowed.zonal_velocity - still.zonal_velocity)[inside]
+            force_v = (slowed.meridional_velocity - still.meridional_velocity)[inside]
+            u = model._masked(state.zonal_velocity, "U")[inside]
+            v = model._masked(state.meridional_velocity, "V")[inside]
+            assert float((area_u * u * force_u + area_v * v * force_v).sum()) < 0.0
+            if not coast:
+                # cos φ is the arm; a coast pushes back, a wall along φ does not
+                arm = np.cos(latitudes(model.grid))[inside]
+                torque = area_u * arm * force_u
+                assert abs(float(torque.sum())) < 1e-6 * float(np.abs(torque).sum())
+
+    def test_it_converges_to_its_formula(self):
+        """u = cos² φ sin 2λ, v = cos² φ sin φ cos λ: second order inside the band.
+
+        Fᵘ = ∇²u + u (1 − tan² φ)/R² − 2 tan φ/(R² cos φ) ∂_λv, and Fᵛ with the
+        other sign, ∇² the Laplacian of a scalar.
+        """
+        errors = []
+        with jax.enable_x64(True):
+            for ny in (24, 48):
+                model = build(nx=2 * ny, ny=ny, lateral_viscosity=RADIUS**2)
+                grid = model.grid
+                lat, lon = latitudes(grid), longitudes(grid)
+                lat_v = lat + 0.5 * float(grid.dlat)
+                lon_u = lon + 0.5 * float(grid.dlon)
+                state = SphericalSWMState(
+                    thickness=jnp.full(grid.shape, DEPTH),
+                    zonal_velocity=jnp.asarray(np.cos(lat) ** 2 * np.sin(2 * lon_u)),
+                    meridional_velocity=jnp.asarray(
+                        np.cos(lat_v) ** 2 * np.sin(lat_v) * np.cos(lon)
+                    ),
+                )
+                force = model.friction(0.0, state)
+                want_u = self.zonal(lat, lon_u)
+                want_v = self.meridional(lat_v, lon)
+                away = (np.abs(lat) < 1.0) & (np.arange(grid.Nx) % (grid.Nx - 1) > 0)
+                errors.append(
+                    max(
+                        np.abs(force.zonal_velocity - want_u)[away].max(),
+                        np.abs(force.meridional_velocity - want_v)[away].max(),
+                    )
+                )
+        assert errors[1] < 0.02
+        assert errors[0] / errors[1] == pytest.approx(4.0, rel=0.15)
+
+    @staticmethod
+    def zonal(lat, lon):
+        c, s = np.cos(lat), np.sin(lat)
+        # (1/c) ∂_φ(c ∂_φ c²) + (1/c²) ∂²_λ
+        laplacian = (-2 * c**2 + 4 * s**2 - 4.0) * np.sin(2 * lon)
+        turning = c**2 * (1 - s**2 / c**2) * np.sin(2 * lon)
+        # ∂_λv = −c² s sin λ
+        coupling = 2 * s / c**2 * c**2 * s * np.sin(lon)
+        return laplacian + turning + coupling
+
+    @staticmethod
+    def meridional(lat, lon):
+        c, s = np.cos(lat), np.sin(lat)
+        # ∂_φ(c² s) = c³ − 2 c s², (1/c) ∂_φ(c⁴ − 2 c² s²) = −8 c² s + 4 s³
+        laplacian = (-8 * c**2 * s + 4 * s**3 - s) * np.cos(lon)
+        turning = c**2 * s * (1 - s**2 / c**2) * np.cos(lon)
+        # ∂_λu = 2 c² cos 2λ
+        coupling = 2 * s / c**2 * 2 * c**2 * np.cos(2 * lon)
+        return laplacian + turning + coupling
 
 
 class TestSphericalFactoriesPreserveConstrainedParameters:

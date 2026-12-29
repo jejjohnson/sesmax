@@ -55,6 +55,14 @@ def test_every_sim_seconds_counts_from_its_start() -> None:
     assert [due(f) for f in _frames(4, t0=1.0)] == [False, True, False, True]
 
 
+def test_every_sim_seconds_at_a_time_since_1970() -> None:
+    """The spacing of the times, 2e-7 s, is more than a billionth of the interval."""
+    due = every_sim_seconds(1.0, t0=1.75e9)
+    frames = _frames(100, length=0.1, t0=1.75e9)
+    fired = [f.info.index + 1 for f in frames if due(f)]
+    assert fired == list(range(10, 101, 10))
+
+
 def test_every_wall_seconds_starts_again_when_due() -> None:
     now = [0.0]
     due = every_wall_seconds(10.0, clock=lambda: now[0])

@@ -150,3 +150,57 @@ class TestBarotropicFilterIntegration:
         u = jax.random.normal(jax.random.PRNGKey(9), (2, Ny, Nx))
         grad = jax.grad(loss)(u)
         assert grad.shape == u.shape and bool(jnp.isfinite(grad).all())
+
+    def test_the_solve_is_that_of_an_implicit_free_surface(self):
+        """w = −∇·U_new with λ = 1/(g τ Δt); without λ the lid is rigid."""
+        n, g, tau, dt = 16, 9.81, 5.0, 10.0
+        wet = np.zeros((n, n))
+        wet[1:-1, 1:-1] = 1.0
+        depth = 50.0
+        with jax.enable_x64(True):
+            inside = jnp.asarray(wet)
+            open_u = inside * jnp.roll(inside, -1, axis=1)
+            open_v = inside * jnp.roll(inside, -1, axis=0)
+            keys = jax.random.split(jax.random.key(3))
+            u = open_u * jax.random.normal(keys[0], (2, n, n))
+            v = open_v * jax.random.normal(keys[1], (2, n, n))
+            h = jnp.full((2, n, n), depth / 2.0)
+
+            def new_divergence(lambda_):
+                solver = build_multigrid_solver(
+                    wet,
+                    dx=100.0,
+                    dy=100.0,
+                    lambda_=lambda_,
+                    coeff=np.full((n, n), depth),
+                    n_cycles=30,
+                    bc="neumann",
+                )
+                surface = {}
+
+                def solve(rhs):
+                    surface["w"] = solver(rhs)
+                    return surface["w"]
+
+                fu, fv = barotropic_filter(
+                    u,
+                    v,
+                    h,
+                    h,
+                    dx=100.0,
+                    dy=100.0,
+                    g=g,
+                    tau=tau,
+                    dt=dt,
+                    helm_solve=solve,
+                )
+                new_u = (h * (u + dt * open_u * fu)).sum(0)
+                new_v = (h * (v + dt * open_v * fv)).sum(0)
+                div = (diff_x_bwd_2d(new_u) + diff_y_bwd_2d(new_v)) / 100.0
+                return interior(div, new_u), surface["w"]
+
+            div, w = new_divergence(1.0 / (g * tau * dt))
+            np.testing.assert_allclose(div, -w, atol=1e-8)
+            assert float(jnp.abs(w).max()) > 1e-3
+            lid, _ = new_divergence(0.0)
+            np.testing.assert_allclose(lid, 0.0, atol=1e-8)

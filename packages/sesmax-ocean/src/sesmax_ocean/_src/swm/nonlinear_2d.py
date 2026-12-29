@@ -760,8 +760,8 @@ class NonlinearShallowWater2D(SumOfTerms):
             mean_depth=mean_depth,
         )
 
-        # y = j Δy
-        northward = jnp.arange(grid.Ny) * grid.spacing("y")
+        # y = (j − ½) Δy, the centres: row 0 is the ghost, half a cell south
+        northward = (jnp.arange(grid.Ny) - 0.5) * grid.spacing("y")
         y_points = einx.id("y -> y x", northward, x=grid.Nx)
         # y − y₀, from the middle of the domain
         y_offset = y_points - Ly / 2.0

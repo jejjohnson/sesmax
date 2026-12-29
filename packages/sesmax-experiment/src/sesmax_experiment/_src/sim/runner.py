@@ -34,7 +34,7 @@ from sesmax_experiment._src.monitor import (
 from sesmax_experiment._src.run.chunks import run_chunks
 from sesmax_experiment._src.run.frame import ChunkFrame, RunStopped
 from sesmax_experiment._src.run.schedules import at_snapshots
-from sesmax_experiment._src.run.timeline import Timeline, _multiples
+from sesmax_experiment._src.run.timeline import Timeline, _multiples, _tolerance
 from sesmax_experiment._src.sim.artifacts import (
     SnapshotStore,
     code_provenance,
@@ -347,7 +347,7 @@ class _Outputs:
         self.store = store
         every = _output_every(spec) or times.save_interval
         self.times = np.asarray(_multiples(times.t0, times.t1, every))
-        self.close = 1e-9 * max(abs(times.t1), abs(times.t1 - times.t0), 1.0)
+        self.close = _tolerance(times.t0, times.t1)
 
     def due(self, frame: ChunkFrame) -> bool:
         """Whether the end of a chunk is a write."""

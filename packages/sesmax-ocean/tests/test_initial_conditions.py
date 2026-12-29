@@ -89,17 +89,34 @@ def test_the_height_fields(grid) -> None:
     assert h.shape == grid.shape and float(jnp.abs(h - 250.0).max()) == 0.0
     assert float(jnp.abs(u).max()) == float(jnp.abs(v).max()) == 0.0
     jet_u, jet_v = zonal_jet(grid, speed=1.0, width=1.0e5, perturbation=0.0)
-    assert float(jet_u.max()) == pytest.approx(1.0, rel=1e-3)
+    # the axis is a line of the grid, half a cell from the nearest centres
+    assert float(jet_u.max()) == pytest.approx(np.exp(-0.5 * 0.5**2))
     assert float(jnp.abs(jet_v).max()) == 0.0
     step = step_function(grid, H0=1.0, amplitude=0.5, x0=8.0e5)
     assert set(np.unique(np.asarray(step)).tolist()) == {1.0, 1.5}
     assert float(step[5, 0]) == 1.5 and float(step[5, -1]) == 1.0
 
 
+def test_the_starts_are_centred_in_the_basin(grid) -> None:
+    """Mirror images about the middle, where the first cell is half a cell in."""
+    middle = (grid.Lx / 2, grid.Ly / 2)
+    h = gaussian_blob(grid, H0=500.0, amplitude=2.0, center=middle, width=2.0e5)
+    h = h[INTERIOR]
+    np.testing.assert_allclose(h, h[::-1, ::-1], rtol=1e-14)
+    westerly, _, _ = uniform_westerly(grid, H0=500.0, U=0.2, f0=F0, g=G)
+    np.testing.assert_allclose(westerly[INTERIOR].mean(), 500.0, rtol=1e-14)
+    u, v = zonal_jet(grid, speed=1.0, width=1.0e5, perturbation=0.1)
+    np.testing.assert_allclose(u[INTERIOR], u[INTERIOR][::-1], rtol=1e-12)
+    # v is on the northern faces, the walls included
+    np.testing.assert_allclose(v[:-1], v[:-1][::-1], rtol=1e-12)
+
+
 def test_the_topographies(grid) -> None:
     assert float(jnp.abs(flat(grid)).max()) == 0.0
     mountain = gaussian_mountain(grid, height=300.0, center=(8.0e5, 6.0e5), width=1.0e5)
-    assert float(mountain.max()) == pytest.approx(300.0)
+    # the peak is on a corner of the grid, half a cell from four centres
+    nearest = 300.0 * np.exp(-0.5 * 2 * 0.5**2)
+    assert float(mountain.max()) == pytest.approx(nearest)
     assert float(mountain.min()) >= 0.0
 
 

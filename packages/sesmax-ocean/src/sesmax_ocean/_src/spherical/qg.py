@@ -337,11 +337,11 @@ class SphericalQG(SumOfTerms):
 
         # b = A q, with no vorticity on land
         rhs = weights * interior(self._masked(q), self.grid)
-        # ‖b‖
-        scale = jnp.linalg.norm(rhs)
-        # A zero right-hand side has ψ = 0; dividing by its norm would
-        # be 0/0, and CG would be handed NaNs.
-        safe_scale = jnp.where(scale == 0.0, 1.0, scale)
+        # ‖b‖, a unit for the tolerance of CG. ψ is linear in b, so it does not
+        # depend on the unit, and no gradient goes through it: that of the norm
+        # is NaN at b = 0. One for b = 0, where b / ‖b‖ would be 0/0.
+        norm = jax.lax.stop_gradient(jnp.linalg.norm(rhs))
+        scale = jnp.where(norm == 0.0, 1.0, norm)
         operator = gaussx_linalg.as_linear_operator(
             matvec,
             in_structure=jax.ShapeDtypeStruct(rhs.shape, rhs.dtype),
@@ -352,7 +352,7 @@ class SphericalQG(SumOfTerms):
         )
         # A ∇²ψ̂ = b / ‖b‖
         solution, _ = gaussx_linalg.linear_solve_with_info(
-            operator, rhs / safe_scale, solver=solver
+            operator, rhs / scale, solver=solver
         )
         # ψ = ‖b‖ ψ̂
         return self._expand(solution * scale)

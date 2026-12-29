@@ -262,7 +262,8 @@ class LinearShallowWater2D(Model):
         ops = GridOps(grid, mask)
 
         # Build f(y) = f0 + beta * (y - y0) on full grid
-        y = jnp.arange(grid.Ny) * grid.spacing("y")
+        # at the centres: row 0 is the ghost, half a cell south of the wall
+        y = (jnp.arange(grid.Ny) - 0.5) * grid.spacing("y")
         y0 = Ly / 2.0
         Y = jnp.broadcast_to(y[:, None], (grid.Ny, grid.Nx))
         y_offset = Y - y0

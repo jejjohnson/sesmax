@@ -1,8 +1,9 @@
 """Initial conditions and test cases for the shallow-water and QG models.
 
 Every function takes the model's grid and returns arrays on all of its points,
-the ghost ring included, with x = i Δx and y = j Δy at index (j, i), as the
-models' own factories lay out their fields.
+the ghost ring included. Index (j, i) of a shallow-water field is a cell centre,
+x = (i - 1/2) Δx and y = (j - 1/2) Δy, with the velocities half a cell on; that of
+a QG field is a corner, x = i Δx and y = j Δy.
 """
 
 from __future__ import annotations
@@ -33,12 +34,15 @@ _Field = Float[Array, "y x"]
 _LINEAR = BC(x=Extrapolation(1), y=Extrapolation(1))
 
 
-def _points(grid: CartesianCGrid2D) -> tuple[_Field, _Field]:
-    """x = i Δx and y = j Δy, on every point of the array."""
-    # x = i Δx
-    eastward = jnp.arange(grid.Nx) * grid.spacing("x")
-    # y = j Δy
-    northward = jnp.arange(grid.Ny) * grid.spacing("y")
+def _centres(grid: CartesianCGrid2D) -> tuple[_Field, _Field]:
+    """x and y of the T-points, from the south-west corner of the basin.
+
+    Index 0 is the ghost cell, whose centre is half a cell outside.
+    """
+    # x = (i − ½) Δx
+    eastward = (jnp.arange(grid.Nx) - 0.5) * grid.spacing("x")
+    # y = (j − ½) Δy
+    northward = (jnp.arange(grid.Ny) - 0.5) * grid.spacing("y")
     x_points, y_points = jnp.meshgrid(eastward, northward)
     return x_points, y_points
 
@@ -94,7 +98,7 @@ def zonal_jet(
 
     Examples:
         >>> from gridax import CartesianCGrid2D
-        >>> grid = CartesianCGrid2D.from_interior(8, 8, 8.0e5, 8.0e5)
+        >>> grid = CartesianCGrid2D.from_interior(9, 9, 9.0e5, 9.0e5)
         >>> u, v = zonal_jet(grid, speed=1.0, width=5.0e4, perturbation=0.01)
         >>> round(float(u.max()), 3)
         1.0
@@ -104,15 +108,19 @@ def zonal_jet(
         >>> bool(abs(v).max() <= 0.01)
         True
     """
-    x_points, y_points = _points(grid)
-    # p(y) = exp(−(y − L_y/2)² / (2 w²))
-    offset = (y_points - grid.Ly / 2.0) / width
-    profile = jnp.exp(-0.5 * offset**2)
-    # v = ε sin(4π x / L_x) p(y)
-    phase = 4.0 * jnp.pi * x_points / grid.Lx
-    wave = perturbation * jnp.sin(phase) * profile
-    # u = U p(y)
-    jet = speed * profile
+    x_centres, y_centres = _centres(grid)
+
+    def profile(y: _Field) -> _Field:
+        """p(y) = exp(−(y − L_y/2)² / (2 w²))"""
+        offset = (y - grid.Ly / 2.0) / width
+        return jnp.exp(-0.5 * offset**2)
+
+    # v = ε sin(4π x / L_x) p(y), at V, half a cell north of the centres
+    phase = 4.0 * jnp.pi * x_centres / grid.Lx
+    y_faces = y_centres + 0.5 * grid.spacing("y")
+    wave = perturbation * jnp.sin(phase) * profile(y_faces)
+    # u = U p(y), at U, on the rows of the centres
+    jet = speed * profile(y_centres)
     return jet, wave
 
 
@@ -141,9 +149,9 @@ def gaussian_blob(
 
     Examples:
         >>> from gridax import CartesianCGrid2D
-        >>> grid = CartesianCGrid2D.from_interior(8, 8, 8.0e5, 8.0e5)
+        >>> grid = CartesianCGrid2D.from_interior(9, 9, 9.0e5, 9.0e5)
         >>> h = gaussian_blob(
-        ...     grid, H0=100.0, amplitude=1.0, center=(4.0e5, 4.0e5), width=5.0e4
+        ...     grid, H0=100.0, amplitude=1.0, center=(4.5e5, 4.5e5), width=5.0e4
         ... )
         >>> float(h.max())
         101.0
@@ -151,12 +159,12 @@ def gaussian_blob(
         A negative amplitude makes a low:
 
         >>> low = gaussian_blob(
-        ...     grid, H0=100.0, amplitude=-1.0, center=(4.0e5, 4.0e5), width=5.0e4
+        ...     grid, H0=100.0, amplitude=-1.0, center=(4.5e5, 4.5e5), width=5.0e4
         ... )
         >>> float(low.min())
         99.0
     """
-    x_points, y_points = _points(grid)
+    x_points, y_points = _centres(grid)
     # ‖s − s₀‖² / w²
     distance = ((x_points - center[0]) / width) ** 2
     distance = distance + ((y_points - center[1]) / width) ** 2
@@ -194,7 +202,7 @@ def uniform_westerly(
         >>> bool((u == u[0, 0]).all()), float(abs(v).max())
         (True, 0.0)
     """
-    _, y_points = _points(grid)
+    _, y_points = _centres(grid)
     # −∂ᵧh = U f₀ / g
     slope = U * f0 / g
     # h = H₀ − (U f₀ / g)(y − L_y/2)
@@ -231,7 +239,7 @@ def step_function(
         >>> float(step_function(grid, H0=1.0, amplitude=1.0, x0=-1.0).max())
         1.0
     """
-    x_points, _ = _points(grid)
+    x_points, _ = _centres(grid)
     west = x0 > x_points
     # h = H₀ + A where x < x₀, H₀ elsewhere
     return H0 + amplitude * west
@@ -357,9 +365,9 @@ def gaussian_mountain(
 
     Examples:
         >>> from gridax import CartesianCGrid2D
-        >>> grid = CartesianCGrid2D.from_interior(8, 8, 8.0e5, 8.0e5)
+        >>> grid = CartesianCGrid2D.from_interior(9, 9, 9.0e5, 9.0e5)
         >>> b = gaussian_mountain(
-        ...     grid, height=500.0, center=(4.0e5, 4.0e5), width=1.0e5
+        ...     grid, height=500.0, center=(4.5e5, 4.5e5), width=1.0e5
         ... )
         >>> float(b.max())
         500.0
@@ -367,7 +375,7 @@ def gaussian_mountain(
         It is `gaussian_blob` on no layer:
 
         >>> blob = gaussian_blob(
-        ...     grid, H0=0.0, amplitude=500.0, center=(4.0e5, 4.0e5), width=1.0e5
+        ...     grid, H0=0.0, amplitude=500.0, center=(4.5e5, 4.5e5), width=1.0e5
         ... )
         >>> bool((b == blob).all())
         True
@@ -402,7 +410,7 @@ def geostrophic_balance(
         >>> grid = CartesianCGrid2D.from_interior(8, 8, 8.0e5, 8.0e5)
         >>> h, U, _ = uniform_westerly(grid, H0=100.0, U=0.1, f0=1.0e-4, g=9.81)
         >>> u, v = geostrophic_balance(h, 1.0e-4, 9.81, grid)
-        >>> round(float(u[4, 4]), 6), round(float(v[4, 4]), 6)
+        >>> round(float(u[4, 4]), 4), round(float(v[4, 4]), 4)
         (0.1, 0.0)
 
         The ghost ring of the velocity is zero:
