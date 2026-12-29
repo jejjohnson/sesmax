@@ -12,7 +12,7 @@ Read "Terms" and "Models" under "The contracts" in `.claude/rules/code.md` first
 | The term is | It goes in |
 |---|---|
 | Part of one model | beside that model, as in `packages/sesmax-testing/src/sesmax_testing/_src/toys/swm/linear_swm_terms.py` |
-| Reusable by any model | `packages/sesmax-core/src/sesmax_core/_src/terms.py` |
+| Reusable by any model | `sesmax-param` (`sesmax_param.parameterizations`); a new way to combine terms goes to systemax |
 | A pipekit operator or a learned replacement | no new class: wrap it with `OperatorTerm(op, inputs=..., outputs=...)` |
 | Ocean-specific | `sesmax-ocean`, once it exists (phase C2) |
 
@@ -60,14 +60,14 @@ Override `apply_boundary_conditions` when the model has boundaries; `TermModel`'
 
 ## 4. Export and document it
 
-A term that stays private to a model needs no export. A reusable one joins `__all__` in `sesmax_core/terms.py` and in the top-level `sesmax_core/__init__.py`, and `docs/api/terms.md` renders it from there. A test problem's term joins `sesmax_testing/__init__.py` instead, and `docs/api/testing.md`. Then run `uv run poe capabilities`.
+A term that stays private to a model needs no export. A reusable one joins `__all__` in `sesmax_param/parameterizations.py`, and `docs/api/param_parameterizations.md` renders it from there. A test problem's term joins `sesmax_testing/__init__.py` instead, and `docs/api/testing.md`. Then run `uv run poe capabilities`.
 
 ## 5. Test it
 
-Check the tendency against a closed form, then that `jit` and `eqx.filter_grad` go through it. Tests join `packages/sesmax-core/tests/core/test_terms.py` for a reusable term, and the model's file under `packages/sesmax-testing/tests/` for a toy, or under its own package otherwise.
+Check the tendency against a closed form, then that `jit` and `eqx.filter_grad` go through it. Tests join `packages/sesmax-param/tests/` for a reusable term, and the model's file under `packages/sesmax-testing/tests/` for a toy, or under its own package otherwise.
 
 ```bash
-uv run pytest --no-cov packages/sesmax-core/tests/core/test_terms.py -v
+uv run pytest --no-cov packages/sesmax-param/tests -v
 ```
 
 Finish with `pre-pr-check`.

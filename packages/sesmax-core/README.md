@@ -85,7 +85,7 @@ Write $`f(\mathbf{x}, t; \boldsymbol{\theta})`$ for the whole sum above. Everyth
 
 ## 📥 Install
 
-sesmax-core is not on PyPI; it is installed from this repository with [uv](https://docs.astral.sh/uv/). It needs Python 3.12 or newer and brings in JAX, Equinox, diffrax, lineax, optimistix, einops, paramax, gridax, spectraldiffx, geophysix, functax, integrix and pipekit.
+sesmax-core is not on PyPI; it is installed from this repository with [uv](https://docs.astral.sh/uv/). It needs Python 3.12 or newer and brings in JAX, Equinox, diffrax, lineax, optimistix, einops, paramax, systemax, gridax, spectraldiffx, geophysix, functax, integrix and pipekit.
 
 The libraries of the stack pin each other at different git tags, so a plain `pip install` or `uv pip install` of the git URL stops at a conflict (on gaussx today). In your project, name the source and copy the `override-dependencies` list of the [workspace `pyproject.toml`](../../pyproject.toml), which holds one tag for each:
 
@@ -270,10 +270,11 @@ Every name below is public in the module named beside it. The [capability index]
 
 ## 🧩 Ecosystem
 
-sesmax-core is tier 0 of the [sesmax workspace](https://github.com/jejjohnson/sesmax), in the GeoModels layer of the [GeoStack](https://github.com/jejjohnson/geostack). It owns the state types, the term algebra, the forcing and the adapters, and composes the rest in:
+sesmax-core is tier 0 of the [sesmax workspace](https://github.com/jejjohnson/sesmax), in the GeoModels layer of the [GeoStack](https://github.com/jejjohnson/geostack). It owns what a model on a grid needs beyond systemax's contract, the forcing and the adapters, and composes the rest in:
 
 | Concern | Owner |
 |---|---|
+| The contract of a model, the term algebra and the parameters | [`systemax`](https://github.com/jejjohnson/systemax) |
 | Modules and filtered transforms | [`equinox`](https://github.com/patrick-kidger/equinox) |
 | Time integration | [`diffrax`](https://github.com/patrick-kidger/diffrax) |
 | IMEX solver, step control, the step bound and the path of a sampled forcing | [`integrix`](https://github.com/jejjohnson/integrix) |

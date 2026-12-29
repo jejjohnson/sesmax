@@ -72,6 +72,7 @@ PACKAGES: list[str] = sorted(
 # Libraries the package builds on, as {distribution: [public modules]}, with a
 # one-paragraph blurb each.
 UPSTREAM: dict[str, list[str]] = {
+    "systemax": ["systemax.core", "systemax.rules"],
     "gridax": ["gridax", "gridax.solvers"],
     "spectraldiffx": ["spectraldiffx"],
     "diffrax": ["diffrax"],
@@ -91,6 +92,11 @@ UPSTREAM: dict[str, list[str]] = {
     ],
 }
 UPSTREAM_BLURB: dict[str, str] = {
+    "systemax": (
+        "The shared core of models without a grid: the contract of a model, the "
+        "term algebra and the parameters that `sesmax_core` extends, flows between "
+        "stocks, and rate laws."
+    ),
     "gridax": (
         "Finite-volume stencils on Arakawa C-grids: the grids, interpolation, "
         "differences, advection, diffusion, boundary conditions and the elliptic "
@@ -138,6 +144,13 @@ UPSTREAM_BLURB: dict[str, str] = {
 # Names two homes may bind to different objects, and why, e.g.
 # {"Mean": "stats.Mean is the statistic, aggregation.Mean the reducer"}.
 ALLOWED_SHARED_NAMES: dict[str, str] = {
+    "Model": ("sesmax_core.Model extends systemax.core.Model, with a forward model"),
+    "State": (
+        "sesmax_core.State extends systemax.core.State, with the kind of each field"
+    ),
+    "TermModel": (
+        "sesmax_core.TermModel extends systemax.core.TermModel, with a forward model"
+    ),
     "Diffusion2D": (
         "sesmax_testing.Diffusion2D is the test-problem model, "
         "gridax.Diffusion2D the stencil operator"

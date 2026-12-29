@@ -45,7 +45,11 @@ import pipekit_jax  # noqa: F401  (registers Graph / Sequential as pytrees)
 from jaxtyping import PyTree
 from pipekit_ops import Graph
 
-from sesmax_core._src.terms import EXPLICIT, IMPLICIT, Kind, Term
+from sesmax_core._src.terms import Term
+
+
+# The two labels that `partition` splits a tree by.
+_KINDS = ("explicit", "implicit")
 
 
 def _get(state: Any, name: str) -> Any:
@@ -99,18 +103,16 @@ class OperatorTerm(Term):
         default=None,
         converter=lambda x: None if x is None else tuple(x),
     )
-    kind_: Kind = eqx.field(static=True, default=EXPLICIT)
+    kind_: str = eqx.field(static=True, default="explicit")
 
     def __check_init__(self) -> None:
-        if self.kind_ not in (EXPLICIT, IMPLICIT):
-            raise ValueError(
-                f"kind_ must be {EXPLICIT!r} or {IMPLICIT!r}, got {self.kind_!r}"
-            )
+        if self.kind_ not in _KINDS:
+            raise ValueError(f"kind_ must be one of {_KINDS}, got {self.kind_!r}")
         if not self.inputs:
             raise ValueError("OperatorTerm needs at least one input field")
 
     @property
-    def kind(self) -> Kind:
+    def kind(self) -> str:
         """IMEX label of this summand."""
         return self.kind_
 

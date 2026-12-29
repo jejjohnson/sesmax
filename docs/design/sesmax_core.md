@@ -601,9 +601,9 @@ Every module in `somax/_src/` at `9cb19b3` has one destination; the imports were
 
 | somax module (`somax/_src/…`) | Holds | Goes to | Change |
 | --- | --- | --- | --- |
-| `core/types.py` | `State`, `Params`, `PhysConsts`, `Diagnostics`, `positive`, `interval`, `frozen`, `as_parameter`, `trainable_mask` | `sesmax_core` (top level) | none |
-| `core/model.py` | `SomaxModel`, `TermModel` | `sesmax_core` (top level) | `SomaxModel` → `Model` |
-| `core/terms.py`, `operator_term.py` | `Term`, `TermFn`, `Sum`, `Scaled`, `Compose`, `explicit`, `implicit`, `partition`, `build_diffrax_terms`; `OperatorTerm` | `sesmax_core.terms` | `OperatorTerm` joins the term algebra |
+| `core/types.py` | `State`, `Params`, `PhysConsts`, `Diagnostics`, `positive`, `interval`, `frozen`, `as_parameter`, `trainable_mask` | `sesmax_core` (top level) | none; `Params`, `frozen` and `as_parameter` have since moved to systemax and are re-exported |
+| `core/model.py` | `SomaxModel`, `TermModel` | `sesmax_core` (top level) | `SomaxModel` → `Model`; both have since moved to systemax, and extend its classes here |
+| `core/terms.py`, `operator_term.py` | `Term`, `TermFn`, `Sum`, `Scaled`, `Compose`, `explicit`, `implicit`, `partition`, `build_diffrax_terms`; `OperatorTerm` | `sesmax_core.terms` | `OperatorTerm` joins the term algebra, which has since moved to systemax and is re-exported |
 | `core/forcing.py`, `core/basis.py` | `ForcingProtocol` and the constant, seasonal and interpolated forcings; `SpatialBasis`, `TemporalBasis`, `BasisForcing`, `ForcingTerm`, `add_to`, `control_filter` and the vector versions | `sesmax_core.forcing` | none |
 | `core/forcing_bank.py` (generic half) | `spatial_from_*` (Gabor, RBF, Fourier, graph Laplacian, EOF, wavelet, spherical RBF, divergence-free), `tile_in_time`, `GaussianWindowsInTime`, `matern_spectral_density` | `sesmax_core.forcing` | all eight stay over geonnax (SX-5) |
 | `core/forcing_bank.py` (ocean presets) | `ssh_geostrophic`, `sss_coastal`, `sst_frontal`, `geostrophic_currents` | `sesmax-ocean` (C2) | named after ocean fields |

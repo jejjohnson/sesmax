@@ -76,7 +76,7 @@ plugins:
             filters: ["!^_"]
             # sesmax_core.solvers re-exports integrix.march functions; griffe
             # renders an alias only when its target package is loaded.
-            preload_modules: [integrix]
+            preload_modules: [integrix, systemax]
 
 nav:
   - Overview: index.md

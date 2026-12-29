@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import diffrax as dfx
 import equinox as eqx
+import jax
 import jax.numpy as jnp
 import pytest
 
@@ -134,21 +135,12 @@ def test_diffusion_kind_toggles_with_imex():
 
 
 def _diffusion_kind(model):
-    # terms = Sum(advection, <scaled or _Kinded> diffusion)
-    for summand in model.terms.terms:
-        for leaf in _all_leaves(summand):
-            if isinstance(leaf, Burgers2DDiffusion):
-                return leaf.kind
-    raise AssertionError("no diffusion kernel found")
+    def is_diffusion(x):
+        return isinstance(x, Burgers2DDiffusion)
 
-
-def _all_leaves(term):
-    from sesmax_core._src.terms import Scaled, _Kinded
-
-    out = [term]
-    if isinstance(term, Scaled | _Kinded):
-        out.extend(_all_leaves(term.term))
-    return out
+    leaves = jax.tree_util.tree_leaves(model.terms, is_leaf=is_diffusion)
+    (kernel,) = filter(is_diffusion, leaves)
+    return kernel.kind
 
 
 # Marked slow: the implicit KenCarp3 Newton solves dominate runtime

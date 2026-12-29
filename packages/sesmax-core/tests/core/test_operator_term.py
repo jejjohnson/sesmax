@@ -15,7 +15,7 @@ from pipekit_jax import JaxOperator
 from pipekit_ops import Graph, Input, Lambda
 
 from sesmax_core import Scaled
-from sesmax_core._src.terms import IMPLICIT, partition
+from sesmax_core._src.terms import partition
 from sesmax_core.operators import OperatorTerm
 from sesmax_testing._src.toys.swm.linear_2d import LinearSW2DState
 from sesmax_testing._src.toys.swm.linear_swm_terms import (
@@ -217,7 +217,7 @@ def test_partition_and_diffrax_terms_respect_kind():
     model = _model()
     gravity, _ = _summands(model)
     stiff = OperatorTerm(
-        op=Drag(a=1.0), inputs=("u", "v"), outputs=("u", "v"), kind_=IMPLICIT
+        op=Drag(a=1.0), inputs=("u", "v"), outputs=("u", "v"), kind_="implicit"
     )
     explicit_part, implicit_part = partition(gravity + stiff)
     assert implicit_part is stiff

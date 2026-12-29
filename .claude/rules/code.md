@@ -71,6 +71,7 @@ Everything composes because it keeps these contracts; the tests in "What enforce
 - A model subclasses `Model` and implements `vector_field(t, state, args=None)`, which returns a tendency pytree with the state's structure, and `apply_boundary_conditions(state)`, which returns a state. `diagnose(state)` is optional and returns a `Diagnostics`.
 - `Model` wraps those three methods so they run on the unwrapped model, so a parameter built with `Reparametrised(...).parameter` behaves like a plain array inside them. Anything else reads a constrained parameter through the `diagnostics` method or `paramax.unwrap`, because arithmetic on a wrapper is a type error.
 - `integrate(state0, t0, t1, dt, **kw)` returns a diffrax `Solution` whose saved states have their boundary conditions applied, and `step(state, dt, *, t0=0.0, **kw)` returns a bare state with the same structure as `state`. The DA adapters and `rollout` call `step`, so a model changes how it integrates by overriding `build_terms` (SDE or IMEX), never `step`.
+- The contract is systemax's: `Model`, `TermModel` and `State` extend the classes of `systemax.core` (with `as_forward_model` and `scale_kinds`), and `Params`, `frozen` and `as_parameter` are its objects. What holds for a system without a grid is changed there.
 - `as_forward_model(dt=, dt0=, **settings)` returns an `integrix.march.DiffraxForwardModel`, which holds the solver, step controller, adjoint and step budget and satisfies `pipekit_cycle.ForwardModel`. It holds one vector field, so a model whose `build_terms` gives anything but one `ODETerm` (IMEX, SDE, or a `ScaledModel` around either) raises `ValueError`. pipekit-jax is imported inside the method, so `import sesmax_core` does not load it (pipekit-ops and pipekit-array come with gridax, as its array backend).
 - Boundary conditions usually live in `apply_boundary_conditions`, which fills the ghosts once per state. A term may fill its own instead, because advection and diffusion need different Dirichlet ghost values: the first reads the exterior value, the second a reflection about the face. The model's method is then a pass-through.
 - A model whose right-hand side is an assembled term tree subclasses `TermModel`, which owns `vector_field` and `build_terms`; it overrides `apply_boundary_conditions` when it has boundaries.
@@ -79,7 +80,7 @@ Everything composes because it keeps these contracts; the tests in "What enforce
 ### Terms
 
 - A term subclasses `Term` and implements `__call__(t, state, args=None)`, which returns a tendency with the state's structure, zero in the fields it does not touch.
-- Terms compose with `+`, `-`, `*` and `@` (`Sum`, `Scaled`, `Compose`). A `Sum` adds field by field, and located fields on different points raise `StaggerMismatchError` when it is traced. A coefficient is a JAX leaf, so `jax.grad` flows through it.
+- Terms compose with `+`, `-`, `*` and `@` (`Sum`, `Scaled`, `Compose`). The algebra is systemax's (`systemax.core`), and `_src/terms.py` registers how two `CField`s add. A `Sum` adds field by field, and located fields on different points raise `StaggerMismatchError` when it is traced. A coefficient is a JAX leaf, so `jax.grad` flows through it.
 - A term is explicit unless wrapped with `implicit`. `partition` flattens a `Sum` by kind, and `build_diffrax_terms` returns one `ODETerm` when all summands share a kind, or a `MultiTerm` of (explicit, implicit) for an IMEX solver.
 - Use `TermFn` to wrap a plain callable and `OperatorTerm` to lift a pipekit operator. `OperatorTerm` is a lazy top-level export, so `import sesmax_core` does not load pipekit-jax.
 
@@ -121,11 +122,11 @@ Everything composes because it keeps these contracts; the tests in "What enforce
 
 ### Moving code from somax
 
-Code moves from somax at commit `9cb19b3` (phase C1 moved the core, and phase C2 moves the ocean). Every moved core file is checked against its source with the import rewriter:
+Code moves from somax at commit `9cb19b3` (phase C1 moved the core, and phase C2 moves the ocean). Every moved core file is checked against its source with the import rewriter (`terms.py`, `model.py` and `types.py` have since moved on to systemax):
 
 ```bash
-diff <(git -C ../somax show 9cb19b3:somax/_src/core/types.py | sed -f scripts/somax_imports.sed) \
-     packages/sesmax-core/src/sesmax_core/_src/types.py
+diff <(git -C ../somax show 9cb19b3:somax/_src/core/forcing.py | sed -f scripts/somax_imports.sed) \
+     packages/sesmax-core/src/sesmax_core/_src/forcing.py
 ```
 
 The diff may show only the changes allowed above (imports, the four renames, docstrings that say "somax", behaviour-neutral lint or type fixes). The somax tests for the module are copied to the same relative path under `packages/sesmax-core/tests/`. The commit message names the source: `Moved from somax 9cb19b3: somax/_src/core/types.py`.

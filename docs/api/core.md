@@ -2,6 +2,8 @@
 
 The state and parameter types every model is built from, the parameter constraints that keep a learned parameter inside its physical range, and the model base classes. All are importable from the top level, `sesmax_core`.
 
+`Params`, `frozen` and `as_parameter` are the objects of [systemax](https://github.com/jejjohnson/systemax), the shared core of models without a grid. `State`, `Model` and `TermModel` extend its classes: a sesmax state can say what kind of quantity a field holds, and a sesmax model gives a forward model for an assimilation cycle.
+
 ## Types
 
 ::: sesmax_core.State
