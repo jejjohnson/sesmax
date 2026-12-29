@@ -290,6 +290,17 @@ class TestLorenz96Model:
         )
         assert rhs_batch.x.shape == (4, 10)
 
+    def test_a_batch_is_each_member_by_itself(self):
+        """The neighbours of a site are of its own member, not of the next one."""
+        model = Lorenz96.create()
+        batch = L96State(x=jax.random.normal(jax.random.key(0), (3, 8)))
+        together = model.vector_field(0.0, batch)
+        alone = jax.vmap(lambda state: model.vector_field(0.0, state))(batch)
+        np.testing.assert_allclose(together.x, alone.x, rtol=1e-6)
+        diag, each = model.diagnose(batch), jax.vmap(model.diagnose)(batch)
+        np.testing.assert_allclose(diag.energy, each.energy, rtol=1e-6)
+        np.testing.assert_allclose(diag.mean, each.mean, rtol=1e-5)
+
     def test_no_advection(self):
         model = Lorenz96.create(advection=False)
         state = L96State(x=jnp.ones(10) * 8.0)

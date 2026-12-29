@@ -29,7 +29,7 @@ from sesmax_core.io import (
     snapshots_to_dataset,
     state_to_dataset,
 )
-from sesmax_testing import L96State
+from sesmax_testing import L96State, L96TState
 
 
 class Surface(State):
@@ -48,6 +48,22 @@ def test_lorenz96_round_trips_and_recovers_its_class():
     back = dataset_to_state(ds)
     assert type(back) is L96State
     np.testing.assert_array_equal(back.x, state.x)
+
+
+def test_a_state_of_two_sizes_round_trips(tmp_path):
+    """The slow and the fast ring of the two-tier Lorenz-96 have dims of their own."""
+    state = L96TState(x=jnp.arange(4.0), y=jnp.arange(12.0))
+    path = tmp_path / "state.zarr"
+    save_dataset(state_to_dataset(state, time=2.0), path)
+    ds = load_dataset(path)
+    assert ds["x"].dims == ("time", "x_x")
+    assert ds["y"].dims == ("time", "y_x")
+    back = dataset_to_state(ds)
+    np.testing.assert_array_equal(back.x, state.x)
+    np.testing.assert_array_equal(back.y, state.y)
+    stacked = L96TState(x=jnp.ones((3, 4)), y=jnp.ones((3, 12)))
+    snapshots = snapshots_to_dataset(stacked, jnp.arange(3.0))
+    assert snapshots["y"].dims == ("time", "y_x")
 
 
 def test_dims_follow_the_conventions():

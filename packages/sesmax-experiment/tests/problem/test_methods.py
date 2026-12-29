@@ -172,7 +172,10 @@ def _linear_problem(std=3.0) -> tuple[Problem, jnp.ndarray]:
 @pytest.mark.slow
 class TestLinearGaussian:
     def test_the_ensemble_mean_is_near_the_exact_minimum(self):
-        """With 400 prior members EKI at pseudo-time 1 is the posterior.
+        """With 400 prior members EKI at pseudo-time 1 is near the posterior mean.
+
+        Near, not at: EKI does not perturb the data, so its members contract too
+        much and it is not the exact posterior even for a linear problem.
 
         Measured over seeds 0 to 3: the distance from the exact minimum is
         0.11 to 0.22 with G = -r, and 0.42 to 0.49 when w is fitted as data as
