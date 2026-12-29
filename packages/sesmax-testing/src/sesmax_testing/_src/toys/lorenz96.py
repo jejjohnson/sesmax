@@ -68,8 +68,8 @@ class L96Diagnostics(Diagnostics):
     """On-demand diagnostics for the Lorenz '96 system.
 
     Args:
-        energy: Total energy 0.5 * sum(x^2).
-        mean: Spatial mean of x.
+        energy: Total energy 0.5 * sum(x^2), one per batch member.
+        mean: Spatial mean of x, one per batch member.
     """
 
     energy: Array
@@ -105,8 +105,8 @@ class Lorenz96(Model):
     def diagnose(self, state: PyTree) -> L96Diagnostics:
         """Compute energy and mean diagnostics."""
         return L96Diagnostics(
-            energy=0.5 * jnp.sum(state.x**2),
-            mean=jnp.mean(state.x),
+            energy=0.5 * jnp.sum(state.x**2, axis=-1),
+            mean=jnp.mean(state.x, axis=-1),
         )
 
     @staticmethod
@@ -125,9 +125,9 @@ class Lorenz96(Model):
 
 def rhs_lorenz_96(x: Array, F: float = 8, advection: bool = True) -> Array:
     """Pure-function RHS for the Lorenz '96 system."""
-    x_plus_1 = jnp.roll(x, -1)
-    x_minus_2 = jnp.roll(x, 2)
-    x_minus_1 = jnp.roll(x, 1)
+    x_plus_1 = jnp.roll(x, -1, axis=-1)
+    x_minus_2 = jnp.roll(x, 2, axis=-1)
+    x_minus_1 = jnp.roll(x, 1, axis=-1)
 
     if advection:
         return (x_plus_1 - x_minus_2) * x_minus_1 - x + F

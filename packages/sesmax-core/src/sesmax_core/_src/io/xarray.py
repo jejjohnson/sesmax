@@ -13,6 +13,8 @@ Conventions
 - 1D arrays use dim ``("x",)``
 - 2D arrays use dims ``("y", "x")``
 - 3D arrays (multilayer) use dims ``("layer", "y", "x")``
+- Where two fields give one of these names different sizes, every field that
+  uses the name takes dims of its own instead, ``<field>_<dim>``
 - Time-stacked snapshots prepend a ``"time"`` dimension
 - Dataset attrs always carry ``state_class`` (qualname) and
   ``state_module`` so :func:`dataset_to_state` can auto-recover the
@@ -72,21 +74,33 @@ def _xarray() -> Any:
     return xarray
 
 
-def _infer_dims(rank: int, *, time_axis: bool) -> tuple[str, ...]:
-    """Infer canonical dim names from a leaf array rank.
+def _infer_dims(shapes: dict[str, tuple[int, ...]]) -> dict[str, tuple[str, ...]]:
+    """The dims of each field, without the time: by rank, or its own on a clash.
 
     Args:
-        rank: Number of axes in the leaf array (excluding time, if any).
-        time_axis: Whether to prepend a ``"time"`` dimension.
+        shapes: ``field -> shape``, excluding time, if any.
 
     Returns:
-        Tuple of dimension names. Falls back to ``("dim0", "dim1", ...)``
-        for unknown ranks.
+        The canonical names of the field's rank (``("dim0", "dim1", ...)`` for
+        unknown ranks), or ``<field>_<dim>`` where another field has one of these
+        names at another size (the slow and fast variables of a two-level model).
     """
-    base = _DIM_NAMES_BY_RANK.get(rank)
-    if base is None:
-        base = tuple(f"dim{i}" for i in range(rank))
-    return ("time", *base) if time_axis else base
+    by_rank = {
+        name: _DIM_NAMES_BY_RANK.get(
+            len(shape), tuple(f"dim{i}" for i in range(len(shape)))
+        )
+        for name, shape in shapes.items()
+    }
+    sizes: dict[str, set[int]] = {}
+    for name, dims in by_rank.items():
+        for dim, size in zip(dims, shapes[name], strict=True):
+            sizes.setdefault(dim, set()).add(size)
+    return {
+        name: tuple(f"{name}_{dim}" for dim in dims)
+        if any(len(sizes[dim]) > 1 for dim in dims)
+        else dims
+        for name, dims in by_rank.items()
+    }
 
 
 def _state_attrs(state_class: type) -> dict[str, str]:
@@ -107,7 +121,8 @@ def state_to_dataset(
 
     Each field of the State PyTree becomes a Dataset variable. Dimension
     names are inferred from array rank using the canonical convention
-    (1D → ``x``; 2D → ``y x``; 3D → ``layer y x``).
+    (1D → ``x``; 2D → ``y x``; 3D → ``layer y x``), and are the field's own
+    (``y_x``) where two fields give one name different sizes.
 
     Args:
         state: A sesmax ``State`` instance (equinox.Module subclass).
@@ -123,15 +138,14 @@ def state_to_dataset(
     """
     xr = _xarray()
 
+    fields = {f.name: getattr(state, f.name) for f in dataclasses.fields(state)}
+    leaves = {name: np.asarray(values(value)) for name, value in fields.items()}
     data_vars: dict[str, tuple[tuple[str, ...], np.ndarray, dict[str, str]]] = {}
-    for field in dataclasses.fields(state):
-        value = getattr(state, field.name)
-        leaf = np.asarray(values(value))
-        rank = leaf.ndim
-        dims = _infer_dims(rank, time_axis=time is not None)
+    for name, dims in _infer_dims({n: x.shape for n, x in leaves.items()}).items():
+        leaf = leaves[name]
         if time is not None:
-            leaf = leaf[None]
-        data_vars[field.name] = (dims, leaf, _field_attrs(value))
+            dims, leaf = ("time", *dims), leaf[None]
+        data_vars[name] = (dims, leaf, _field_attrs(fields[name]))
 
     coords: dict[str, tuple[tuple[str, ...], np.ndarray]] = {}
     if time is not None:
@@ -291,18 +305,22 @@ def snapshots_to_dataset(
     if ts_np.ndim != 1:
         raise ValueError(f"ts must be 1-D, got shape {ts_np.shape}")
 
-    data_vars: dict[str, tuple[tuple[str, ...], np.ndarray, dict[str, str]]] = {}
-    for field in dataclasses.fields(state_class):
-        value = getattr(snapshots, field.name)
-        leaf = np.asarray(values(value))
+    fields = {
+        f.name: getattr(snapshots, f.name) for f in dataclasses.fields(state_class)
+    }
+    leaves = {name: np.asarray(values(value)) for name, value in fields.items()}
+    for name, leaf in leaves.items():
         if leaf.shape[0] != ts_np.shape[0]:
             raise ValueError(
-                f"snapshot leaf {field.name!r} has leading dim {leaf.shape[0]} "
+                f"snapshot leaf {name!r} has leading dim {leaf.shape[0]} "
                 f"but ts has length {ts_np.shape[0]}"
             )
-        rank = leaf.ndim - 1  # subtract the time axis
-        dims = _infer_dims(rank, time_axis=True)
-        data_vars[field.name] = (dims, leaf, _field_attrs(value))
+    data_vars: dict[str, tuple[tuple[str, ...], np.ndarray, dict[str, str]]] = {
+        name: (("time", *dims), leaves[name], _field_attrs(fields[name]))
+        for name, dims in _infer_dims(
+            {n: x.shape[1:] for n, x in leaves.items()}
+        ).items()
+    }
 
     ds = xr.Dataset(data_vars, coords={"time": (("time",), ts_np)})
     ds.attrs.update(_state_attrs(state_class))

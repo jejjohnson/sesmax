@@ -146,9 +146,13 @@ class Ensemble(eqx.Module):
     ``n_members`` controls are drawn from the whitened prior ``N(0, I)``, and
     the process moves them to fit ``G(w) = -r(w)`` to zero with an identity
     noise, so that the data it fits are the misfit of ``Problem.misfit``.
-    The prior enters once, through the draw: EKI run to its pseudo-time of 1
-    from prior members is the Gaussian posterior for a linear ``r``, and
-    fitting ``w`` as data as well would count the prior a second time. Each
+    The prior enters once, through the draw: fitting ``w`` as data as well would
+    count it a second time. For a linear ``r``, EKI run to its pseudo-time of 1
+    from prior members ends near the posterior mean but with members too close
+    together, because it does not perturb the data: on a linear test their
+    standard deviation was 0.54 to 0.69 of the exact one, and their mean up to
+    0.6 of it away. Read their spread as an indication, not an uncertainty; the
+    transform update ``filterax.processes.ETKI`` is exact there. Each
     member is run through the window by ``Problem.misfit``. The estimate is
     the mean of the final members; the members themselves are kept in
     ``EstimateResult.members``, and there is no covariance.
