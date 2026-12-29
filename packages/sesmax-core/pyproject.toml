@@ -35,6 +35,9 @@ dependencies = [
     # parameter in an unconstrained space, so an optimiser can never step a
     # viscosity or a drag negative.
     "paramax>=0.0.5",
+    # The contract of a model, the term algebra and the parameters, shared with
+    # the systems that need no grid.
+    "systemax @ git+https://github.com/jejjohnson/systemax@v0.0.1",
     # The constrained-parameter maps those leaves are built with
     # (``gauss_flows_maps.reparam.Reparametrised``).
     "gauss-flows-maps @ git+https://github.com/jejjohnson/gauss_flows.git@gauss-flows-maps-v0.2.1#subdirectory=packages/gauss-flows-maps",

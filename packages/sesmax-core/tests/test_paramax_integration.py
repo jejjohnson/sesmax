@@ -13,6 +13,7 @@ model separately, and move with the QG model to the ocean component.
 from __future__ import annotations
 
 import math
+from typing import Any
 
 import equinox as eqx
 import jax
@@ -22,6 +23,7 @@ import paramax
 import pytest
 from gauss_flows_maps.reparam import Reparametrised
 
+from sesmax_core import TermFn, TermModel
 from sesmax_core._src.types import (
     as_parameter,
     frozen,
@@ -302,7 +304,14 @@ class TestBoundaryConditionsSeeUnwrappedParameters:
     against the wrapper.
     """
 
-    def test_the_method_is_in_the_unwrapped_list(self):
-        from sesmax_core._src.model import _UNWRAPPED_METHODS
+    def test_a_boundary_condition_reads_the_plain_value(self):
+        class Capped(TermModel):
+            cap: Any
 
-        assert "apply_boundary_conditions" in _UNWRAPPED_METHODS
+            def apply_boundary_conditions(self, state):
+                return jnp.minimum(state, 1.0 * self.cap)
+
+        still = TermFn(lambda t, state, args: jnp.zeros_like(state))
+        model = Capped(terms=still, cap=Reparametrised("softplus").parameter(2.0))
+        final = model.step(jnp.array([1.0, 5.0]), 0.1)
+        assert final == pytest.approx(jnp.array([1.0, 2.0]), rel=1e-5)

@@ -307,10 +307,11 @@ somax stays the working ocean package until `sesmax-ocean` is in.
 
 ## 🧩 Ecosystem
 
-sesmax is in the GeoModels layer of the [GeoStack](https://github.com/jejjohnson/geostack), beside [plumax](https://github.com/jejjohnson/plumax) (plumes and their sources) and [radtrax](https://github.com/jejjohnson/radtrax) (radiative transfer). It owns the models and their contracts, and composes the rest:
+sesmax is in the GeoModels layer of the [GeoStack](https://github.com/jejjohnson/geostack), beside [plumax](https://github.com/jejjohnson/plumax) (plumes and their sources) and [radtrax](https://github.com/jejjohnson/radtrax) (radiative transfer). It owns the models of the Earth, and composes the rest:
 
 | Concern | Owner |
 |---|---|
+| The contract of a model, the term algebra and the parameters | [`systemax`](https://github.com/jejjohnson/systemax) |
 | Modules and filtered transforms | [`equinox`](https://github.com/patrick-kidger/equinox) |
 | Time integration | [`diffrax`](https://github.com/patrick-kidger/diffrax), [`integrix`](https://github.com/jejjohnson/integrix) |
 | Grids, masks and C-grid operators | [`gridax`](https://github.com/jejjohnson/gridax) |

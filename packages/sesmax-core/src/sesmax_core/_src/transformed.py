@@ -34,8 +34,9 @@ import equinox as eqx
 import jax
 import paramax
 from jaxtyping import PyTree
+from systemax.core import RightHandSide
 
-from sesmax_core._src.model import Model, _ModelVectorField
+from sesmax_core._src.model import Model
 
 
 class TransformedModel(Model):
@@ -111,7 +112,7 @@ class TransformedModel(Model):
         Returns:
             The tendency ``dz/dt``, with the structure of ``z``.
         """
-        return _push_forward(_ModelVectorField(self.inner), self.encode, self.decode)(
+        return _push_forward(RightHandSide(self.inner), self.encode, self.decode)(
             t, state, args
         )
 
@@ -230,7 +231,7 @@ class TransformedModel(Model):
         _, encoded_tendency = jax.jvp(
             model.encode,
             (inner_state,),
-            (_ModelVectorField(model.inner)(t, inner_state, args),),
+            (RightHandSide(model.inner)(t, inner_state, args),),
         )
         reduced_tendency = model.vector_field(t, model.encode(inner_state), args)
         return jax.tree_util.tree_map(

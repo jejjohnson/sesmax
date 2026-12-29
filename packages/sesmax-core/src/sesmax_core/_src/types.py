@@ -1,19 +1,35 @@
-"""Core type definitions for sesmax models."""
+"""What a sesmax model holds: its state, parameters, constants and diagnostics.
+
+``Params``, ``frozen`` and ``as_parameter`` are systemax's, and ``State`` adds to
+systemax's what ``StateAffine`` reads.
+"""
 
 from __future__ import annotations
 
 from typing import Any, ClassVar
 
 import equinox as eqx
-import jax.numpy as jnp
 import jax.tree_util as jtu
-from jaxtyping import Array, ArrayLike, PyTree
-from paramax import AbstractUnwrappable, NonTrainable, Parameterize
+import systemax.core
+from jaxtyping import Array, PyTree
+from paramax import NonTrainable
+from systemax.core import Params, as_parameter, frozen
 
 from sesmax_core._src.covariates import Covariates
 
 
-class State(eqx.Module):
+__all__ = [
+    "Diagnostics",
+    "Params",
+    "PhysConsts",
+    "State",
+    "as_parameter",
+    "frozen",
+    "trainable_mask",
+]
+
+
+class State(systemax.core.State):
     """Base class for model state vectors.
 
     All model states should subclass this to enable interoperability
@@ -36,39 +52,6 @@ class State(eqx.Module):
     """
 
     scale_kinds: ClassVar[dict[str, str]] = {}
-
-
-class Params(eqx.Module):
-    """Base class for differentiable model parameters.
-
-    Fields on Params subclasses are visible to ``jax.grad`` by default.
-    Use ``eqx.field(static=True)`` for non-differentiable parameters.
-
-    Fields may also hold a ``paramax`` wrapper instead of a bare array.
-    ``Reparametrised("softplus").parameter`` and
-    ``Reparametrised("sigmoid", lower=a, upper=b).parameter`` (from
-    ``gauss_flows_maps.reparam``) store a constrained value in an
-    unconstrained space, and :func:`frozen` hides a value from gradients.
-    A wrapped field is reconstituted by ``paramax.unwrap`` at RHS time —
-    :meth:`sesmax_core.Model.build_terms` and
-    :meth:`sesmax_core.Model.diagnose` both call it — so model code always
-    sees the constrained value and never needs to know about the wrapper.
-
-    Gradients of a wrapped field are taken **with respect to the
-    unconstrained value**, not the constrained one. For a viscosity
-    stored through ``Reparametrised("softplus")``, ``nu = softplus(r)``,
-    the gradient lands on ``r``, so an optimiser stepping it can never
-    drive ``nu`` negative. Chain-rule factors (``sigmoid(r)`` for
-    ``softplus``) mean the
-    magnitudes differ from those of an unwrapped parameterisation; that
-    is the point, and optimiser learning rates should be set accordingly.
-
-    Example::
-
-        softplus = Reparametrised("softplus")
-        params = MyParams(lateral_viscosity=softplus.parameter(100.0))
-        paramax.unwrap(params).lateral_viscosity  # 100.0
-    """
 
 
 class PhysConsts(eqx.Module):
@@ -122,45 +105,6 @@ class Diagnostics(eqx.Module):
             default.
         """
         return {}
-
-
-def frozen(value: ArrayLike) -> NonTrainable:
-    """Hide a parameter from gradients while keeping it a runtime value.
-
-    The leaf stays in the pytree but is cut out of the backward pass,
-    so it behaves like an ``eqx.field(static=True)`` constant without
-    having to be hashable or known at trace time. Its gradient comes
-    back as exact zero rather than being absent.
-
-    Args:
-        value: The value to freeze.
-
-    Returns:
-        A ``NonTrainable`` wrapper that unwraps to ``value``.
-    """
-    return NonTrainable(jnp.asarray(value))
-
-
-def as_parameter(value: ArrayLike | Parameterize | NonTrainable) -> Any:
-    """Coerce a factory argument into a ``Params`` leaf.
-
-    Model factories take plain numbers and convert them with
-    ``jnp.asarray``, which cannot convert a paramax wrapper — so
-    ``BarotropicQG.create(lateral_viscosity=leaf)``, with ``leaf`` from
-    ``Reparametrised("softplus").parameter(100.0)``, would fail, and a
-    constrained model could only be built by surgery with ``eqx.tree_at``.
-    Wrappers are passed through untouched; everything else is converted as
-    before.
-
-    Args:
-        value: A number, array, or paramax wrapper.
-
-    Returns:
-        The wrapper unchanged, or ``jnp.asarray(value)``.
-    """
-    if isinstance(value, AbstractUnwrappable):
-        return value
-    return jnp.asarray(value)
 
 
 def trainable_mask(tree: PyTree) -> PyTree:
