@@ -307,7 +307,7 @@ An upwind or WENO flux switches on the sign of the velocity, so its gradient is 
 
 **The inversions.**
 On a rectangle the Poisson and Helmholtz problems are solved directly by a sine transform, with $\psi = 0$ on the wall nodes. With a mask the solve is conjugate gradients preconditioned by the spectral solve, or a capacitance-matrix correction; all are `sesmax_core.gfd.streamfunction_from_vorticity` and `pv_inversion`.
-On the sphere the Laplacian is not diagonal in a transform a latitude–longitude grid affords, so `SphericalQG` solves by conjugate gradients from gaussx, to a tolerance of 1e-6 by default, chosen for float32.
+On the sphere the metric varies with latitude only, so `SphericalQG` takes a Fourier transform in longitude and solves one tridiagonal system in latitude per zonal wavenumber. With land it solves by conjugate gradients from gaussx, with that direct solve as preconditioner, and raises if they do not converge.
 
 **Walls and coasts.**
 For QG the walls lie on the corners and $q = 0$ there, which is free slip.
@@ -325,7 +325,7 @@ For shallow water the step is bound by the gravity wave, $\Delta t \leq \Delta x
 The nondimensional factories run them by default.
 
 **Precision and gradients.**
-The equality with somax is tested in float64 at 1e-12. The models run in float32 too, which is why the tolerance of the spherical solve is loose.
+The equality with somax is tested in float64 at 1e-12. The models run in float32 too, so the spherical solve beside land allows for the rounding of its Laplacian.
 Physical parameters are leaves of the model, so `jax.grad` reaches them through a whole rollout; grid sizes, boundary types and schemes are static.
 
 ## What it is built on
