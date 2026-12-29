@@ -91,3 +91,14 @@ def test_the_rest_of_all_and_of_nothing() -> None:
     assert timeline.after(0.5) is timeline
     with pytest.raises(ValueError, match="nothing is left"):
         timeline.after(4.0)
+
+
+def test_short_chunks_at_a_time_since_1970() -> None:
+    """A second is a billionth of today's Unix time, and still not nothing."""
+    t0 = 1.75e9
+    timeline = Timeline.build(t0, t0 + 10.0, chunk=1.0, snapshot=5.0)
+    np.testing.assert_array_equal(timeline.edges - t0, np.arange(11.0))
+    assert sorted(timeline.snapshots) == [0, 5, 10]
+    np.testing.assert_array_equal(timeline.after(t0 + 4.0).edges - t0, np.arange(4, 11))
+    # a tenth of a second is not exact at this time: no chunk of rounding
+    assert Timeline.build(t0, t0 + 1.0, chunk=0.1, snapshot=0.3).n_chunks == 10

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
 from sesmax_core import ModalTransform, StratificationProfile
@@ -74,6 +75,23 @@ class TestStratificationProfile:
             N2_surface=1e-4, scale_depth=500.0, depth=4000.0, n_layers=4
         )
         assert jnp.all(jnp.diff(strat.g_prime[1:]) < 0)
+
+    @pytest.mark.parametrize("build", ["constant", "exponential"])
+    def test_the_densities_give_the_reduced_gravities(self, build):
+        """g′ₖ₊₁ = g (ρₖ₊₁ − ρₖ) / ρ₀, with ρ₁ = ρ₀."""
+        g, rho0 = 9.81, 1025.0
+        depths = {"depth": 4000.0, "n_layers": 4, "g": g, "rho0": rho0}
+        with jax.enable_x64(True):
+            if build == "constant":
+                strat = StratificationProfile.from_N2_constant(N2=1e-5, **depths)
+            else:
+                strat = StratificationProfile.from_N2_exponential(
+                    N2_surface=1e-4, scale_depth=500.0, **depths
+                )
+            np.testing.assert_allclose(
+                g * jnp.diff(strat.rho) / rho0, strat.g_prime[1:], rtol=1e-8
+            )
+            assert float(strat.rho[0]) == rho0
 
     def test_from_layers(self):
         strat = StratificationProfile.from_layers(

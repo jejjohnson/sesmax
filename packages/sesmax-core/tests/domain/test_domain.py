@@ -106,3 +106,10 @@ def test_step_that_does_not_divide_the_interval_reports_the_realized_spacing():
     assert domain.Nx == (4,)
     np.testing.assert_allclose(np.diff(coords), domain.dx[0], rtol=1e-6)
     assert domain.dx[0] == pytest.approx(1.0 / 3.0)
+
+
+@pytest.mark.parametrize("nt", [2, 5, 11, 101, 365])
+def test_time_domain_from_numpoints_has_that_many_times(nt):
+    coords = TimeDomain.from_numpoints(tmin=0.0, tmax=1.0, nt=nt).coords
+    assert coords.shape == (nt,)
+    assert float(coords[0]) == 0.0 and float(coords[-1]) == 1.0

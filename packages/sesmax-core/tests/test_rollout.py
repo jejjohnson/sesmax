@@ -266,3 +266,47 @@ def test_the_implicit_gradient_of_a_bilevel_problem_runs_through_a_rollout(
     h = 1e-4
     fd = (outer(lam + h) - outer(lam - h)) / (2 * h)
     np.testing.assert_allclose(g, fd, rtol=1e-3)
+
+
+class Clock(Model):
+    """dx/dt = 1: after a rollout x is the time that was integrated."""
+
+    def vector_field(
+        self, t: float, state: PyTree, args: PyTree | None = None
+    ) -> PyTree:
+        return Scalar(x=jnp.ones_like(state.x))
+
+    def apply_boundary_conditions(self, state: PyTree) -> PyTree:
+        return state
+
+
+def test_the_clock_does_not_drift_in_single_precision():
+    """Four months of 901 s steps end at n Δt, to the rounding of one number."""
+    seen = []
+
+    class Recorder(Clock):
+        def step(self, state, dt, *, t0=0.0, **kw):
+            return Scalar(x=jnp.stack([t0, dt]))
+
+    n_steps = 12_000
+    with jax.enable_x64(False):
+        seen = rollout(Recorder(), Scalar(x=jnp.zeros(2)), dt=901.0, n_steps=n_steps).x
+    start, length = np.asarray(seen, dtype=np.float64).T
+    want = 901.0 * np.arange(n_steps)
+    # the spacing of float32 at 1.08e7 is one second
+    np.testing.assert_allclose(start, want, atol=1.0)
+    # a model with a step of its own gets the step as it was given
+    np.testing.assert_array_equal(length, 901.0)
+
+
+def test_the_solves_add_up_where_a_step_is_near_the_rounding_of_the_time():
+    """At 1e6 s float32 is spaced by 0.0625 s, so adding 0.1 s adds 0.125 s."""
+    with jax.enable_x64(False):
+        states = rollout(Clock(), Scalar(x=jnp.zeros(())), dt=0.1, n_steps=100, t0=1e6)
+        last = float(states.x[-1])
+    assert last == pytest.approx(10.0, abs=0.0625)
+
+
+def test_the_steps_of_a_rollout_add_up_to_its_window():
+    trajectory = rollout(Clock(), Scalar(x=jnp.zeros(())), dt=0.1, n_steps=50)
+    np.testing.assert_allclose(trajectory.x, 0.1 * np.arange(1, 51), rtol=1e-6)

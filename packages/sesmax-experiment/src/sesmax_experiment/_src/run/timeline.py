@@ -8,8 +8,18 @@ import math
 import numpy as np
 
 
-# Two times closer than this, relative to the larger, are one.
+# Two times closer than this, relative to the length of the run, are one.
 _CLOSE = 1e-9
+
+
+def _tolerance(t0: float, t1: float) -> float:
+    """How close two times of a run from ``t0`` to ``t1`` are to be one.
+
+    A fraction of the run, not of the times: a billionth of a time in seconds since
+    1970 is nearly two seconds, longer than a step. But never less than the rounding
+    of the times themselves.
+    """
+    return max(_CLOSE * (t1 - t0), 4.0 * math.ulp(max(abs(t0), abs(t1))))
 
 
 def _multiples(t0: float, t1: float, interval: float) -> list[float]:
@@ -18,7 +28,7 @@ def _multiples(t0: float, t1: float, interval: float) -> list[float]:
         raise ValueError(f"an interval must be a positive number, got {interval!r}")
     count = math.floor((t1 - t0) / interval * (1.0 + _CLOSE))
     times = [t0 + k * interval for k in range(count + 1)]
-    if abs(times[-1] - t1) > _CLOSE * max(abs(t1), 1.0):
+    if abs(times[-1] - t1) > _tolerance(t0, t1):
         times.append(t1)
     else:
         times[-1] = t1
@@ -90,9 +100,10 @@ class Timeline:
         snapshots: set[int] = set()
         flagged = [(t, True) for t in saved]
         flagged += [(t, False) for t in _multiples(t0, t1, float(chunk))]
+        tolerance = _tolerance(t0, t1)
         # A snapshot first, where a chunk ends at the same time.
         for t, is_snapshot in sorted(flagged, key=lambda item: (item[0], not item[1])):
-            close = edges and abs(t - edges[-1]) <= _CLOSE * max(abs(t), abs(t1 - t0))
+            close = edges and abs(t - edges[-1]) <= tolerance
             if not close:
                 edges.append(t)
             elif is_snapshot:
@@ -124,7 +135,7 @@ class Timeline:
             >>> rest.edges.tolist(), sorted(rest.snapshots)
             ([6.0, 8.0, 10.0], [1, 2])
         """
-        close = _CLOSE * max(abs(t), abs(self.edges[-1] - self.edges[0]))
+        close = _tolerance(float(self.edges[0]), float(self.edges[-1]))
         if t <= self.edges[0] + close:
             return self
         if t >= self.edges[-1] - close:

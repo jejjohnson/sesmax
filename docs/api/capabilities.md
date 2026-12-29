@@ -202,7 +202,7 @@ Every public name in `sesmax_core`, `sesmax_experiment`, `sesmax_ocean`, `sesmax
 
 | Name | Kind | What it does |
 |---|---|---|
-| `TimeDomain` | class | TimeDomain(tmin, tmax, dt) |
+| `TimeDomain` | class | TimeDomain(tmin, tmax, dt, nt) |
 
 ## `sesmax_core.fields`
 

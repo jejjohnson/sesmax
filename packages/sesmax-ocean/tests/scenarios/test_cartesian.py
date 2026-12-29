@@ -24,6 +24,7 @@ LAYERED = ["multilayer_nonlinear_swm", "multilayer_qg", "reparam_multilayer_qg"]
 ONE_LAYER = ["barotropic_qg", "nonlinear_swm"]
 SHALLOW_WATER = ["multilayer_nonlinear_swm", "nonlinear_swm", "reparam_multilayer_qg"]
 FRICTION = {"lateral_viscosity": 100.0, "bottom_drag": 1.0e-7}
+HALF_CELL = 0.5 * 1.0e6 / 16
 LAYERS = {"H": [500.0, 4500.0], "g_prime": [9.81, 0.025]}
 
 
@@ -132,7 +133,8 @@ def test_an_eddy_is_a_bump_on_the_resting_layer() -> None:
         params={"mean_depth": 100.0},
     ).state0
     h = np.asarray(state.thickness)
-    assert h.max() == pytest.approx(100.5, abs=1e-2)
+    # the middle of the basin is a corner of the grid, half a cell from the centres
+    assert h.max() == pytest.approx(100.0 + 0.5 * np.exp(-((HALF_CELL / 1.0e5) ** 2)))
     assert h.min() == pytest.approx(100.0, abs=1e-3)
     assert (
         float(jnp.abs(state.zonal_velocity).max())
@@ -146,7 +148,9 @@ def test_the_jets_of_two_layers_are_opposite() -> None:
     state = _run(
         "multilayer_nonlinear_swm", _scenario(initial_condition=initial)
     ).state0
-    assert float(state.zonal_velocity.max()) == pytest.approx(0.5, rel=0.1)
+    # half a cell off the axis of a jet of half-width 5e4 m
+    nearest = 0.5 * np.exp(-0.5 * (HALF_CELL / 5.0e4) ** 2)
+    assert float(state.zonal_velocity.max()) == pytest.approx(nearest)
     np.testing.assert_array_equal(state.zonal_velocity[0], -state.zonal_velocity[1])
     assert float(jnp.abs(state.meridional_velocity).max()) == 0.0
 

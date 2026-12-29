@@ -233,29 +233,22 @@ def test_no_friction_along_a_straight_coast(name) -> None:
 @pytest.mark.parametrize("bc", ["periodic", "wall"])
 @pytest.mark.parametrize("at", ["U", "V"])
 def test_the_laplacian_of_an_all_water_mask(at, bc) -> None:
-    """It is gridax's Laplacian, on the plane and on the sphere.
+    """It is gridax's Laplacian, but on the walls, which the models hold at rest.
 
-    But on the eastern and northern walls, which the models hold at rest.
+    On the sphere the friction is not a Laplacian of each component: see
+    ``TestFriction`` in ``tests/spherical/test_swm.py``.
     """
     rng = np.random.default_rng(0)
     water = Mask2D.from_mask(np.ones((NY + 2, NX + 2), dtype=bool))
     with float64():
-        for model, state_class in (
-            (
-                NonlinearShallowWater2D.create(nx=NX, ny=NY, bc=bc, mask=water),
-                NonlinearSW2DState,
-            ),
-            (SphericalSWM.create(nx=NX, ny=NY, mask=water), SphericalSWMState),
-        ):
-            state = model.apply_boundary_conditions(
-                state_class(*jnp.asarray(rng.normal(size=(3, NY + 2, NX + 2))))
-            )
-            velocity = state.zonal_velocity if at == "U" else state.meridional_velocity
-            got = np.asarray(model._laplacian(velocity, at))[1:-2, 1:-2]
-            want = np.asarray(laplacian(velocity, model.grid, at=at))[1:-2, 1:-2]
-            np.testing.assert_allclose(
-                got, want, rtol=0.0, atol=1e-12 * np.abs(want).max()
-            )
+        model = NonlinearShallowWater2D.create(nx=NX, ny=NY, bc=bc, mask=water)
+        state = model.apply_boundary_conditions(
+            NonlinearSW2DState(*jnp.asarray(rng.normal(size=(3, NY + 2, NX + 2))))
+        )
+        velocity = state.zonal_velocity if at == "U" else state.meridional_velocity
+        got = np.asarray(model._laplacian(velocity, at))[1:-2, 1:-2]
+        want = np.asarray(laplacian(velocity, model.grid, at=at))[1:-2, 1:-2]
+    np.testing.assert_allclose(got, want, rtol=0.0, atol=1e-12 * np.abs(want).max())
 
 
 @pytest.mark.slow
