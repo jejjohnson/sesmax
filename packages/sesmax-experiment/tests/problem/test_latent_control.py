@@ -137,10 +137,15 @@ class TestBasisControl:
         assert bool(result.converged)
         error = result.estimate["state"].x - truth.x
         prior_error = background.x - truth.x
-        # measured: RMS 0.032 against 0.49 at the background; the rest is noise
-        assert float(jnp.sqrt(jnp.mean(error**2))) < 0.1 * float(
-            jnp.sqrt(jnp.mean(prior_error**2))
-        )
+        # The spin-up is chaotic, so rounding picks the truth, and the size of the
+        # error with it: over 16 truths its RMS was 0.03 to 0.11, against 0.49 at the
+        # background. What holds for each is that the error fits its own covariance.
+        spread = jnp.sqrt(jnp.trace(result.covariance) / error.size)
+        assert float(spread) < 0.2 * float(jnp.sqrt(jnp.mean(prior_error**2)))
+        along = modes.T @ error
+        misfit = along @ jnp.linalg.solve(result.covariance, along)
+        # the 99.9 % point of χ² with 12 degrees of freedom; those truths gave 5 to 30
+        assert float(misfit) < 32.9
         # the estimate moves the background only along the modes
         move = result.estimate["state"].x - background.x
         np.testing.assert_allclose(modes @ (modes.T @ move), move, atol=1e-10)
