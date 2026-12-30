@@ -183,6 +183,7 @@ def test_a_temperature_in_single_precision_runs_in_double() -> None:
     assert model.step(_state(single, single), BLOCK).temperature.dtype == jnp.float64
 
 
+@pytest.mark.slow
 def test_the_misfit_of_the_temperature_reaches_the_sea_level() -> None:
     """Its gradient in the first sea level is that of differences, and not zero."""
     model, warm = _model(), jnp.asarray(_blob(2.8e5, 2.4e5))
