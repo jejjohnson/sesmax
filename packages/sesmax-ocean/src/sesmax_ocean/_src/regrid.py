@@ -17,6 +17,7 @@ from jaxtyping import Array, Float, PyTree
 
 from sesmax_core import Model
 from sesmax_core.fields import placed, values
+from sesmax_ocean._src.qg.backscatter import BackscatterQG
 from sesmax_ocean._src.qg.baroclinic import BaroclinicQG
 from sesmax_ocean._src.qg.barotropic import BarotropicQG
 from sesmax_ocean._src.qg.reparameterized import ReparameterizedQG
@@ -170,6 +171,8 @@ def regrid_state(source: Model, state: PyTree, target: Model) -> PyTree:
             "give both with_eddies(), or neither"
         )
     points = {"potential_vorticity": "X"} if is_qg else points_of(state)
+    if isinstance(source, BackscatterQG):
+        points["eddy_energy"] = "X"
     # The ghosts alone: the projection of a ReparameterizedQG is the target's.
     filled = getattr(source, "swm", source).apply_boundary_conditions(state)
     fields = {}
