@@ -202,11 +202,9 @@ class SphericalQG(SumOfTerms):
         sin_lat: sin φ at T-points; 2Ω times it is the Coriolis parameter.
         wind_forcing: Normalised wind-stress-curl pattern.
         scheme: Scheme of the advective face values.
-        cg_tol: Convergence tolerance for the PV inversion with a mask, on
-            the residual relative to the vorticity. The inversion adds what
-            rounding leaves in the residual, so a smaller value than float32
-            can reach does no harm. Without a mask the inversion is direct and
-            does not read it.
+        cg_tol: The error allowed in the PV inversion with a mask, relative to
+            the streamfunction. The inversion adds what rounding makes
+            unavoidable. Without a mask it is direct and does not read this.
         cg_max_steps: Iteration cap for the PV inversion with a mask. A solve
             that reaches it raises.
 

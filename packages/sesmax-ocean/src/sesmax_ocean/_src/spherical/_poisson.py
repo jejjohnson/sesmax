@@ -16,10 +16,31 @@ import jax
 import jax.numpy as jnp
 from gridax import SphericalCGrid2D, area_weights, interior
 from gridax.solvers import fft_eigenvalues
-from jaxtyping import Array, Bool, Float
+from jaxtyping import Array, Bool, Float, Int
 
 
 _Field = Float[Array, "inner_y inner_x"]
+
+#: The conjugate gradient steps between two looks at the error.
+_STEPS_PER_PASS = 50
+
+
+class _Refinement(eqx.Module):
+    """The state of `solve_coastal_poisson` between two passes.
+
+    Attributes:
+        solution: The iterate ψ.
+        residual: r = b − A ∇²ψ.
+        passes: The passes done.
+        steps: The conjugate gradient steps done.
+        is_accurate: Whether ψ is accepted.
+    """
+
+    solution: _Field
+    residual: _Field
+    passes: Int[Array, ""]
+    steps: Int[Array, ""]
+    is_accurate: Bool[Array, ""]
 
 
 def solve_band_poisson(
@@ -126,15 +147,25 @@ def solve_coastal_poisson(
     The spherical Laplacian is self-adjoint with the cell areas A as weights, not
     in the plain inner product of conjugate gradients, so it solves
     A ∇²ψ = A q, whose operator is symmetric and negative definite. The direct
-    solve without land is the preconditioner, and about ten steps are enough at
-    any resolution.
+    solve without land, M, is the preconditioner. Around compact land about ten
+    steps are enough at any resolution; thin barriers and straits take more.
 
-    The residual allowed is s = tol ‖A q‖ + 16 eps max |diag(A ∇²) ψ₀|, with ψ₀
-    the solution without land. The second part is the rounding error of the
-    Laplacian of ψ, with a margin: in float32 it is the larger one for a smooth
-    field on a fine grid, and no iteration gets below it.
+    Algorithm:
+        1. ψ₀ = M b with b = A q, the solution without land, for its size.
+        2. Up to 50 steps of conjugate gradients on A ∇²δ = r, with r = b at first,
+           to a residual of tol ‖b‖ + 16 eps max |diag(A ∇²) ψ|. The second part is
+           the rounding error of the Laplacian of ψ, and no iteration gets below it.
+        3. ψ ← ψ + δ and r = b − A ∇²ψ.
+        4. M r estimates the error of ψ. Stop when it is at most
+           (tol + 64 eps) min(max |ψ|, 30 max |ψ₀|), else repeat from step 2 with a
+           tenth of the tolerance.
 
-    Gradients solve the same system for their own right-hand side, with its own s,
+    The residual itself is no test in float32: for a smooth ψ on a fine grid its
+    rounding error is as large as b, and M averages that out. Where there is no
+    solution the iteration grows ψ without limit, so step 4 bounds the size by ψ₀,
+    and refuses a ψ above 1000 max |ψ₀|. Behind a strait of two cells it is 26.
+
+    Gradients solve the same system for their own right-hand side, to its own size,
     and are NaN if that solve fails.
 
     Args:
@@ -143,14 +174,14 @@ def solve_coastal_poisson(
         laplacian: ∇² on those cells, zero on land and with ψ = 0 on both walls.
         wet: True on water.
         grid: A grid that spans all longitudes and stops short of the poles.
-        tol: The residual allowed, relative to the right-hand side.
+        tol: The error allowed, relative to the solution.
         max_steps: The most steps to take.
 
     Returns:
         The solution ψ, NaN if q is not finite.
 
     Raises:
-        equinox.EquinoxRuntimeError: If the residual is above s after
+        equinox.EquinoxRuntimeError: If ψ is not accepted within
             ``max_steps`` steps, also under ``jit``. Water that land closes off
             from both walls has no solution, as ψ is free there up to a constant.
 
@@ -172,6 +203,7 @@ def solve_coastal_poisson(
         True
     """
     dtype = vorticity.dtype
+    eps = jnp.finfo(dtype).eps
     # A, the cell areas
     weights = jnp.asarray(interior(area_weights(grid), grid), dtype)
     zonal = jnp.asarray(interior(grid.spacing("x"), grid), dtype)
@@ -198,26 +230,71 @@ def solve_coastal_poisson(
     ) -> tuple[_Field, Bool[Array, ""]]:
         # the operator is zero on land, so no solution has a right-hand side there
         rhs = jnp.where(wet, rhs, 0.0)
-        # eps max |diag(A ∇²) ψ₀|
-        guess = solve_without_land(rhs)
-        rounding = jnp.finfo(dtype).eps * jnp.abs(diagonal * guess).max()
-        # s = tol ‖b‖ + 16 eps max |diag(A ∇²) ψ₀|
-        allowed = tol * jnp.linalg.norm(rhs) + 16.0 * rounding
-        # one for b = 0, where b / s would be 0 / 0
-        scale = jnp.where(allowed == 0.0, 1.0, allowed)
+        # one for b = 0, where b / max |b| would be 0 / 0
+        largest = jnp.abs(rhs).max()
+        unit = jnp.where(largest == 0.0, 1.0, largest)
+        rhs = rhs / unit
         operator = gaussx_linalg.as_linear_operator(
             matvec,
             in_structure=jax.ShapeDtypeStruct(rhs.shape, dtype),
             negative_definite=True,
         )
-        solver = gaussx_linalg.CGSolver(rtol=tol, atol=1.0, max_steps=max_steps)
-        # A ∇² (ψ / s) = b / s
-        solution, info = gaussx_linalg.linear_solve_with_info(
-            operator, rhs / scale, solver=solver, preconditioner=preconditioner
+        solver = gaussx_linalg.CGSolver(
+            rtol=0.0, atol=1.0, max_steps=min(_STEPS_PER_PASS, max_steps)
         )
-        has_failed = jnp.isfinite(rhs).all() & jnp.logical_not(info.converged)
+        # max |ψ₀|
+        size_without_land = jnp.abs(solve_without_land(rhs)).max()
+
+        def refine(state: _Refinement) -> _Refinement:
+            size = jnp.maximum(size_without_land, jnp.abs(state.solution).max())
+            # s = tol ‖b‖ / 10ⁿ + 16 eps max |diag(A ∇²)| max |ψ|, in pass n
+            rounding = eps * diagonal.max() * size
+            allowed = tol * 0.1**state.passes * jnp.linalg.norm(rhs) + 16.0 * rounding
+            scale = jnp.where(allowed == 0.0, 1.0, allowed)
+            # A ∇² (δ / s) = r / s
+            correction, info = gaussx_linalg.linear_solve_with_info(
+                operator,
+                state.residual / scale,
+                solver=solver,
+                preconditioner=preconditioner,
+            )
+            # ψ ← ψ + δ
+            solution = state.solution + correction * scale
+            # r = b − A ∇²ψ
+            residual = rhs - matvec(solution)
+            # max |M r| ≤ (tol + 64 eps) min(max |ψ|, 30 max |ψ₀|)
+            error = jnp.abs(solve_without_land(residual)).max()
+            size = jnp.abs(solution).max()
+            bounded = jnp.minimum(size, 30.0 * size_without_land)
+            is_close = error <= (tol + 64.0 * eps) * bounded
+            is_bounded = size <= 1e3 * size_without_land
+            # asked apart, as a jitted maximum on the CPU can skip NaN
+            is_finite = jnp.isfinite(solution).all()
+            return _Refinement(
+                solution=solution,
+                residual=residual,
+                passes=state.passes + 1,
+                steps=state.steps + info.iterations,
+                is_accurate=is_finite & is_close & is_bounded,
+            )
+
+        def goes_on(state: _Refinement) -> Bool[Array, ""]:
+            is_finite = jnp.isfinite(state.solution).all()
+            # a pass can take no step, so the passes are bounded too
+            has_budget = (state.steps < max_steps) & (state.passes < max_steps)
+            return is_finite & has_budget & jnp.logical_not(state.is_accurate)
+
+        start = _Refinement(
+            solution=jnp.zeros_like(rhs),
+            residual=rhs,
+            passes=jnp.asarray(0),
+            steps=jnp.asarray(0),
+            is_accurate=jnp.asarray(False),
+        )
+        end = jax.lax.while_loop(goes_on, refine, start)
+        has_failed = jnp.isfinite(rhs).all() & jnp.logical_not(end.is_accurate)
         # a gradient drops the flag, and NaN is what shows that its solve failed
-        return jnp.where(has_failed, jnp.nan, solution * scale), has_failed
+        return jnp.where(has_failed, jnp.nan, end.solution * unit), has_failed
 
     # A ∇²ψ = A q
     streamfunction, has_failed = jax.lax.custom_linear_solve(

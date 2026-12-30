@@ -483,11 +483,20 @@ class TestTheInversionIgnoresVorticityOnLand:
         )
 
 
-def _with_land(nx, ny, *, lake=False, **kw):
-    """A model with one block of land, and in it a lake if asked."""
+def _with_land(nx, ny, *, land="block", **kw):
+    """A model with land: a ``block``, one with a ``lake``, or caps with a ``strait``.
+
+    The strait of two cells opens in a zonal wall, south of which land covers the
+    wall of the band, so that ψ is about 14 times as large as without land.
+    """
     wet = np.ones((ny + 2, nx + 2), dtype=bool)
-    wet[ny // 3 : 2 * ny // 3, nx // 4 : nx // 2] = False
-    if lake:
+    if land == "strait":
+        wet[: ny // 6] = False
+        wet[ny // 2] = False
+        wet[ny // 2, nx // 3 : nx // 3 + 2] = True
+    else:
+        wet[ny // 3 : 2 * ny // 3, nx // 4 : nx // 2] = False
+    if land == "lake":
         wet[ny // 2 - 2 : ny // 2 + 2, nx // 3 - 2 : nx // 3 + 2] = True
     return build(nx=nx, ny=ny, mask=Mask2D.from_mask(jnp.asarray(wet)), **kw)
 
@@ -525,17 +534,25 @@ class TestTheInversionOnAFineGrid:
             q = _planetary_vorticity(model)
             assert _relative_residual(model, q, model.invert_pv(q)) < 1e-5
 
-    @pytest.mark.parametrize("land", [False, True], ids=["open", "land"])
+    @pytest.mark.parametrize("land", [None, "block", "strait"])
     def test_float32_is_as_accurate_as_its_rounding(self, land):
+        """Behind a strait the residual of a correct ψ is as large as q in float32."""
+
+        def invert():
+            if land is None:
+                model = build(nx=256, ny=128)
+            else:
+                model = _with_land(256, 128, land=land)
+            q = _planetary_vorticity(model) + jnp.asarray(1e-5)
+            return np.asarray(eqx.filter_jit(model.invert_pv)(q))
+
         with jax.enable_x64(False):
-            single = _with_land(256, 128) if land else build(nx=256, ny=128)
-            psi = np.asarray(single.invert_pv(_planetary_vorticity(single)))
-            assert psi.dtype == np.float32
+            single = invert()
         with jax.enable_x64(True):
-            double = _with_land(256, 128) if land else build(nx=256, ny=128)
-            exact = np.asarray(double.invert_pv(_planetary_vorticity(double)))
-        # 100 float32 epsilons
-        assert np.abs(psi - exact).max() < 1.2e-5 * np.abs(exact).max()
+            double = invert()
+        assert (single.dtype, double.dtype) == (np.float32, np.float64)
+        # eps N² is 2e-3 for 128 rows; the uniform part of q took 3e-5 of it
+        assert np.abs(single - double).max() < 1e-4 * np.abs(double).max()
 
 
 class TestAnInversionThatFailsRaises:
@@ -548,10 +565,11 @@ class TestAnInversionThatFailsRaises:
         with pytest.raises(eqx.EquinoxRuntimeError, match="did not converge"):
             invert(_planetary_vorticity(model))
 
-    def test_a_lake_has_no_solution(self):
-        model = _with_land(48, 24, lake=True)
+    @pytest.mark.parametrize("size", [48, 128])
+    def test_a_lake_has_no_solution(self, size):
+        model = _with_land(size, size // 2, land="lake")
         with pytest.raises(eqx.EquinoxRuntimeError, match="land closes off"):
-            model.invert_pv(jnp.full(model.grid.shape, 1e-5))
+            eqx.filter_jit(model.invert_pv)(jnp.full(model.grid.shape, 1e-5))
 
 
 @pytest.mark.parametrize("land", [False, True], ids=["open", "land"])
@@ -562,22 +580,28 @@ def test_a_run_that_blew_up_stays_nan(land):
     assert np.isnan(np.asarray(model.invert_pv(q))[INTERIOR]).any()
 
 
-@pytest.mark.parametrize("size", [1e-30, 1.0, 1e30])
-def test_the_gradient_beside_land_scales_with_the_cotangent(size):
+@pytest.mark.parametrize("double", [False, True], ids=["float32", "float64"])
+def test_the_gradient_beside_land_scales_with_the_cotangent(double):
     """The solve of the gradient has a tolerance of its own.
 
     It took that of the inversion, which is far too large or too small when the
     cotangent has another size than the vorticity.
     """
-    with jax.enable_x64(True):
+    with jax.enable_x64(double):
         model = _with_land(16, 8)
         q = _planetary_vorticity(model)
         cotangent = model._masked(smooth_streamfunction(model, 1.0))
-        _, pullback = jax.vjp(model.invert_pv, q)
-        (gradient,) = pullback(size * cotangent)
-        # ⟨ψ̄, L⁻¹ q⟩ = ⟨L⁻ᵀ ψ̄, q⟩
-        forward = size * jnp.vdot(cotangent, model.invert_pv(q))
-        assert float(jnp.vdot(gradient, q)) == pytest.approx(float(forward), rel=1e-5)
+
+        @jax.jit
+        def both_sides(size):
+            psi, pullback = jax.vjp(model.invert_pv, q)
+            (gradient,) = pullback(size * cotangent)
+            # ⟨ψ̄, L⁻¹ q⟩ = ⟨L⁻ᵀ ψ̄, q⟩
+            return size * jnp.vdot(cotangent, psi), jnp.vdot(gradient, q)
+
+        for size in (1e-20, 1.0, 1e20):
+            forward, backward = both_sides(size)
+            assert float(backward) == pytest.approx(float(forward), rel=1e-5)
 
 
 class TestSphericalQgFactoryPreservesConstrainedParameters:
@@ -609,8 +633,9 @@ def test_gradients_are_finite_with_no_vorticity(land):
         def loss(q):
             return jnp.vdot(psi, model.invert_pv(q))
 
-        at_rest = jax.grad(loss)(jnp.zeros(model.grid.shape))
-        moving = jax.grad(loss)(model.laplacian(psi))
+        gradient = jax.jit(jax.grad(loss))
+        at_rest = gradient(jnp.zeros(model.grid.shape))
+        moving = gradient(model.laplacian(psi))
     assert np.abs(at_rest).max() > 0.0
     np.testing.assert_allclose(
         at_rest, moving, rtol=1e-4, atol=1e-4 * np.abs(moving).max()
