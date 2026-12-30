@@ -16,6 +16,7 @@ import einx
 import equinox as eqx
 import jax
 import jax.numpy as jnp
+import numpy as np
 import paramax
 from geophysix.constants import STANDARD
 from gridax import CartesianCGrid2D, Mask2D, ssh_to_streamfn, streamfn_to_ssh
@@ -30,6 +31,7 @@ from sesmax_core.forcing import ForcingProtocol, InterpolatedForcing
 from sesmax_ocean._src.errors import ConfigurationError
 from sesmax_ocean._src.qg.baroclinic import BaroclinicQG, BaroclinicQGState
 from sesmax_ocean._src.qg.open_edges import OpenBaroclinicQG
+from sesmax_ocean._src.qg.slow_maps import MappedQG, SlowMaps
 from sesmax_param.basis import flux_series
 
 
@@ -124,6 +126,20 @@ class SeaLevelQG(eqx.Module):
     hold T_b, which is what flows in, and a node of the coast has the mean of the water
     beside it.
 
+    **Maps of f and c.** Over ten degrees of latitude f changes by a quarter, and the
+    speed c of the long waves falls across a front. `create` takes f(y) and c(x, y) as
+    maps. With f₀ the mean of f, ψ = g η / f₀ and L_d = c / f of each place, the flow is
+    that of the current u = (g/f) k × ∇η above a deep layer at rest:
+
+        ∂ₜ(∇²ψ − ψ / L_d²) = −(f₀/f) J(ψ, ∇²ψ) − J(ψ, f)
+
+    So a wide eddy drifts west at the β L_d² of its own latitude and water mass. Three
+    things are left out. The slope of 1/L_d² is not a gradient of vorticity that the
+    flow feels, as it would be in q′ above. The slope of f₀/f is left out beside that
+    of an eddy, although u is no longer free of divergence: its divergence −β v / f is
+    what makes J(ψ, f) here. And c is that of the ocean at rest, so an eddy that
+    thickens the upper layer does not speed itself up.
+
     It has the ``step`` of a `sesmax_core.Model`, which `rollout` and an experiment's
     ``Problem`` call, and is not one: the flux arrives once per block, so there is no
     tendency to integrate. The step of a window is the block, such as six hours.
@@ -138,6 +154,9 @@ class SeaLevelQG(eqx.Module):
             the run that says what the dynamics are worth.
         deep_current: U_b, (east, north) in m/s, a leaf that a fit may estimate, or
             ``None``.
+        maps: f(y) and 1/L_d² as maps, with the solve that goes with them, or ``None``
+            for the f₀, β and c of the box. They are constants, and so are f₀ and β
+            with them: their gradients are zero.
         temperature_background: T_b(t) (K) on the grid, or ``None`` for a model without
             temperature.
         temperature_flux: F_T(t) (K/s) on the grid, or ``None``.
@@ -172,6 +191,7 @@ class SeaLevelQG(eqx.Module):
     temperature_background: ForcingProtocol | None = None
     temperature_flux: ForcingProtocol | None = None
     recompute: bool = eqx.field(static=True, default=True)
+    maps: SlowMaps | None = None
 
     def __check_init__(self) -> None:
         if self.box.consts.num_layers != 1:
@@ -187,6 +207,10 @@ class SeaLevelQG(eqx.Module):
             raise ConfigurationError(
                 "SeaLevelQG: a temperature_flux needs a temperature_background"
             )
+        if self.maps is not None and self.deep_current is not None:
+            raise ConfigurationError(
+                "SeaLevelQG: a deep_current does not go with maps of f or c"
+            )
 
     @classmethod
     def create(
@@ -198,9 +222,9 @@ class SeaLevelQG(eqx.Module):
         Ly: float,
         background: ForcingProtocol,
         flux: ForcingProtocol | None = None,
-        coriolis_parameter: float = 9e-5,
+        coriolis_parameter: float | Float[ArrayLike, " y"] = 9e-5,
         coriolis_gradient: float = 0.0,
-        wave_speed: float = 2.7,
+        wave_speed: float | Float[ArrayLike, "y x"] = 2.7,
         scheme: Scheme | None = UPWIND3,
         lateral_viscosity: float = 0.0,
         mask: Mask2D | None = None,
@@ -221,10 +245,14 @@ class SeaLevelQG(eqx.Module):
             Ly: The length of the box in y (m).
             background: η_b(t) (m) on the grid.
             flux: F(t) (m/s) on the grid, or ``None``.
-            coriolis_parameter: f₀ (1/s).
-            coriolis_gradient: β (1/(m s)).
+            coriolis_parameter: f₀ (1/s), or f(y) on the rows of nodes y = j Δy, with
+                j = 0 … ny + 1.
+            coriolis_gradient: β (1/(m s)). Leave it out with f(y), whose slope it is.
             wave_speed: c (m/s), the speed of the first baroclinic long gravity wave,
-                which sets the deformation radius L_d = c / f₀.
+                which sets the deformation radius L_d = c / f₀. Or c(x, y) on the grid,
+                as the maps of ``background``. On a shallow shelf c falls to zero: keep
+                L_d above a cell or two there. With a map of f or c a step takes
+                several times as long.
             scheme: The scheme of the face values of the PV; ``None`` is Arakawa's
                 Jacobian.
             lateral_viscosity: ν (m²/s), which acts on q′.
@@ -248,6 +276,19 @@ class SeaLevelQG(eqx.Module):
             The model.
         """
         gravity = STANDARD.standard_gravity
+        with_maps = np.ndim(coriolis_parameter) > 0 or np.ndim(wave_speed) > 0
+        rows, speeds = coriolis_parameter, wave_speed
+        if np.ndim(rows) > 0:
+            if coriolis_gradient != 0.0:
+                raise ConfigurationError(
+                    "coriolis_gradient is the slope of the map coriolis_parameter; "
+                    "give one of the two"
+                )
+            # f₀
+            coriolis_parameter = float(np.mean(rows))
+        if np.ndim(speeds) > 0:
+            # the box needs one c, which the maps replace
+            wave_speed = float(np.nanmax(speeds))
         box = BaroclinicQG.create(
             nx=nx,
             ny=ny,
@@ -276,6 +317,7 @@ class SeaLevelQG(eqx.Module):
             temperature_background=temperature_background,
             temperature_flux=temperature_flux,
             recompute=recompute,
+            maps=SlowMaps.on(box, rows, speeds) if with_maps else None,
         )
 
     @property
@@ -367,7 +409,7 @@ class SeaLevelQG(eqx.Module):
         if self.recompute:
             block = eqx.filter_checkpoint(block)
         # the leaves of a constrained parameter are read unwrapped
-        return block(paramax.unwrap(self), self._plain(state), t0)
+        return block(self._unwrapped(), self._plain(state), t0)
 
     def step_back(
         self, state: PyTree, dt: ScalarLike, *, t0: ScalarLike = 0.0
@@ -393,13 +435,17 @@ class SeaLevelQG(eqx.Module):
         Returns:
             The state at ``t0 − dt``.
         """
-        model, start = paramax.unwrap(self), jnp.asarray(t0) - dt
+        model, start = self._unwrapped(), jnp.asarray(t0) - dt
         state = model._with_fluxes(self._plain(state), start, -1.0 * dt)
         if model.dynamics:
-            # β → −β and U_b → −U_b, if there is one
+            # β → −β, and U_b → −U_b and f − f₀ → f₀ − f, if there are any
             mirrored = eqx.tree_at(
                 lambda tree: jax.tree.leaves(
-                    (tree.box.consts.coriolis_gradient, tree.deep_current)
+                    (
+                        tree.box.consts.coriolis_gradient,
+                        tree.deep_current,
+                        None if tree.maps is None else tree.maps.planetary_vorticity,
+                    )
                 ),
                 model,
                 replace_fn=_minus,
@@ -430,16 +476,30 @@ class SeaLevelQG(eqx.Module):
         Returns:
             The sea level η + δη, and the temperature as it was.
         """
-        model = paramax.unwrap(self)
+        model = self._unwrapped()
         sea_level = values(state.sea_level)
         pull = target - weight * sea_level
         # f₀² / (g H) = 1 / L_d²
         screening = model.box.helmholtz_lambdas[0]
-        source = -screening * _free_nodes(model.grid) * pull
         # water crosses the edges, so nothing keeps the volume of the box
-        box = replace(model.box, walls=None)
-        increment = box._invert_pv(_one_layer(source))[0]
+        inversion = replace(model.box, walls=None)._invert_pv
+        if model.maps is not None:
+            screening, inversion = model.maps.screening, model.maps.streamfunction
+        source = -screening * _free_nodes(model.grid) * pull
+        increment = inversion(_one_layer(source))[0]
         return replace(state, sea_level=sea_level + increment)
+
+    def _unwrapped(self) -> SeaLevelQG:
+        """The model with plain leaves, and with constants for its maps, f₀ and β.
+
+        The multigrid solve is built for the maps, so a gradient in a leaf of theirs
+        would miss it.
+        """
+        model = paramax.unwrap(self)
+        if model.maps is None:
+            return model
+        fixed = jax.lax.stop_gradient((model.maps, model.box.consts))
+        return eqx.tree_at(lambda tree: (tree.maps, tree.box.consts), model, fixed)
 
     def _plain(self, state: PyTree) -> SeaLevelQGState:
         """The state as arrays, with a temperature if the model has one."""
@@ -479,13 +539,19 @@ class SeaLevelQG(eqx.Module):
         """The state after a block of the dynamics between the maps ``around``."""
         f0 = self.box.consts.coriolis_parameter
         gravity = self.box.strat.g_prime[0]
-        reference = ssh_to_streamfn(around.sea_level, f0, gravity)
+        free = _free_nodes(self.grid)
+        # the zero of the sea level says nothing. With maps it would be in q
+        zero = 0.0
+        if self.maps is not None:
+            zero = jnp.mean(around.sea_level)
+        reference = ssh_to_streamfn(around.sea_level - zero, f0, gravity)
         flow = OpenBaroclinicQG.around(
             self.box, _one_layer(reference), deep_current=self.deep_current
         )
-        free = _free_nodes(self.grid)
+        if self.maps is not None:
+            flow = MappedQG.of(flow, self.maps)
         # q′ = (∇² − 1/L_d²) (ψ − ψ_b), zero on the coasts
-        streamfunction = ssh_to_streamfn(state.sea_level, f0, gravity)
+        streamfunction = ssh_to_streamfn(state.sea_level - zero, f0, gravity)
         start = free * values(
             flow.state_of(_one_layer(streamfunction)).potential_vorticity
         )
@@ -521,7 +587,7 @@ class SeaLevelQG(eqx.Module):
         # a plain loop: its gradient took two thirds of the time of a diffrax solve
         end, warm = jax.lax.fori_loop(0, self.substeps, advance, (start, warm))
         return _state(
-            streamfn_to_ssh(flow._invert_pv(end)[0], f0, gravity),
+            zero + streamfn_to_ssh(flow._invert_pv(end)[0], f0, gravity),
             None if warm is None else beside_land(warm[0]),
         )
 

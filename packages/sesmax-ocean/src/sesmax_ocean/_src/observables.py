@@ -145,8 +145,10 @@ def _shallow_water(model: Model) -> dict[str, Callable[[PyTree], CField]]:
 
 
 def _sea_level(model: SeaLevelQG) -> dict[str, Callable[[PyTree], CField]]:
-    """η and T at T, the state, and u = −(g/f₀) ∂ᵧη at V and v = (g/f₀) ∂ₓη at U."""
+    """η and T at T, the state, and u = −(g/f) ∂ᵧη at V and v = (g/f) ∂ₓη at U."""
     box = paramax.unwrap(model.box)
+    # f₀ / f at T, one without maps
+    factor = 1.0 if model.maps is None else model.maps.speed_factor
 
     def velocity(
         state: PyTree,
@@ -162,9 +164,10 @@ def _sea_level(model: SeaLevelQG) -> dict[str, Callable[[PyTree], CField]]:
         rise = (streamfunction[1:] - streamfunction[:-1]) / box.grid.spacing("y")
         climb = (streamfunction[:, 1:] - streamfunction[:, :-1]) / box.grid.spacing("x")
         # the last faces lie beyond the ghost nodes, and take the value before them
-        return -jnp.pad(rise, ((0, 1), (0, 0)), "edge"), jnp.pad(
-            climb, ((0, 0), (0, 1)), "edge"
-        )
+        zonal = -jnp.pad(rise, ((0, 1), (0, 0)), "edge")
+        meridional = jnp.pad(climb, ((0, 0), (0, 1)), "edge")
+        # f is that of the row of nodes south of a V point, half a cell away
+        return factor * zonal, factor * meridional
 
     reads = {
         "ssh": _located(lambda state: values(state.sea_level), "T"),

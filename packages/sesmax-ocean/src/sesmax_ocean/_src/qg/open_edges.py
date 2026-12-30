@@ -205,16 +205,20 @@ class OpenBaroclinicQG(BaroclinicQG):
         The inverse of the inversion of `BaroclinicQG`, with its modes and its
         Laplacian. The Laplacian needs a node on each side, which an edge does not have.
         """
+        q = self.ops.laplacian(psi, at="T") - self._screened(psi)
+        # the nodes 1 … N − 1
+        nodes = interior(q, self.grid)[..., :-1, :-1]
+        return jnp.pad(nodes, [(0, 0), (1, 2), (1, 2)], mode="edge")
+
+    def _screened(self, psi: Float[Array, "layer y x"]) -> Float[Array, "layer y x"]:
+        """f₀² A ψ, what the interfaces take from the vorticity."""
         # f₀² A ψ = f₀² C_ml Λ C_lm ψ
         amplitudes = einx.multiply(
             "mode, mode y x -> mode y x",
             self.helmholtz_lambdas,
             self.modal.to_modal(psi),
         )
-        q = self.ops.laplacian(psi, at="T") - self.modal.to_layer(amplitudes)
-        # the nodes 1 … N − 1
-        nodes = interior(q, self.grid)[..., :-1, :-1]
-        return jnp.pad(nodes, [(0, 0), (1, 2), (1, 2)], mode="edge")
+        return self.modal.to_layer(amplitudes)
 
     def _invert_pv(self, q: Float[Array, "layer y x"]) -> Float[Array, "layer y x"]:
         """ψ = ψᵣ + ψ′, with ψ′ from q′."""
