@@ -52,6 +52,7 @@ from sesmax_ocean._src.qg.reparameterized import (
 from sesmax_ocean._src.qg.sea_level import (
     SeaLevelQG,
     SeaLevelQGState,
+    SeaLevelTemperatureState,
     following_flux,
 )
 
@@ -81,6 +82,7 @@ __all__ = [
     "ReparameterizedQG",
     "SeaLevelQG",
     "SeaLevelQGState",
+    "SeaLevelTemperatureState",
     "following_flux",
     "spectral_energy_budget",
 ]

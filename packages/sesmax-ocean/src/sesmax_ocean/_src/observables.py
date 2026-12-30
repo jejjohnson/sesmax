@@ -145,7 +145,7 @@ def _shallow_water(model: Model) -> dict[str, Callable[[PyTree], CField]]:
 
 
 def _sea_level(model: SeaLevelQG) -> dict[str, Callable[[PyTree], CField]]:
-    """η at T, which is the state, and u = −(g/f₀) ∂ᵧη at V and v = (g/f₀) ∂ₓη at U."""
+    """η and T at T, the state, and u = −(g/f₀) ∂ᵧη at V and v = (g/f₀) ∂ₓη at U."""
     box = paramax.unwrap(model.box)
 
     def velocity(
@@ -166,11 +166,14 @@ def _sea_level(model: SeaLevelQG) -> dict[str, Callable[[PyTree], CField]]:
             climb, ((0, 0), (0, 1)), "edge"
         )
 
-    return {
+    reads = {
         "ssh": _located(lambda state: values(state.sea_level), "T"),
         "u": _located(lambda state: velocity(state)[0], "V"),
         "v": _located(lambda state: velocity(state)[1], "U"),
     }
+    if model.temperature_background is not None:
+        reads["sst"] = _located(lambda state: values(state.temperature), "T")
+    return reads
 
 
 def _periodic(model: PeriodicBaroclinicQG) -> dict[str, Observable]:
@@ -229,7 +232,8 @@ def ocean_observables(model: Model | SeaLevelQG) -> dict[str, Observable]:
     velocities sit where ``diagnose`` puts them: u from a y-difference of ψ at V,
     v from an x-difference at U; the spherical ones at U and V. `SeaLevelQG` has the
     height as its state, and its velocities are the slopes of it, placed as in the
-    other Cartesian QG models. `PeriodicBaroclinicQG` shows its departure from the
+    other Cartesian QG models. With a temperature it shows ``"sst"`` too, the anomaly T
+    (K) at T. `PeriodicBaroclinicQG` shows its departure from the
     background current, all three at its nodes, up to the far edges where the box
     starts again.
 

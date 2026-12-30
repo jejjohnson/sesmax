@@ -232,16 +232,28 @@ class OpenBaroclinicQG(BaroclinicQG):
         total_vorticity: Float[Array, "layer y x"],
     ) -> Float[Array, "layer y x"]:
         """−J(ψ, qᵣ + q′ + βy) − U_b · ∇(qᵣ + q′), as one flux."""
+        carried = self._carried(streamfunction, total_vorticity)
         if self.deep_current is None:
-            return super()._advection(streamfunction, total_vorticity)
-        east, north = self.deep_current
-        eastward = jnp.arange(self.grid.Nx) * self.grid.spacing("x")
-        # ψ_deep = V_b x − U_b (y − y₀)
-        carrying = north * eastward - east * self.y_offset
-        both = einx.add("layer y x, y x -> layer y x", streamfunction, carrying)
+            return carried
+        _, north = self.deep_current
         # the flux of ψ + ψ_deep has −V_b β too, which a steady current does not feel
-        planetary = north * self.consts.coriolis_gradient
-        return super()._advection(both, total_vorticity) + planetary
+        return carried + north * self.consts.coriolis_gradient
+
+    def _carried(
+        self,
+        streamfunction: Float[Array, "layer y x"],
+        tracer: Float[Array, "layer y x"],
+    ) -> Float[Array, "layer y x"]:
+        """−(u + U_b) · ∇c, the tendency of a field c that the whole flow carries."""
+        if self.deep_current is not None:
+            east, north = self.deep_current
+            eastward = jnp.arange(self.grid.Nx) * self.grid.spacing("x")
+            # ψ_deep = V_b x − U_b (y − y₀)
+            deep = north * eastward - east * self.y_offset
+            streamfunction = einx.add(
+                "layer y x, y x -> layer y x", streamfunction, deep
+            )
+        return super()._advection(streamfunction, tracer)
 
     @property
     def terms(self) -> Term:

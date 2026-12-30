@@ -248,7 +248,7 @@ where the subscript 1 is the top layer. Two consequences follow for an assimilat
 
 In quasi-geostrophy the height is not local in the state. One altimeter point constrains $q$ over a deformation radius through the inversion, and the adjoint of the observation is the adjoint of that elliptic solve. In shallow water the height is the state itself at the centres, and the dynamics carry the information.
 
-No model here carries a tracer, so none shows a sea-surface temperature or salinity. An altimeter product is also an anomaly about a mean surface that these models do not have, so the mean dynamic topography enters as a known field, a covariate.
+`SeaLevelQG` can carry a sea-surface temperature and then shows it as `"sst"`; no other model has a tracer, and none a salinity. An altimeter product is also an anomaly about a mean surface that these models do not have, so the mean dynamic topography enters as a known field, a covariate.
 
 ### The numbers that say what a run is
 
