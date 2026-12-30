@@ -131,18 +131,20 @@ def test_an_empty_store_leaves_the_flow_as_it_is() -> None:
 
 def test_a_uniform_store_is_carried_without_a_change() -> None:
     model = BackscatterQG.around(_model(land=True))
-    state = model.state_of(_noise(), 1e-2)
+    psi = model._invert_pv(model.state_of(_noise()).potential_vorticity)
+    water = (model.waters.area == 1.0).astype(float)
     # against the change of a store that is not uniform
-    uneven = model.eddy_budget(model.state_of(_noise(), _store()))["transport"]
-    moved = model.eddy_budget(state)["transport"]
+    uneven = model._transport(_store() * water, psi)
+    moved = model._transport(1e-2 * water, psi)
     assert float(jnp.abs(moved).max()) < 1e-12 * float(jnp.abs(uneven).max())
 
 
 def test_the_loss_is_spread_and_not_changed_in_sum() -> None:
     near = BackscatterQG.around(_model(land=True), reach=1.0)
     far = BackscatterQG.around(_model(land=True), reach=1e5)
-    q = _noise()
-    here, there = (m.eddy_budget(m.state_of(q))["loss"] for m in (near, far))
+    q = near.state_of(_noise()).potential_vorticity
+    loss = eqx.filter_jit(lambda q: near._loss(q, near._invert_pv(q)))(q)
+    here, there = near._spread(loss), far._spread(loss)
     np.testing.assert_allclose(here.sum(), there.sum(), rtol=1e-12)
     assert float(there.std()) < 0.5 * float(here.std())
 
@@ -175,7 +177,8 @@ def test_nothing_passes_over_the_land_between_two_seas() -> None:
         Lx=NX * SIDE,
         Ly=NY * SIDE,
         mask=gridax.Mask2D.from_mask(ocean),
-        scheme=Upwind(3),
+        scheme=None,
+        lateral_viscosity=50.0,
     )
     model = BackscatterQG.around(basin)
     west = (np.arange(NX + 2) < 12).astype(float)
@@ -186,9 +189,8 @@ def test_nothing_passes_over_the_land_between_two_seas() -> None:
     for field in (budget["loss"], budget["return"], returned):
         size = jnp.abs(field)
         assert float((size * (1 - west)).max()) < 1e-12 * float(size.max())
-    raw = model._loss(
-        state.potential_vorticity, model._invert_pv(state.potential_vorticity)
-    )
+    q = state.potential_vorticity
+    raw = eqx.filter_jit(lambda q: model._loss(q, model._invert_pv(q)))(q)
     np.testing.assert_allclose((budget["loss"] * west).sum(), (raw * west).sum())
 
 
