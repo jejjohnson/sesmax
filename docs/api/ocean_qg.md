@@ -187,7 +187,7 @@ Hindcasts of ten days between the maps of DUACS, in a box of 20° by 11.5° arou
 | --- | --- | --- | --- |
 | $c = 2.0$ m/s | 81 % | 97 % | 17.9 |
 | $c = 2.9$ m/s | 70 % | 119 % | 19.1 |
-| maps of $f$ and $c$ | 71 % | 93 % | 17.6 |
+| maps of $f$ and $c$ | 71 % | 93 % | 17.5 |
 | maps, with the slope of $1/L_d^2$ felt | | | 19.8 |
 
 One number fits the south or the north, and the maps fit both. In a box of 10° they gained 1 % over the best number. The factor 0.8 is tuned on these hindcasts, as the 2.0 is. The inversion is a multigrid solve, so a step takes four to six times as long.
