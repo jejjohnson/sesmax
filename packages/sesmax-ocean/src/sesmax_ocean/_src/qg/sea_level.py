@@ -3,7 +3,8 @@
 The state is the sea level η, which is what an altimeter sees. A step carries it over a
 block of a few hours with `OpenBaroclinicQG` around the map of the start of the block,
 and then adds a flux. The flux is the control of the reduced-order 4D-Var of Le Guillou
-et al., and the edges of the box take the maps of an earlier product.
+et al., and the edges of the box take the maps of an earlier product. The same flow can
+carry the sea-surface temperature along.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ from geophysix.constants import STANDARD
 from gridax import CartesianCGrid2D, Mask2D, ssh_to_streamfn, streamfn_to_ssh
 from gridax.schemes import Scheme, Upwind
 from integrix.march import heun_step
-from jaxtyping import Array, ArrayLike, Float, PyTree, ScalarLike
+from jaxtyping import Array, ArrayLike, Bool, Float, PyTree, ScalarLike
 
 from sesmax_core import State
 from sesmax_core.domain import Domain
@@ -32,7 +33,12 @@ from sesmax_ocean._src.qg.open_edges import OpenBaroclinicQG
 from sesmax_param.basis import flux_series
 
 
-__all__ = ["SeaLevelQG", "SeaLevelQGState", "following_flux"]
+__all__ = [
+    "SeaLevelQG",
+    "SeaLevelQGState",
+    "SeaLevelTemperatureState",
+    "following_flux",
+]
 
 #: The default scheme of the total PV, that of Le Guillou et al.
 UPWIND3 = Upwind(3)
@@ -53,6 +59,29 @@ class SeaLevelQGState(State):
     scale_kinds: ClassVar[dict[str, str]] = {"sea_level": "height_anomaly"}
 
     sea_level: Float[Array, "y x"]
+
+
+class SeaLevelTemperatureState(SeaLevelQGState):
+    """The state of a `SeaLevelQG` that carries a sea-surface temperature.
+
+    Attributes:
+        sea_level: η (m) at the nodes of ψ, on the whole array.
+        temperature: T (K) on the same nodes, the anomaly that the flow carries. What it
+            holds on land is not read.
+
+    Examples:
+        >>> import jax.numpy as jnp
+        >>> calm = jnp.zeros((6, 6))
+        >>> SeaLevelTemperatureState(calm, temperature=calm + 1.0).temperature.shape
+        (6, 6)
+    """
+
+    scale_kinds: ClassVar[dict[str, str]] = {
+        "sea_level": "height_anomaly",
+        "temperature": "tracer",
+    }
+
+    temperature: Float[Array, "y x"]
 
 
 class SeaLevelQG(eqx.Module):
@@ -81,6 +110,20 @@ class SeaLevelQG(eqx.Module):
     The maps and the mean topography stay in ψ, so U_b is only what they do not hold.
     The sea level does not show it, nor do the currents taken from it.
 
+    **Temperature.** With a ``temperature_background`` T_b(t) the state is a
+    `SeaLevelTemperatureState`, with the anomaly T of the sea-surface temperature. The
+    flow of the sea level carries it and it does not act on the flow:
+
+        ∂ₜT = −J(ψ, T) − U_b · ∇T
+        T(t + Δt) = T(end of the block) + Δt F_T(t)
+
+    Images of the temperature then say something about the sea level between the tracks
+    of the altimeters, because they show where the flow took the water. The flux F_T
+    stands for what advection leaves out. Take a smooth field off the images first,
+    since the heating of the seasons is no advection. The nodes on and next to an edge
+    hold T_b, which is what flows in, and a node of the coast has the mean of the water
+    beside it.
+
     It has the ``step`` of a `sesmax_core.Model`, which `rollout` and an experiment's
     ``Problem`` call, and is not one: the flux arrives once per block, so there is no
     tendency to integrate. The step of a window is the block, such as six hours.
@@ -95,6 +138,9 @@ class SeaLevelQG(eqx.Module):
             the run that says what the dynamics are worth.
         deep_current: U_b, (east, north) in m/s, a leaf that a fit may estimate, or
             ``None``.
+        temperature_background: T_b(t) (K) on the grid, or ``None`` for a model without
+            temperature.
+        temperature_flux: F_T(t) (K/s) on the grid, or ``None``.
         recompute: Whether a gradient runs each block again and does not store what
             happens inside it.
 
@@ -123,6 +169,8 @@ class SeaLevelQG(eqx.Module):
     substeps: int = eqx.field(static=True, default=18)
     dynamics: bool = eqx.field(static=True, default=True)
     deep_current: Float[Array, " 2"] | None = None
+    temperature_background: ForcingProtocol | None = None
+    temperature_flux: ForcingProtocol | None = None
     recompute: bool = eqx.field(static=True, default=True)
 
     def __check_init__(self) -> None:
@@ -134,6 +182,10 @@ class SeaLevelQG(eqx.Module):
         if self.substeps < 1:
             raise ConfigurationError(
                 f"SeaLevelQG: substeps must be positive, not {self.substeps}"
+            )
+        if self.temperature_flux is not None and self.temperature_background is None:
+            raise ConfigurationError(
+                "SeaLevelQG: a temperature_flux needs a temperature_background"
             )
 
     @classmethod
@@ -155,6 +207,8 @@ class SeaLevelQG(eqx.Module):
         substeps: int = 18,
         dynamics: bool = True,
         deep_current: Float[ArrayLike, " 2"] | None = None,
+        temperature_background: ForcingProtocol | None = None,
+        temperature_flux: ForcingProtocol | None = None,
         recompute: bool = True,
         sine_matrices: bool = False,
     ) -> SeaLevelQG:
@@ -180,6 +234,9 @@ class SeaLevelQG(eqx.Module):
             deep_current: U_b, (east, north) in m/s, a steady current that is the same
                 at all depths and in the whole box, or ``None``. There can be no land
                 in the box with it.
+            temperature_background: T_b(t) (K) on the grid, for a state with a
+                temperature.
+            temperature_flux: F_T(t) (K/s) on the grid, or ``None``.
             recompute: Whether a gradient runs each block again, which saves memory.
                 Every product with the tangent or the adjoint then runs the model once
                 more, so ``False`` makes a Gauss-Newton solve faster where the steps
@@ -216,6 +273,8 @@ class SeaLevelQG(eqx.Module):
             substeps=substeps,
             dynamics=dynamics,
             deep_current=current,
+            temperature_background=temperature_background,
+            temperature_flux=temperature_flux,
             recompute=recompute,
         )
 
@@ -240,7 +299,7 @@ class SeaLevelQG(eqx.Module):
         return Domain(xmin=(0.0, 0.0), xmax=far, dx=spacing, Nx=shape, Lx=far)
 
     def sampled_at(self, times: Float[Array, " block"]) -> SeaLevelQG:
-        """The model with its flux F computed ahead at the starts of its blocks.
+        """The model with its fluxes computed ahead at the starts of its blocks.
 
         The flux of all the blocks then takes one matrix product before the run and not
         one per block, which is faster for a flux on a basis (`flux_series`). A
@@ -253,10 +312,20 @@ class SeaLevelQG(eqx.Module):
         Returns:
             The model, which is this one if it has no flux or there is one block.
         """
-        if self.flux is None or len(times) < 2:
+        if len(times) < 2 or (self.flux is None and self.temperature_flux is None):
             return self
-        series = flux_series(self.flux, times, self.grid)
-        return replace(self, flux=InterpolatedForcing.from_data(times, series))
+
+        def ahead(flux: ForcingProtocol | None) -> ForcingProtocol | None:
+            if flux is None:
+                return None
+            series = flux_series(flux, times, self.grid)
+            return InterpolatedForcing.from_data(times, series)
+
+        return replace(
+            self,
+            flux=ahead(self.flux),
+            temperature_flux=ahead(self.temperature_flux),
+        )
 
     def step(
         self,
@@ -266,7 +335,7 @@ class SeaLevelQG(eqx.Module):
         t0: ScalarLike = 0.0,
         adjoint: Any = None,
     ) -> SeaLevelQGState:
-        """The sea level one block later.
+        """The sea level, and the temperature if there is one, a block later.
 
         A gradient stores the state of each block and runs the block again, so a long
         window fits in memory. With ``recompute=False`` it stores every step.
@@ -279,26 +348,26 @@ class SeaLevelQG(eqx.Module):
                 step has none: it is differentiable in reverse and in forward mode.
 
         Returns:
-            The sea level at ``t0 + dt``.
-        """
+            The state at ``t0 + dt``.
 
+        Raises:
+            ConfigurationError: If one of the state and the model has a temperature and
+                the other has none.
+        """
         del adjoint
 
         def block(
-            model: SeaLevelQG, sea_level: Float[Array, "y x"], t: ScalarLike
-        ) -> Float[Array, "y x"]:
+            model: SeaLevelQG, state: SeaLevelQGState, t: ScalarLike
+        ) -> SeaLevelQGState:
             if model.dynamics:
-                sea_level = model._moved(sea_level, model.background(t, model.grid), dt)
-            if model.flux is None:
-                return sea_level
-            # η + Δt F
-            return sea_level + dt * model.flux(t, model.grid)
+                state = model._moved(state, model._edges(t), dt)
+            # η + Δt F and T + Δt F_T
+            return model._with_fluxes(state, t, dt)
 
         if self.recompute:
             block = eqx.filter_checkpoint(block)
         # the leaves of a constrained parameter are read unwrapped
-        sea_level = block(paramax.unwrap(self), values(state.sea_level), t0)
-        return SeaLevelQGState(sea_level=sea_level)
+        return block(paramax.unwrap(self), self._plain(state), t0)
 
     def step_back(
         self, state: PyTree, dt: ScalarLike, *, t0: ScalarLike = 0.0
@@ -312,7 +381,8 @@ class SeaLevelQG(eqx.Module):
             ∂ₛ(−q′) = −J(−ψ, −q_b − q′ − βy) + U_b · ∇(−q_b − q′),
 
         so the scheme and the friction damp in both directions, and a run back and
-        forth returns to its start only as closely as they allow.
+        forth returns to its start only as closely as they allow. The mirrored flow
+        carries T as it is.
 
         Args:
             state: The sea level at ``t0``.
@@ -321,12 +391,10 @@ class SeaLevelQG(eqx.Module):
                 the `step` that it undoes.
 
         Returns:
-            The sea level at ``t0 − dt``.
+            The state at ``t0 − dt``.
         """
         model, start = paramax.unwrap(self), jnp.asarray(t0) - dt
-        sea_level = values(state.sea_level)
-        if model.flux is not None:
-            sea_level = sea_level - dt * model.flux(start, model.grid)
+        state = model._with_fluxes(self._plain(state), start, -1.0 * dt)
         if model.dynamics:
             # β → −β and U_b → −U_b, if there is one
             mirrored = eqx.tree_at(
@@ -336,9 +404,9 @@ class SeaLevelQG(eqx.Module):
                 model,
                 replace_fn=_minus,
             )
-            around = -model.background(start, model.grid)
-            sea_level = -mirrored._moved(-sea_level, around, dt)
-        return SeaLevelQGState(sea_level=sea_level)
+            around = _mirrored(model._edges(start))
+            state = _mirrored(mirrored._moved(_mirrored(state), around, dt))
+        return state
 
     def nudged(
         self, state: PyTree, weight: Float[Array, "y x"], target: Float[Array, "y x"]
@@ -360,7 +428,7 @@ class SeaLevelQG(eqx.Module):
             target: The gain times the observed sea level (m).
 
         Returns:
-            The sea level η + δη.
+            The sea level η + δη, and the temperature as it was.
         """
         model = paramax.unwrap(self)
         sea_level = values(state.sea_level)
@@ -371,38 +439,91 @@ class SeaLevelQG(eqx.Module):
         # water crosses the edges, so nothing keeps the volume of the box
         box = replace(model.box, walls=None)
         increment = box._invert_pv(_one_layer(source))[0]
-        return SeaLevelQGState(sea_level=sea_level + increment)
+        return replace(state, sea_level=sea_level + increment)
+
+    def _plain(self, state: PyTree) -> SeaLevelQGState:
+        """The state as arrays, with a temperature if the model has one."""
+        temperature = getattr(state, "temperature", None)
+        if (temperature is None) != (self.temperature_background is None):
+            raise ConfigurationError(
+                "SeaLevelQG: a SeaLevelTemperatureState goes with a model that has a "
+                "temperature_background, and only with that"
+            )
+        return _state(
+            values(state.sea_level),
+            None if temperature is None else values(temperature),
+        )
+
+    def _edges(self, t: ScalarLike) -> SeaLevelQGState:
+        """The maps η_b and T_b at t, which the edges hold for a block."""
+        warm = self.temperature_background
+        return _state(
+            self.background(t, self.grid),
+            None if warm is None else warm(t, self.grid),
+        )
+
+    def _with_fluxes(
+        self, state: SeaLevelQGState, t: ScalarLike, dt: ScalarLike
+    ) -> SeaLevelQGState:
+        """η + Δt F(t) and T + Δt F_T(t)."""
+        sea_level, temperature = state.sea_level, _temperature(state)
+        if self.flux is not None:
+            sea_level = sea_level + dt * self.flux(t, self.grid)
+        if temperature is not None and self.temperature_flux is not None:
+            temperature = temperature + dt * self.temperature_flux(t, self.grid)
+        return _state(sea_level, temperature)
 
     def _moved(
-        self,
-        sea_level: Float[Array, "y x"],
-        around: Float[Array, "y x"],
-        dt: ScalarLike,
-    ) -> Float[Array, "y x"]:
-        """The sea level after a block of the dynamics around the map ``around``."""
+        self, state: SeaLevelQGState, around: SeaLevelQGState, dt: ScalarLike
+    ) -> SeaLevelQGState:
+        """The state after a block of the dynamics between the maps ``around``."""
         f0 = self.box.consts.coriolis_parameter
         gravity = self.box.strat.g_prime[0]
-        reference = ssh_to_streamfn(around, f0, gravity)
+        reference = ssh_to_streamfn(around.sea_level, f0, gravity)
         flow = OpenBaroclinicQG.around(
             self.box, _one_layer(reference), deep_current=self.deep_current
         )
         free = _free_nodes(self.grid)
         # q′ = (∇² − 1/L_d²) (ψ − ψ_b), zero on the coasts
-        streamfunction = ssh_to_streamfn(sea_level, f0, gravity)
+        streamfunction = ssh_to_streamfn(state.sea_level, f0, gravity)
         start = free * values(
             flow.state_of(_one_layer(streamfunction)).potential_vorticity
         )
+        dry = None if self.mask is None else _on_land(self.mask)
 
-        def rate(q: Float[Array, "layer y x"]) -> Float[Array, "layer y x"]:
+        def beside_land(temperature: Float[Array, "y x"]) -> Float[Array, "y x"]:
+            # no heat crosses a coast, and what is stored on land stays there
+            return temperature if dry is None else _filled(temperature, dry)
+
+        warm = _temperature(state)
+        if warm is not None:
+            # T_b flows in through the edges
+            inside = jnp.where(free > 0.0, warm, _temperature(around))
+            warm = _one_layer(beside_land(inside).astype(start.dtype))
+        # the nodes whose temperature the flow changes
+        water = free if dry is None else free * ~dry
+
+        def rate(
+            carried: tuple[Float[Array, "layer y x"], Float[Array, "layer y x"] | None],
+        ) -> tuple[Float[Array, "layer y x"], Float[Array, "layer y x"] | None]:
+            q, temperature = carried
             tendency = flow.vector_field(0.0, BaroclinicQGState(potential_vorticity=q))
-            return free * values(tendency.potential_vorticity)
+            moving = free * values(tendency.potential_vorticity)
+            if temperature is None:
+                return moving, None
+            # −J(ψ, T) − U_b · ∇T, with the ψ of this stage
+            wet = _one_layer(beside_land(temperature[0]))
+            return moving, water * flow._carried(flow._invert_pv(q), wet)
 
-        def advance(_: int, q: Float[Array, "layer y x"]) -> Float[Array, "layer y x"]:
-            return heun_step(q, rate, dt / self.substeps)
+        def advance(_: int, carried: PyTree) -> PyTree:
+            return heun_step(carried, rate, dt / self.substeps)
 
         # a plain loop: its gradient took two thirds of the time of a diffrax solve
-        end = jax.lax.fori_loop(0, self.substeps, advance, start)
-        return streamfn_to_ssh(flow._invert_pv(end)[0], f0, gravity)
+        end, warm = jax.lax.fori_loop(0, self.substeps, advance, (start, warm))
+        return _state(
+            streamfn_to_ssh(flow._invert_pv(end)[0], f0, gravity),
+            None if warm is None else beside_land(warm[0]),
+        )
 
 
 @eqx.filter_jit
@@ -470,7 +591,7 @@ def following_flux(
         raise ConfigurationError(
             f"following_flux: a flux in time takes two blocks or more, not {n_blocks}"
         )
-    free = replace(model, flux=None)
+    free = replace(model, flux=None, temperature_background=None, temperature_flux=None)
 
     def missed(start: Float[Array, ""]) -> Float[Array, "y x"]:
         here, there = (free.background(t, free.grid) for t in (start, start + dt))
@@ -479,6 +600,46 @@ def following_flux(
 
     starts = t0 + dt * jnp.arange(n_blocks, dtype=jnp.result_type(float))
     return InterpolatedForcing.from_data(starts, jax.lax.map(missed, starts))
+
+
+def _state(
+    sea_level: Float[Array, "y x"], temperature: Float[Array, "y x"] | None
+) -> SeaLevelQGState:
+    if temperature is None:
+        return SeaLevelQGState(sea_level=sea_level)
+    return SeaLevelTemperatureState(sea_level=sea_level, temperature=temperature)
+
+
+def _temperature(state: SeaLevelQGState) -> Float[Array, "y x"] | None:
+    return state.temperature if isinstance(state, SeaLevelTemperatureState) else None
+
+
+def _on_land(mask: Mask2D) -> Bool[Array, "y x"]:
+    """Whether a node touches a cell of land, which the walls of the box are not."""
+    wet = jnp.asarray(mask.wet(at="T")) > 0.5
+    # the ring of ghosts lies outside the box
+    land = jnp.pad(~wet[1:-1, 1:-1], ((1, 2), (1, 2)))
+    # node (j, i) is the north-eastern corner of cell (j, i)
+    return land[:-1, :-1] | land[1:, :-1] | land[:-1, 1:] | land[1:, 1:]
+
+
+def _filled(field: Float[Array, "y x"], dry: Bool[Array, "y x"]) -> Float[Array, "y x"]:
+    """A field with the mean of the water around each node of land, 0 where none is."""
+
+    def around(array: Float[Array, "y x"]) -> Float[Array, "y x"]:
+        # the sum over 3 x 3 nodes, and over those inside the array along its rim
+        rows = jnp.pad(array, 1)
+        rows = rows[:-2] + rows[1:-1] + rows[2:]
+        return rows[:, :-2] + rows[:, 1:-1] + rows[:, 2:]
+
+    total = around(jnp.where(dry, 0.0, field))
+    count = around(jnp.where(dry, 0.0, jnp.ones_like(field)))
+    return jnp.where(dry, total / jnp.maximum(count, 1.0), field)
+
+
+def _mirrored(state: SeaLevelQGState) -> SeaLevelQGState:
+    """The state whose flow runs backward: −η, and the same T."""
+    return replace(state, sea_level=-state.sea_level)
 
 
 def _minus(value: Float[Array, "*shape"]) -> Float[Array, "*shape"]:

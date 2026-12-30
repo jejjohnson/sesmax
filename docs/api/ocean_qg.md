@@ -159,6 +159,29 @@ held = following_flux(model, n_blocks=300, dt=21600.0, share=0.5)
 model = eqx.tree_at(lambda m: m.flux, model, SumForcing((flux, held)))
 ```
 
+### Temperature that moves with the flow
+
+The gaps between the tracks limit a map of altimetry, and images of the temperature are far denser. With a `temperature_background` $T_b(t)$ the state of `SeaLevelQG` is a `SeaLevelTemperatureState`, with the anomaly $T$ of the sea-surface temperature, which the flow of the sea level carries:
+
+$$
+\frac{\partial T}{\partial t} = -J(\psi, T) - \mathbf{U}_b \cdot \nabla T, \qquad T(t + \Delta t) \leftarrow T + \Delta t\, F_T(t) .
+$$
+
+$T$ is passive: it does not act on the flow, and a model without it gives the same sea level. It still says something about the flow, because a misfit to an image has a gradient in the sea level that moved the water there. The nodes on and next to an edge hold $T_b$, which is what flows in. They hold it where water leaves too, so a map far from $T$ makes a step there. No heat crosses a coast, and what an image holds on land is not read. `temperature_flux` $F_T$ stands for what advection leaves out, and is a second control beside $F$, such as another `wave_packet_forcing`. The heating of the seasons is no advection: take a smooth field off the images first.
+
+The model shows `"sst"` beside `"ssh"`, so a problem takes the tracks and the images as two sets of observations:
+
+```python
+zeros = ConstantForcing(jnp.zeros(shape))
+model = SeaLevelQG.create(..., background=maps, temperature_background=zeros)
+state = SeaLevelTemperatureState(sea_level=eta_0, temperature=T_0)
+tracks = track_observations(passes, value="sla", std=0.03, observable="ssh", ...)
+images = PointObservations(values=sst, std=0.5, coords=yx, times=t, valid=clear, observable="sst")
+problem = Problem(model=model, state=state, window=window, observations=(tracks, images), unknowns=unknowns)
+```
+
+An image has errors that are alike over many pixels. Thin it or raise its `std`, or it outweighs the tracks.
+
 ## The spectral energy budget
 
 `spectral_energy_budget(model, state)` splits the energy of a layered QG state, `E = -(1/2) Σₖ (Hₖ/H) ∫ (ψₖ - ψₖ(wall)) qₖ dA`, over rings of wavenumber, and says how fast each term of the tendency changes each ring: the kinetic and potential energy carried across scales by the Jacobian, the Rossby waves, the wind, the bottom drag and the lateral viscosity. With a `scheme` there is one more term, what that scheme does beyond Arakawa's Jacobian. A sea floor and a coast with a `slip` add one each. The basin has walls, so the transform is the sine transform on which the PV inversion works (DST-I, `gridax.solvers.dstn`), not the periodic Fourier transform of pyqg or of diagnostix's spectra.
