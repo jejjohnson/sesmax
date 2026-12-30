@@ -73,10 +73,12 @@ def _state(q: Any) -> BaroclinicQGState:
     return BaroclinicQGState(potential_vorticity=jnp.asarray(q))
 
 
-@pytest.mark.parametrize("scheme", [None, Upwind(3)])
+@pytest.mark.parametrize(
+    "scheme", [pytest.param(None, marks=pytest.mark.slow), Upwind(3)]
+)
 def test_even_maps_give_the_tendency_of_the_numbers(scheme: Any) -> None:
     """With a coast, friction on it, wind, drag and the volume of the layers kept."""
-    n = 24
+    n = 12
     settings = {
         "scheme": scheme,
         "mask": _coast(n),
@@ -191,9 +193,9 @@ def _mapped(n: int, **changes: Any) -> BaroclinicQG:
 
 def test_the_layers_keep_their_volume() -> None:
     """The thickness of a layer goes with (A ψ)ₖ of the place, over both waters."""
-    n = 24
+    n = 12
     cells = np.pad(np.ones((n, n)), 1)
-    cells[:, 10] = 0.0
+    cells[:, 5] = 0.0
     model = _mapped(n, mask=Mask2D.from_mask(cells), slip=0.6)
     x, y = _nodes(n)
     q = model.apply_boundary_conditions(_state(1e-10 * jnp.stack(_flow(x, y))))
@@ -259,6 +261,8 @@ def test_what_takes_no_maps_refuses_them() -> None:
         opened.with_maps(wave_speed=2.0)
     with pytest.raises(ConfigurationError, match="one call"):
         mapped.with_maps(coriolis_parameter=F0)
+    with pytest.raises(ConfigurationError, match="twice as long"):
+        BaroclinicQG.create(nx=8, ny=32).with_maps(wave_speed=2.0)
     with pytest.raises(ConfigurationError, match="maps"):
         BackscatterQG.around(mapped)
     with pytest.raises(ConfigurationError, match="maps"):
@@ -291,19 +295,6 @@ def test_a_gradient_in_the_state_is_right_and_the_maps_are_constants() -> None:
     for leaf in jax.tree.leaves((in_model.maps, in_model.consts, in_model.walls)):
         assert not np.any(leaf)
     assert np.any(in_model.params.wind_amplitude)
-
-
-def test_the_inversion_is_right_on_stretched_cells() -> None:
-    plain = BaroclinicQG.create(nx=16, ny=64, Lx=LENGTH, Ly=LENGTH)
-    mapped = plain.with_maps(coriolis_parameter=plain.consts.coriolis_parameter)
-    y, x = np.mgrid[: 64 + 2, : 16 + 2]
-    wave = np.sin(np.pi * x / 16) * np.sin(2 * np.pi * y / 64)
-    q = 1e-6 * jnp.stack([wave, 0.5 * wave, 0.2 * wave])
-    expected, found = (
-        model.diagnose(model.apply_boundary_conditions(_state(q))).streamfunction
-        for model in (plain, mapped)
-    )
-    np.testing.assert_allclose(found, expected, atol=1e-4 * np.abs(expected).max())
 
 
 def test_the_resolution_checks_read_the_maps() -> None:

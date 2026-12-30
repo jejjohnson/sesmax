@@ -7,7 +7,6 @@ QG of Pedlosky (1984) and Deremble et al. (2023).
 
 from __future__ import annotations
 
-import math
 from typing import TYPE_CHECKING
 
 import einx
@@ -87,10 +86,17 @@ class SlowMaps(eqx.Module):
                 the nearest known value serves. ``None`` is that of ``box``.
 
         Raises:
-            ConfigurationError: If a map has another shape than the grid, f is zero
-                somewhere or changes its sign, or c is not positive on water.
+            ConfigurationError: If a cell is more than twice as long as wide, a map has
+                another shape than the grid, f is zero somewhere or changes its sign, or
+                c is not positive on water.
         """
         shape = box.grid.shape
+        dx, dy = box.grid.spacing("x"), box.grid.spacing("y")
+        # the V-cycles leave 1e-5 of ψ at a ratio of 1.5, 4e-4 at 2 and 5e-3 at 4
+        if max(dx / dy, dy / dx) > 2.0:
+            raise ConfigurationError(
+                f"maps need cells at most twice as long as wide, not {dx:g} by {dy:g} m"
+            )
         reference = float(box.consts.coriolis_parameter)
         eigenvalues = np.asarray(box.modal.eigenvalues, dtype=float)
         first = 0 if eigenvalues.size == 1 else 1
@@ -144,10 +150,6 @@ class SlowMaps(eqx.Module):
         screening = einx.multiply(
             "y x, mode, mode y x -> mode y x", coriolis**2, eigenvalues, thickness
         )
-        dx, dy = box.grid.spacing("x"), box.grid.spacing("y")
-        # a V-cycle gains less on stretched cells: five of them leave 1e-6 of ψ at a
-        # ratio of 1.4, but 5e-3 at 4
-        n_cycles = 5 * math.ceil(max(dx / dy, dy / dx) / 2.0)
         return cls(
             planetary_vorticity=jnp.asarray(planetary, dtype=float),
             speed_factor=jnp.asarray(reference / coriolis, dtype=float),
@@ -155,9 +157,7 @@ class SlowMaps(eqx.Module):
             thickness_factor=jnp.asarray(thickness, dtype=float),
             screening=jnp.asarray(screening, dtype=float),
             solvers=tuple(
-                build_multigrid_solver(
-                    free.astype(float), dx, dy, lambda_=mode, n_cycles=n_cycles
-                )
+                build_multigrid_solver(free.astype(float), dx, dy, lambda_=mode)
                 for mode in screening
             ),
         )

@@ -808,8 +808,9 @@ class BaroclinicQG(SumOfTerms):
 
         Raises:
             ConfigurationError: If the model has a ``seabed`` or maps already, or is of
-                another class, a map has another shape than the grid, f changes its
-                sign, or c is not positive on water.
+                another class, a cell is more than twice as long as wide, a map has
+                another shape than the grid, f changes its sign, or c is not positive on
+                water.
 
         Examples:
             A deformation radius that shrinks to the north, as f grows and c falls:
