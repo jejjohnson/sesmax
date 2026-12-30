@@ -101,6 +101,18 @@ This is multiple-scale QG ([Deremble et al., 2023](https://par.nsf.gov/servlets/
 
 One map serves all the layers: every internal mode keeps its ratio to the first, and the wave of the surface keeps $\sqrt{gH}$. In GLORYS between 8 and 49°N the speed of the first mode is 1.8 to 2.2 times that of the second in half of the ocean, and 1.7 to 2.4 times in nine tenths. So the modes stay apart, and the inversion is one multigrid solve for each. [Below](#the-sea-level-in-blocks) is a recipe for $c$.
 
+The North Atlantic from 9 to 49°N at 17 km, from GLORYS of 1 January 2019, days 120 to 270 (the eddy energy is that of the surface current, south from 75 to 30°W, and of the Gulf Stream over 75 to 45°W and 33 to 45°N):
+
+| | eddy energy 12 to 30°N, cm²/s² | eddy energy of the Gulf Stream, cm²/s² | path of the Gulf Stream, mean and rms error |
+| --- | --- | --- | --- |
+| Satellite altimetry (DUACS) | 111 | 882 | |
+| One $f$, $c$ = 3.9 m/s | 7 | 171 | 0.3°, 1.0° |
+| One $f$, $c$ = 2.7 m/s | 18 | 285 | −0.1°, 1.8° |
+| $f$ of each latitude, $c$ = 3.9 m/s | 16 | 150 | 0.4°, 1.2° |
+| $f$ and $c$ of each place | 38 | 248 | 0.4°, 1.6° |
+
+The maps bring back a third of the eddies of the subtropics, where one $c$ of 3.9 m/s leaves 6 % and one of 2.7 m/s 16 %. The Gulf Stream itself is no better: a smaller $c$ alone gives it as many eddies, its path is not nearer to the real one, and it stays too weak in every run. A step took 2.7 times as long.
+
 A model with maps takes no `seabed` and no backscatter, `spectral_energy_budget` refuses it, and a run spec has no key for the maps yet. The maps are constants, as are $f_0$, β and the stratification: their gradients are zero.
 
 ## Open edges
