@@ -131,15 +131,17 @@ def regrid_state(source: Model, state: PyTree, target: Model) -> PyTree:
     Args:
         source: The model that ``state`` is of.
         state: The state, on the grid of ``source``.
-        target: The same model on a grid with as many cells or more each way.
+        target: The same model on a grid with as many cells or more each way. Maps of
+            f and c must be the same functions of place on both; that is not checked.
 
     Returns:
         The state on the grid of ``target``, with its boundary conditions.
 
     Raises:
         ValueError: If the models are not one class, on one domain, with one number
-            of layers and one kind of boundary; if only one has eddies; if ``target``
-            is coarser; or if either has a coast, a seabed or spherical coordinates.
+            of layers and one kind of boundary; if only one has eddies or
+            maps of f and c; if ``target`` is coarser; or if either has a coast, a
+            seabed or spherical coordinates.
 
     Examples:
         >>> import jax.numpy as jnp
@@ -162,6 +164,12 @@ def regrid_state(source: Model, state: PyTree, target: Model) -> PyTree:
     if layers[0] != layers[1]:
         raise ValueError(
             f"cannot regrid a state of {layers[0]} layers to {layers[1]} layers"
+        )
+    maps = [getattr(model, "maps", None) is not None for model in (source, target)]
+    if maps[0] != maps[1]:
+        raise ValueError(
+            "cannot regrid between a model with maps of f or c and one without: the "
+            "potential vorticity of one flow differs between the two"
         )
     is_qg = isinstance(source, _QG)
     eddies = [getattr(model, "eddies", None) is not None for model in (source, target)]

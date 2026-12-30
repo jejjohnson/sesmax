@@ -131,6 +131,11 @@ def _boundary_layer_inputs(model: Any, check: str) -> tuple[Any, float, float]:
             "consts.coriolis_gradient; the boundary-layer width is undefined "
             "without it."
         )
+    maps = getattr(model, "maps", None)
+    if maps is not None:
+        # the steepest slope of f(y), where the layer is thinnest
+        slopes = jnp.diff(maps.planetary_vorticity[:, 0]) / grid.spacing("y")
+        beta = jnp.max(jnp.abs(slopes))
     # ``abs`` is right for beta, unlike for the dissipative
     # coefficients: its sign is a hemisphere convention, and the layer
     # width depends only on its magnitude. Finiteness still has to be
@@ -425,6 +430,7 @@ def check_deformation_radius(
             "deformation_radius: consts.coriolis_parameter is zero; L_d is "
             "undefined on an f-plane with no rotation."
         )
+    maps = getattr(model, "maps", None)
     # Prefer the model's vertical-mode deformation radii when available: the
     # first internal radius comes from the vertical-mode eigenproblem, not
     # just one interface's sqrt(g'_k H_k)/f0 (which can substantially
@@ -432,7 +438,11 @@ def check_deformation_radius(
     # the per-interface estimate only when the modal transform is absent.
     modal = getattr(model, "modal", None)
     modal_radii = getattr(modal, "rossby_radii", None) if modal is not None else None
-    if modal_radii is not None:
+    if maps is not None:
+        # the smallest radius of any mode and place
+        Ld = float(jnp.max(maps.screening)) ** -0.5
+        source = "the maps of f and c"
+    elif modal_radii is not None:
         radii = np.asarray(jnp.asarray(modal_radii))
         # Take the smallest mode. With a free surface the barotropic radius
         # is finite too (sqrt(gH)/f0, basin-scale), and only a rigid lid

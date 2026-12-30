@@ -76,6 +76,45 @@ The `decay` is the one coefficient chosen on this gyre; the others were not tune
 
 It suits a spacing below the deformation radius. It cannot make eddies that the grid does not hold. It is for closed boxes: a model with [open edges](#open-edges) is refused, and so are the other QG models. For layered shallow water see `MultilayerShallowWater2D.with_eddies`, whose store is not yet given back.
 
+## A Coriolis parameter and a stratification that vary
+
+A layered model has one $f_0$ and one stratification, so one deformation radius for a whole ocean. In the North Atlantic the real one goes from 100 km near 15°N to 15 km near 45°N. `with_maps` gives the model $f$ on each row of nodes and the speed $c$ of the first internal wave on the grid:
+
+```python
+from geophysix.rotation import coriolis
+
+model = BaroclinicQG.create(nx=nx, ny=ny, Lx=Lx, Ly=Ly, mask=mask, slip=0.6)
+y = Ly / ny * jnp.arange(ny + 2)  # the rows of nodes
+f = coriolis(9.0 + y / 111.2e3)  # (y,), in 1/s
+model = model.with_maps(coriolis_parameter=f, wave_speed=c)  # c is (y, x), in m/s
+```
+
+With $f_0 \psi$ the pressure over the density, $\mathbf{u} = (f_0 / f)\, \mathbf{k} \times \nabla \psi$, $\zeta = \nabla^2 \psi$ and $S = f^2 A$, the stretching matrix of each place,
+
+$$
+\partial_t q_k = -\frac{f_0}{f} \left[ J(\psi_k, \zeta_k) - \sum_j S_{kj} J(\psi_k, \psi_j) \right] - J(\psi_k, f) + \frac{f}{f_0} \frac{\tau_0 F}{H_1} \delta_{k1} + \dots ,
+\qquad
+q_k = \zeta_k - \sum_j S_{kj} \psi_j .
+$$
+
+This is multiple-scale QG ([Deremble et al., 2023](https://par.nsf.gov/servlets/purl/10512638)): the maps change over a thousand kilometres and an eddy over a hundred, so $S$ stands outside the Jacobian and only the slope of $f$ remains, as β. Energy is kept only as far as the other slopes are small. In that paper the eddies ride on a mean flow that is given; for that, open the mapped model around it with `OpenBaroclinicQG.around(model, psi_mean)`.
+
+One map serves all the layers: every internal mode keeps its ratio to the first, and the wave of the surface keeps $\sqrt{gH}$. In GLORYS between 8 and 49°N the speed of the first mode is 1.8 to 2.2 times that of the second in half of the ocean, and 1.7 to 2.4 times in nine tenths. So the modes stay apart, and the inversion is one multigrid solve for each. [Below](#the-sea-level-in-blocks) is a recipe for $c$.
+
+The North Atlantic from 9 to 49°N at 17 km, from GLORYS of 1 January 2019, days 120 to 270 (the eddy energy is that of the surface current, south from 75 to 30°W, and of the Gulf Stream over 75 to 45°W and 33 to 45°N):
+
+| | eddy energy 12 to 30°N, cm²/s² | eddy energy of the Gulf Stream, cm²/s² | path of the Gulf Stream, mean and rms error |
+| --- | --- | --- | --- |
+| Satellite altimetry (DUACS) | 111 | 882 | |
+| One $f$, $c$ = 3.9 m/s | 7 | 171 | 0.3°, 1.0° |
+| One $f$, $c$ = 2.7 m/s | 18 | 285 | −0.1°, 1.8° |
+| $f$ of each latitude, $c$ = 3.9 m/s | 16 | 150 | 0.4°, 1.2° |
+| $f$ and $c$ of each place | 38 | 248 | 0.4°, 1.6° |
+
+The maps bring back a third of the eddies of the subtropics, where one $c$ of 3.9 m/s leaves 6 % and one of 2.7 m/s 16 %. The Gulf Stream itself is no better: a smaller $c$ alone gives it as many eddies, its path is not nearer to the real one, and it stays too weak in every run. A step took 2.7 times as long.
+
+A model with maps takes no `seabed` and no backscatter, `spectral_energy_budget` refuses it, and a run spec has no key for the maps yet. The maps are constants, as are $f_0$, β and the stratification: their gradients are zero.
+
 ## Open edges
 
 `OpenBaroclinicQG.around(model, streamfunction)` opens the box of a `BaroclinicQG` to a flow that crosses its edges, such as the ocean of one real day. It writes $\psi = \psi_r + \psi'$ and $q = q_r + q'$ around that reference flow and steps $q'$ with the full advection. $\psi'$ is zero on the edges and the coasts, so the inversion of the closed box serves unchanged, and the current enters and leaves where it did in the reference for the whole run. `balanced` adds a steady tendency that holds a mean flow in place, and `edge_rate` damps $q'$ in a rim along the edges.

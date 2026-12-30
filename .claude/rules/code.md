@@ -56,6 +56,7 @@ Each foundation brings a rule. Breaking one runs fine on your example and fails 
 | Altimeter tracks as observations of a window | `track_observations` (`sesmax_experiment.problem`) |
 | A one-layer QG of the sea level, between maps, for a 4D-Var | `SeaLevelQG`, held part of the way to its maps by `following_flux`, its eddies carried by a `deep_current`, its Coriolis parameter and wave speed as maps, and a passive temperature carried by its flow with a `temperature_background` (`sesmax_ocean.qg`) |
 | A layered QG whose eddies are too weak on a coarse grid | `BackscatterQG.around` (`sesmax_ocean.qg`), which gives back the energy that the scheme and the viscosity take |
+| A layered QG over many latitudes, with an f and a deformation radius of each place | `BaroclinicQG.with_maps` (`sesmax_ocean.qg`) |
 | A layered QG in a box that wraps around, on a sheared current, for turbulence or a twin experiment | `PeriodicBaroclinicQG` (`sesmax_ocean.qg`) |
 | A run described by a file, with its snapshots, metrics and manifest | `RunSpec`, `simulate`, `spinup`, `restart` (`sesmax_experiment.sim`); `sesmax-experiment simulate` |
 | What a package of models offers to a run | `Component`, `BuiltRun` (`sesmax_core.component`) |

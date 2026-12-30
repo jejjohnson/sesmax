@@ -13,7 +13,11 @@ import jax.numpy as jnp
 import numpy as np
 from gaussx_linalg import EigenDecomposition, kronecker_sum_solve
 from gridax import BC, CartesianCGrid2D, Dirichlet, Mask2D, fill_ghosts
-from gridax.solvers import CapacitanceSolver, build_capacitance_solver
+from gridax.solvers import (
+    CapacitanceSolver,
+    MultigridSolver,
+    build_capacitance_solver,
+)
 from jaxtyping import Array, ArrayLike, Bool, Float, Int
 from scipy import ndimage
 from spectraldiffx import dst, dst1_eigenvalues
@@ -512,9 +516,22 @@ def _continued_line(
     return (continued(wet & ~odd), continued(wet & odd)), is_odd
 
 
-def _each_mode(
-    solvers: tuple[CapacitanceSolver, ...], q: Float[Array, "mode y x"]
+def each_mode(
+    solvers: tuple[CapacitanceSolver | MultigridSolver, ...],
+    q: Float[Array, "mode y x"],
 ) -> Float[Array, "mode y x"]:
+    """ψ̃ₘ from q̃ₘ, with the solver of each mode.
+
+    Examples:
+        A solver is any map of a field, here ×2 and ×3:
+
+        >>> import jax.numpy as jnp
+        >>> from sesmax_ocean._src.qg.coast import each_mode
+        >>> each_mode(
+        ...     (lambda q: 2 * q, lambda q: 3 * q), jnp.ones((2, 1, 1))
+        ... ).tolist()
+        [[[2.0]], [[3.0]]]
+    """
     modes = [solver(q[m]) for m, solver in enumerate(solvers)]
     return jnp.stack(modes).astype(q.dtype)
 
@@ -526,7 +543,7 @@ def _solve(
     lambdas: Float[Array, " mode"],
 ) -> Float[Array, "mode y x"]:
     del lambdas
-    return _each_mode(solvers, q)
+    return each_mode(solvers, q)
 
 
 @_solve.def_jvp
@@ -540,5 +557,5 @@ def _solve_jvp(primals: tuple, tangents: tuple) -> tuple:
     if dlambdas is not None:
         source = source + einx.multiply("mode, mode y x -> mode y x", dlambdas, psi)
     # the jvp of a linear map, which JAX can transpose where it cannot the map
-    dpsi = jax.jvp(lambda q: _each_mode(solvers, q), (q,), (source,))[1]
+    dpsi = jax.jvp(lambda q: each_mode(solvers, q), (q,), (source,))[1]
     return psi, dpsi

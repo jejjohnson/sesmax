@@ -173,13 +173,15 @@ class BackscatterQG(BaroclinicQG):
 
         Raises:
             ConfigurationError: If ``model`` is of another class, such as
-                `OpenBaroclinicQG`, or ``floor``, ``smoothing`` or ``reach`` is not
-                positive.
+                `OpenBaroclinicQG`, or has maps, or ``floor``, ``smoothing`` or
+                ``reach`` is not positive.
         """
         if type(model) is not BaroclinicQG:
             raise ConfigurationError(
                 f"BackscatterQG is for a BaroclinicQG, not a {type(model).__name__}"
             )
+        if model.maps is not None:
+            raise ConfigurationError("backscatter does not go with maps of f or c")
         lengths = {"floor": floor, "smoothing": smoothing, "reach": reach}
         for name, value in lengths.items():
             if not value > 0:

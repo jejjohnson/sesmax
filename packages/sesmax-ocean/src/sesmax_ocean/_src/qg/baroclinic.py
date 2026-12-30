@@ -13,10 +13,11 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Callable, Sequence
-from typing import Any, ClassVar, Literal
+from typing import Any, ClassVar, Literal, Self
 
 import einx
 import equinox as eqx
+import jax
 import jax.numpy as jnp
 import numpy as np
 import paramax
@@ -72,6 +73,7 @@ from sesmax_ocean._src.qg.coast import (
     wall_solution,
 )
 from sesmax_ocean._src.qg.geostrophic import geostrophic_velocity
+from sesmax_ocean._src.qg.slow_maps import SlowMaps
 from sesmax_ocean._src.resolution import (
     check_deformation_radius,
     check_munk_width,
@@ -180,8 +182,10 @@ class BaroclinicQGDiagnostics(Diagnostics):
         total_kinetic_energy: Σₖ ∫ ½ (uₖ² + vₖ²) dA.
         enstrophy: ∫ ½ qₖ² dA of each layer.
         total_enstrophy: Σₖ ∫ ½ qₖ² dA.
-        relative_vorticity: ζₖ = ∇²ψₖ of each layer.
-        rossby_radii: The deformation radius of each vertical mode.
+        relative_vorticity: ζₖ = ∇²ψₖ of each layer, the part of qₖ. With maps the
+            curl of the velocity is about f₀/f times this.
+        rossby_radii: The deformation radius of each vertical mode, with the f₀ and
+            the stratification of the model, not its maps.
 
     Examples:
         A basin at rest has no energy, and one radius per mode:
@@ -266,6 +270,8 @@ class BaroclinicQG(SumOfTerms):
             the volume of each layer, or ``None`` for ψ = 0 on the walls and coasts.
         scheme: Scheme of the face values of the total PV, WENO-Z of order 9 unless
             given, or ``None`` for Arakawa's Jacobian.
+        maps: f(y) and the speed of the internal waves as maps (`with_maps`), or
+            ``None`` for the numbers f₀ and β and one stratification.
 
     Examples:
         A three-layer double gyre, spun by the wind from rest:
@@ -304,6 +310,7 @@ class BaroclinicQG(SumOfTerms):
     walls: WallSolution | None = None
     coast: CoastInversion | None = None
     sines: SineInversion | None = None
+    maps: SlowMaps | None = None
     #: The streamfunction of the state that :meth:`vector_field` is summing
     #: the terms of, so that the dynamics and the drag share one inversion
     #: (``jax.grad`` does not merge two). ``None`` everywhere else.
@@ -332,8 +339,18 @@ class BaroclinicQG(SumOfTerms):
         return "arakawa_three_term" if self.scheme is None else "flux_form"
 
     @property
+    def _fixed_maps(self) -> SlowMaps | None:
+        """The maps as constants: a gradient in them would miss their solve."""
+        return jax.lax.stop_gradient(self.maps)
+
+    @property
     def beta_y(self) -> Float[Array, "y x"]:
-        """The planetary vorticity β (y − y₀), with β = ``consts.coriolis_gradient``."""
+        """The planetary vorticity β (y − y₀), with β = ``consts.coriolis_gradient``.
+
+        With maps it is f − f₀.
+        """
+        if self._fixed_maps is not None:
+            return self._fixed_maps.planetary_vorticity
         return self.consts.coriolis_gradient * self.y_offset
 
     @property
@@ -364,8 +381,13 @@ class BaroclinicQG(SumOfTerms):
     def _solve_modes(
         self, q: Float[Array, "mode y x"], lambdas: Float[Array, " mode"]
     ) -> Float[Array, "mode y x"]:
-        """ψ̃ₘ of (∇² − f₀² λₘ) ψ̃ₘ = q̃ₘ, zero on the walls, the coasts and the ghosts."""
-        if self.coast is not None:
+        """ψ̃ₘ of (∇² − f₀² λₘ) ψ̃ₘ = q̃ₘ, zero on the walls, the coasts and the ghosts.
+
+        With maps the screening is theirs, and ``lambdas`` is not read.
+        """
+        if self._fixed_maps is not None:
+            modal_streamfunction = self._fixed_maps.streamfunction(q)
+        elif self.coast is not None:
             modal_streamfunction = self.coast(q, lambdas)
         elif self.sines is not None:
             modal_streamfunction = self.sines(q, lambdas)
@@ -385,10 +407,23 @@ class BaroclinicQG(SumOfTerms):
     ) -> Float[Array, "mode y x"]:
         """ψ̃ₘ + αₘ hₘ, with αₘ of each piece of water such that ∫ dA = 0 over it.
 
-        So the layers have the volume of the state of rest.
+        So the layers have the volume of the state of rest. With maps the thickness of
+        a layer goes with ψ̃ₘ / c², which is under the integral instead of ψ̃ₘ.
         """
-        homogeneous = wall_solution(self, self.helmholtz_lambdas)
-        integral = self.waters.integral
+        if self._fixed_maps is None:
+            homogeneous, integral = (
+                wall_solution(self, self.helmholtz_lambdas),
+                self.waters.integral,
+            )
+        else:
+            homogeneous, thickness = (
+                jax.lax.stop_gradient(self.walls.values),
+                self._fixed_maps.thickness_factor,
+            )
+
+            def integral(field: Float[Array, "mode y x"]) -> Float[Array, "mode piece"]:
+                return self.waters.integral(thickness * field)
+
         # αₘ = −∫ ψ̃ₘ dA / ∫ hₘ dA
         wall_value = -integral(modal_streamfunction) / integral(homogeneous)
         return modal_streamfunction + self.waters.everywhere(wall_value) * homogeneous
@@ -454,10 +489,75 @@ class BaroclinicQG(SumOfTerms):
         streamfunction: Float[Array, "layer y x"],
         total_vorticity: Float[Array, "layer y x"],
     ) -> Float[Array, "layer y x"]:
-        """−J(ψₖ, qₖ + βy), with the scheme of the model."""
+        """−J(ψₖ, qₖ + βy), with the scheme of the model.
+
+        With maps it is −(f₀/f) [J(ψₖ, ζₖ) − Σⱼ Sₖⱼ J(ψₖ, ψⱼ)] − J(ψₖ, f), where
+        S = f² A is the stretching of the place: its slope is no gradient of vorticity.
+        The scheme carries ζ + f − f₀ and s = Σⱼ Aₖⱼ ψⱼ, so what it damps of the
+        stretching is what it damps without maps.
+        """
+        if self._fixed_maps is None:
+            return self._carried(streamfunction, total_vorticity)
+        factor = self._fixed_maps.speed_factor
+        # f² c̄² / c² over f₀², the external mode apart: η / H of its s is too small to
+        # matter, so it stays in q
+        local = self._on_edges(self._fixed_maps.thickness_factor[-1] / factor**2)
+        stretched = self._on_edges(self._internal_stretching(streamfunction))
+        relative = total_vorticity + local * stretched
+
+        def planetary(psi: Float[Array, "y x"]) -> Float[Array, "y x"]:
+            return (1.0 - factor) * arakawa_jacobian(psi, self.beta_y, self.grid)
+
+        return (
+            self._carried(streamfunction, relative)
+            - local * self._carried(streamfunction, stretched)
+            - jax.vmap(planetary)(streamfunction)
+        )
+
+    def _carried(
+        self,
+        streamfunction: Float[Array, "layer y x"],
+        tracer: Float[Array, "layer y x"],
+    ) -> Float[Array, "layer y x"]:
+        """−u · ∇c of a field c, with the scheme of the model: u is f₀/f times ∇⊥ψ."""
         if self.scheme is None:
-            return -arakawa_jacobian(streamfunction, total_vorticity, self.grid)
-        return self._flux_form(streamfunction, total_vorticity, self.scheme)
+            carried = -arakawa_jacobian(streamfunction, tracer, self.grid)
+        else:
+            carried = self._flux_form(streamfunction, tracer, self.scheme)
+        return (
+            carried
+            if self._fixed_maps is None
+            else self._fixed_maps.speed_factor * carried
+        )
+
+    def _on_edges(
+        self, field: Float[Array, "*layer y x"]
+    ) -> Float[Array, "*layer y x"]:
+        """What a part of q is on the edges, where q is that of ψ on the walls."""
+        return field
+
+    def _internal_stretching(
+        self, streamfunction: Float[Array, "layer y x"]
+    ) -> Float[Array, "layer y x"]:
+        """f₀² A ψ of the internal modes alone, or of the only mode of one layer."""
+        return self._stretching(self._fixed_maps.stretching, streamfunction)
+
+    def _stretching(
+        self, lambdas: Float[Array, " mode"], psi: Float[Array, "layer y x"]
+    ) -> Float[Array, "layer y x"]:
+        """C_ml Λ C_lm ψ, with one number of Λ per mode."""
+        amplitudes = einx.multiply(
+            "mode, mode y x -> mode y x", lambdas, self.modal.to_modal(psi)
+        )
+        return self.modal.to_layer(amplitudes)
+
+    def _screened(self, psi: Float[Array, "layer y x"]) -> Float[Array, "layer y x"]:
+        """f₀² A ψ, what the interfaces take from the vorticity, or f² A ψ with maps."""
+        if self._fixed_maps is not None:
+            modes = self.modal.to_modal(psi)
+            return self.modal.to_layer(self._fixed_maps.screening * modes)
+        # f₀² A ψ = f₀² C_ml Λ C_lm ψ
+        return self._stretching(self.helmholtz_lambdas, psi)
 
     def _total_vorticity(
         self, q: Float[Array, "layer y x"]
@@ -547,9 +647,14 @@ class BaroclinicQG(SumOfTerms):
 
     @property
     def wind(self) -> ForcingTerm:
-        """The wind on the top layer, τ₀ F / H₁."""
+        """The wind on the top layer, τ₀ F / H₁, times f / f₀ with maps.
+
+        The vorticity of the current is f₀/f times ∇²ψ, which the state holds.
+        """
         # τ₀ F / H₁
         curl = self.params.wind_amplitude * self.wind_forcing / self.strat.H[0]
+        if self._fixed_maps is not None:
+            curl = curl / self._fixed_maps.speed_factor
         forcing = ConstantForcing(curl)
         return ForcingTerm(forcing, place=add_to("potential_vorticity", layer=0))
 
@@ -613,13 +718,7 @@ class BaroclinicQG(SumOfTerms):
         coast adds its ζ on the nodes of the coast.
         """
         # −f₀² λₘ ψ̃ₘ, from ψ on the walls
-        on_the_walls = self.modal.to_layer(
-            einx.multiply(
-                "mode, mode y x -> mode y x",
-                -self.helmholtz_lambdas,
-                self.modal.to_modal(self.waters.on_the_shore(streamfunction)),
-            )
-        )
+        on_the_walls = -self._screened(self.waters.on_the_shore(streamfunction))
         free = self.waters.area == 1.0
         # ζ of the friction along the coast
         rubbed = self._slip_vorticity(streamfunction)
@@ -648,6 +747,10 @@ class BaroclinicQG(SumOfTerms):
         zonal_velocity, meridional_velocity = geostrophic_velocity(
             streamfunction, self.ops
         )
+        if self._fixed_maps is not None:
+            # f of the node south or west of the face, half a cell away
+            zonal_velocity = self._fixed_maps.speed_factor * zonal_velocity
+            meridional_velocity = self._fixed_maps.speed_factor * meridional_velocity
         # ∫ ½ (uₖ² + vₖ²) dA over all the faces, those by the walls too
         kinetic_energy = sum_kinetic_energy(
             zonal_velocity, meridional_velocity, self.grid, interior=False
@@ -671,6 +774,75 @@ class BaroclinicQG(SumOfTerms):
             relative_vorticity=relative_vorticity,
             rossby_radii=self.modal.rossby_radii,
         )
+
+    def with_maps(
+        self,
+        *,
+        coriolis_parameter: Float[ArrayLike, " #y"] | None = None,
+        wave_speed: Float[ArrayLike, "#y #x"] | None = None,
+    ) -> Self:
+        """The model with an f, a stratification or both that vary over the box.
+
+        It solves, with f₀ ψ the pressure over the density and u = (f₀/f) ∇⊥ψ,
+
+            ∂ₜqₖ = −(f₀/f) [J(ψₖ, ζₖ) − Σⱼ Sₖⱼ J(ψₖ, ψⱼ)] − J(ψₖ, f) + (f/f₀) τ₀ F / H₁
+                   + friction,        q = ζ − S ψ,   ζ = ∇²ψ,   S = f² A,
+
+        with f(y) and A(x, y) those of each place. The maps change over a thousand
+        kilometres and an eddy over a hundred, so their slopes are left out (Deremble et
+        al. 2023), but for that of f in J(ψ, f). Energy is then kept only as far as
+        those slopes are small.
+
+        The state still holds qₖ, and that of a flow is another with other maps: make
+        it from ψ. The inversion is a multigrid solve per mode, built for the maps, so
+        the maps are constants of the model, and so are f₀, β and the speeds of the
+        modes: their gradients are zero.
+
+        Args:
+            coriolis_parameter: f (1/s) on each row of nodes, y = j Δy. Its slope takes
+                the place of β. ``None`` keeps f₀ + β (y − y₀) in J(ψ, f) alone.
+            wave_speed: c (m/s) of the first internal mode, a number or one value per
+                node. The other internal modes keep their ratio to it. ``None`` is that
+                of the stratification of the model, and where it is zero or NaN, on
+                land, the nearest known value serves.
+
+        Raises:
+            ConfigurationError: If the model has a ``seabed`` or maps already, or is of
+                another class, a cell is more than twice as long as wide, a map has
+                another shape than the grid, f changes its sign, or c is not positive on
+                water.
+
+        Examples:
+            A deformation radius that shrinks to the north, as f grows and c falls:
+
+            >>> import jax.numpy as jnp
+            >>> from sesmax_ocean.qg import BaroclinicQG, BaroclinicQGState
+            >>> f = jnp.linspace(6e-5, 1.2e-4, 18)
+            >>> c = jnp.broadcast_to(jnp.linspace(3.0, 2.0, 18)[:, None], (18, 18))
+            >>> model = BaroclinicQG.create(nx=16, ny=16, wind_amplitude=1e-9)
+            >>> model = model.with_maps(coriolis_parameter=f, wave_speed=c)
+            >>> rest = BaroclinicQGState(potential_vorticity=jnp.zeros((3, 18, 18)))
+            >>> model.vector_field(0.0, rest).potential_vorticity.shape
+            (3, 18, 18)
+        """
+        if type(self) is not BaroclinicQG:
+            raise ConfigurationError(
+                f"maps are for a BaroclinicQG, not a {type(self).__name__}: give it a "
+                "model that has them"
+            )
+        if self.seabed is not None:
+            raise ConfigurationError("a seabed does not go with maps of f or c")
+        if self.maps is not None:
+            raise ConfigurationError("the model has maps: give both in one call")
+        plain = paramax.unwrap(self)
+        maps = SlowMaps.on(plain, coriolis_parameter, wave_speed)
+        model = dataclasses.replace(self, maps=maps)
+        if self.walls is None:
+            return model
+        # hₘ − 1 is zero on the walls, and (∇² − 1/L_d²) (hₘ − 1) = 1/L_d²
+        homogeneous = 1.0 + eqx.filter_jit(maps.streamfunction)(maps.screening)
+        walls = WallSolution(homogeneous, self.walls.lambdas)
+        return dataclasses.replace(model, walls=walls)
 
     @staticmethod
     def from_nondimensional(
