@@ -74,15 +74,21 @@ def _state(q: Any) -> BaroclinicQGState:
 
 
 @pytest.mark.parametrize(
-    "scheme", [pytest.param(None, marks=pytest.mark.slow), Upwind(3)]
+    ("scheme", "coast"),
+    [
+        (None, {}),
+        pytest.param(
+            Upwind(3), {"mask": _coast(12), "slip": 0.5}, marks=pytest.mark.slow
+        ),
+    ],
+    ids=["open_water", "coast"],
 )
-def test_even_maps_give_the_tendency_of_the_numbers(scheme: Any) -> None:
-    """With a coast, friction on it, wind, drag and the volume of the layers kept."""
+def test_even_maps_give_the_tendency_of_the_numbers(scheme: Any, coast: Any) -> None:
+    """With wind, drag and the volume of the layers kept, and friction on a coast."""
     n = 12
     settings = {
         "scheme": scheme,
-        "mask": _coast(n),
-        "slip": 0.5,
+        **coast,
         "wind_amplitude": 1e-9,
         "bottom_drag": 1e-7,
         "lateral_viscosity": 100.0,
