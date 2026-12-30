@@ -46,7 +46,8 @@ class OpenBaroclinicQG(BaroclinicQG):
     A ``deep_current`` U_b, the same in every layer and place, carries the eddies
     beside ψ and adds −U_b · ∇(qᵣ + q′). It tilts no interface, so it makes no gradient
     of q that would hold them back, as the shear of ψ does. It is steady, and what
-    balances its own β V_b is left out with it.
+    balances its own β V_b is left out with it. Over a sea floor it makes vorticity,
+    −U_b · ∇(f₀ b / H_K) in the bottom layer, also in a sea at rest.
 
     Attributes:
         reference_streamfunction: ψᵣ of each layer (m²/s), at the nodes of ψ.

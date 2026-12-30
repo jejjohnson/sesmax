@@ -19,6 +19,7 @@ import einx
 import equinox as eqx
 import jax.numpy as jnp
 import numpy as np
+import paramax
 from gridax import (
     CartesianCGrid2D,
     CField,
@@ -898,10 +899,10 @@ class BaroclinicQG(SumOfTerms):
         Raises:
             ConfigurationError: If ``num_layers``, ``H``, and ``g_prime`` have
                 inconsistent lengths (when ``stratification`` is None), or a mask
-                with land inside the walls, ``keep_volume`` or ``sine_matrices``
-                comes with another ``poisson_bc`` than ``"dst"``, or ``slip`` is not
-                between 0 and 1, or ``seabed`` has another shape than the grid or
-                rises above the bottom layer.
+                with land inside the walls, ``keep_volume``, ``sine_matrices`` or a
+                ``slip`` comes with another ``poisson_bc`` than ``"dst"``, or ``slip``
+                is not between 0 and 1, or ``seabed`` has another shape than the grid
+                or rises above the bottom layer.
 
         Examples:
             >>> from sesmax_ocean.qg import BaroclinicQG
@@ -949,8 +950,15 @@ class BaroclinicQG(SumOfTerms):
                 f"sine_matrices needs poisson_bc='dst', not {poisson_bc!r}"
             )
 
-        if slip is not None and not 0.0 <= slip <= 1.0:
-            raise ConfigurationError(f"slip is between 0 and 1, not {slip}")
+        if slip is not None:
+            if poisson_bc != "dst":
+                raise ConfigurationError(
+                    f"slip needs poisson_bc='dst', not {poisson_bc!r}"
+                )
+            # a constrained parameter comes wrapped
+            share = float(paramax.unwrap(slip))
+            if not 0.0 <= share <= 1.0:
+                raise ConfigurationError(f"slip is between 0 and 1, not {share}")
 
         if seabed is not None:
             seabed = jnp.asarray(seabed, dtype=float)

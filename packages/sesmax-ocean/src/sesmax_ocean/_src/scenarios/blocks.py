@@ -13,10 +13,10 @@ from typing import Any
 import equinox as eqx
 import jax.numpy as jnp
 import numpy as np
-from gridax import interpolate
+from functax.filter import gaussian_filter
+from gridax import avg_xfwd_yfwd_2d, interpolate
 from gridax.schemes import TVD, WENO, Scheme, Upwind
 from jaxtyping import Array, Float
-from scipy import ndimage
 
 from sesmax_ocean._src.errors import (
     ConfigurationError,
@@ -274,6 +274,20 @@ def refuse_unread(name: str, scenario: Scenario, *, seabed: bool) -> None:
         )
 
 
+def _inside(name: str, scenario: Scenario, key: str) -> np.ndarray:
+    """A field of the geometry on the cells, without a ghost ring."""
+    field = np.asarray(getattr(scenario.geometry, key), dtype=float)
+    ringed = has_ghosts(f"{name}: geometry.{key}", field.shape, scenario)
+    return field[1:-1, 1:-1] if ringed else field
+
+
+def _water(name: str, scenario: Scenario) -> np.ndarray:
+    """Whether each cell is water."""
+    if scenario.geometry.mask is None:
+        return np.full(scenario.geometry.cells, True)
+    return _inside(name, scenario, "mask") > 0.5
+
+
 def seabed_height(name: str, scenario: Scenario, reference: float) -> np.ndarray:
     """b = H − d, the height of the seabed of a scenario on its interior cells (m).
 
@@ -304,16 +318,8 @@ def seabed_height(name: str, scenario: Scenario, reference: float) -> np.ndarray
         >>> seabed_height("demo", Scenario("box", channel), 4000.0).tolist()
         [[0.0, 3900.0, 0.0]]
     """
-    geometry = scenario.geometry
-    ny, nx = geometry.cells
-
-    def inside(key: str) -> np.ndarray:
-        field = np.asarray(getattr(geometry, key), dtype=float)
-        ringed = has_ghosts(f"{name}: geometry.{key}", field.shape, scenario)
-        return field[1:-1, 1:-1] if ringed else field
-
-    depth = inside("bathymetry")
-    wet = np.full((ny, nx), True) if geometry.mask is None else inside("mask") > 0.5
+    depth = _inside(name, scenario, "bathymetry")
+    wet = _water(name, scenario)
     if not (depth[wet] > 0.0).all():
         raise GeometryError(f"{name}: geometry.bathymetry is not positive on water")
     return np.where(wet, reference - depth, 0.0)
@@ -370,27 +376,27 @@ def seabed_of_the_bottom_layer(
     geometry = scenario.geometry
     ny, nx = geometry.cells
     height = np.minimum(seabed_height(name, scenario, sum(H)), H[-1])
-    water = np.ones((ny, nx))
-    if geometry.mask is not None:
-        mask = np.asarray(geometry.mask, dtype=float)
-        water = 1.0 * ((mask if mask.shape == (ny, nx) else mask[1:-1, 1:-1]) > 0.5)
+    water = _water(name, scenario)
     # the box of the model has checked them
     assert geometry.Lx is not None and geometry.Ly is not None
     # the standard deviation of a Gaussian of that width, in cells
     width = smoothing / math.sqrt(8.0 * math.log(2.0))
     sigma = (width * ny / geometry.Ly, width * nx / geometry.Lx)
+    if smoothing > 0.0:
+        # NaN on the land that no water is near
+        height = gaussian_filter(height, sigma, boundary="nearest", mask=water)
+        water = np.isfinite(height)
 
-    def blurred(field: np.ndarray) -> np.ndarray:
-        return ndimage.gaussian_filter(field, sigma, mode="nearest")
+    def on_the_nodes(cells: np.ndarray) -> np.ndarray:
+        # the mean of the four cells around a node
+        return np.asarray(avg_xfwd_yfwd_2d(np.pad(cells, 2, mode="edge")))
 
-    weight = blurred(water)
-    # far inside a continent no water is near, and nothing reads the floor there
-    smooth = np.divide(
-        blurred(height * water), weight, out=np.zeros((ny, nx)), where=weight > 1e-12
-    )
-    # the mean of the four cells around a node
-    cells = np.pad(smooth, ((1, 2), (1, 2)), mode="edge")
-    return (cells[:-1, :-1] + cells[1:, :-1] + cells[:-1, 1:] + cells[1:, 1:]) / 4.0
+    # over the cells that have a floor, so that land makes no step beside a coast
+    share = on_the_nodes(1.0 * water)
+    total = on_the_nodes(np.where(water, height, 0.0))
+    floor = np.divide(total, share, out=np.zeros_like(total), where=share > 0.0)
+    # the rounding of a mean can lift a shelf above the layer
+    return np.minimum(floor, H[-1])
 
 
 def over_the_seabed(model: Any, scenario: Scenario, depth: float) -> Any:

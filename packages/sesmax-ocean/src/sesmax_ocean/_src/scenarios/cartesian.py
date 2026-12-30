@@ -379,7 +379,12 @@ def _multilayer_qg(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, 
     )
     # a real floor is too steep for QG, so the run says how far to smooth it
     smoothing = params.pop("seabed_smoothing", None)
-    has_floor = smoothing is not None and scenario.geometry.bathymetry is not None
+    has_floor = smoothing is not None
+    if has_floor and scenario.geometry.bathymetry is None:
+        raise ConfigurationError(
+            f"{name}: model.params.seabed_smoothing smooths a geometry.bathymetry, and "
+            f"the scenario {scenario.name!r} has none"
+        )
     box = _box(name, scenario, reference=sum(H) if has_floor else None)
     if has_floor:
         box["seabed"] = seabed_of_the_bottom_layer(

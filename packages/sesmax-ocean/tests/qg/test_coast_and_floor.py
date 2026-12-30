@@ -9,6 +9,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+from gauss_flows_maps.reparam import Reparametrised
 from gridax import Mask2D
 
 from sesmax_ocean.errors import ConfigurationError
@@ -178,6 +179,7 @@ def test_an_open_box_has_the_floor_and_no_slip() -> None:
     ("settings", "message"),
     [
         ({"slip": 1.2}, "between 0 and 1"),
+        ({"slip": 0.0, "poisson_bc": "dct", "keep_volume": False}, "needs poisson_bc"),
         ({"seabed": np.zeros((3, 3))}, "seabed has the shape"),
         ({"seabed": np.full((N + 2, N + 2), 3000.0)}, "above the bottom layer"),
     ],
@@ -187,38 +189,68 @@ def test_settings_that_make_no_sense(settings: dict, message: str) -> None:
         _create(**settings)
 
 
+def test_a_constrained_slip_is_read_unwrapped() -> None:
+    share = Reparametrised("sigmoid", lower=0.0, upper=1.0).parameter(0.6)
+    bounded, plain = _create(slip=share), _create(slip=0.6)
+    state = _random(plain)
+    np.testing.assert_allclose(_rate(bounded, state), _rate(plain, state), rtol=1e-9)
+
+
 def _spec(**params: float) -> dict[str, Any]:
     strat = {"H": [1000.0, 3000.0], "g_prime": [9.81, 0.025]}
     return {"name": "multilayer_qg", "stratification": strat, "params": params}
 
 
-def test_a_scenario_gives_its_floor_when_the_run_smooths_it() -> None:
-    """Land does not raise the floor beside it, and a shelf stops at the layer's top."""
-    depth, wet = np.full((8, 10), 3800.0), np.ones((8, 10))
-    depth[:, 8] = 200.0
-    depth[:, 0], wet[:, 0] = 0.0, 0.0
+def _basin(shelf: slice, depth: float = 3800.0) -> Scenario:
+    """A box of 40 x 40 cells of 50 km, with three columns of land and a shelf."""
+    depths, wet = np.full((40, 40), depth), np.ones((40, 40))
+    depths[:, shelf] = 200.0
+    depths[:, :3], wet[:, :3] = 0.0, 0.0
     box = Geometry(
         kind="rectangular",
-        nx=10,
-        ny=8,
-        Lx=5e5,
-        Ly=4e5,
+        nx=40,
+        ny=40,
+        Lx=2e6,
+        Ly=2e6,
         mask=jnp.asarray(wet),
-        bathymetry=jnp.asarray(depth),
+        bathymetry=jnp.asarray(depths),
     )
-    scenario = Scenario("box", box)
+    return Scenario("box", box)
+
+
+def test_a_scenario_gives_its_floor_when_the_run_smooths_it() -> None:
+    """A shelf stops at the top of the bottom layer."""
+    scenario, build = _basin(slice(30, 40)), get_model("multilayer_qg").build
     with pytest.raises(NotImplementedError, match="seabed_smoothing"):
-        get_model("multilayer_qg").build(scenario, _spec(slip=0.6))
-    model, _ = get_model("multilayer_qg").build(
-        scenario, _spec(slip=0.6, seabed_smoothing=0.0)
-    )
+        build(scenario, _spec(slip=0.6))
+    model, _ = build(scenario, _spec(slip=0.6, seabed_smoothing=0.0))
     floor = np.asarray(model.seabed)
     assert float(model.params.slip) == pytest.approx(0.6)
     # node i lies between the cells i − 1 and i of the interior
-    np.testing.assert_allclose(floor[4, 3:8], 200.0)
-    np.testing.assert_allclose(floor[4, 8:10], (200.0 + 3000.0) / 2)
-    smooth, _ = get_model("multilayer_qg").build(
-        scenario, _spec(seabed_smoothing=1.5e5)
-    )
-    assert 200.0 < float(smooth.seabed[4, 8]) < 1600.0
-    np.testing.assert_allclose(np.asarray(smooth.seabed)[4, 0:2], 200.0, atol=1.0)
+    np.testing.assert_allclose(floor[4, 3:30], 200.0)
+    np.testing.assert_allclose(floor[4, 30], (200.0 + 3000.0) / 2)
+    np.testing.assert_allclose(floor[4, 31:], 3000.0)
+    smooth, _ = build(scenario, _spec(seabed_smoothing=1.5e5))
+    assert 200.0 < float(smooth.seabed[4, 29]) < 1600.0
+
+
+@pytest.mark.parametrize("smoothing", [0.0, 1e4, 1.5e5])
+def test_land_makes_no_step_in_the_floor_beside_a_coast(smoothing: float) -> None:
+    build = get_model("multilayer_qg").build
+    model, _ = build(_basin(slice(0, 0)), _spec(seabed_smoothing=smoothing))
+    np.testing.assert_allclose(np.asarray(model.seabed)[:, 3:], 200.0)
+
+
+def test_a_wide_shelf_stays_inside_the_bottom_layer() -> None:
+    """The mean of many cells at the top of the layer rounds to a little above it."""
+    build = get_model("multilayer_qg").build
+    model, _ = build(_basin(slice(3, 25)), _spec(seabed_smoothing=2e5))
+    assert float(model.seabed.max()) == 3000.0
+
+
+def test_there_is_no_floor_to_smooth_without_a_bathymetry() -> None:
+    box = Geometry(kind="rectangular", nx=8, ny=8, Lx=4e5, Ly=4e5)
+    with pytest.raises(ConfigurationError, match="has none"):
+        get_model("multilayer_qg").build(
+            Scenario("box", box), _spec(seabed_smoothing=1e5)
+        )
