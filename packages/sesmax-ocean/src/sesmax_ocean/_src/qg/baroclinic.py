@@ -474,7 +474,17 @@ class BaroclinicQG(SumOfTerms):
         total_vorticity: Float[Array, "layer y x"],
         scheme: Scheme,
     ) -> Float[Array, "layer y x"]:
-        """−∇·(uₖ (qₖ + βy)), with the face values of ``scheme``.
+        """−∇·(uₖ (qₖ + βy)), with the face values of ``scheme``."""
+        fluxes = self._face_fluxes(streamfunction, total_vorticity, scheme)
+        return -divergence(*fluxes, self.grid)
+
+    def _face_fluxes(
+        self,
+        streamfunction: Float[Array, "layer y x"],
+        total_vorticity: Float[Array, "layer y x"],
+        scheme: Scheme,
+    ) -> tuple[Float[Array, "layer y x"], Float[Array, "layer y x"]]:
+        """uₖ (qₖ + βy) and vₖ (qₖ + βy) on the faces between the nodes.
 
         A scheme reads several nodes to each side, and the array holds one behind a
         wall. ψ and q are odd about a free-slip wall and βy is linear, so a reflection
@@ -527,10 +537,13 @@ class BaroclinicQG(SumOfTerms):
         meridional_flux = flux(
             lambda q: reconstruct(q, meridional, wider, axis="y", scheme=scheme), "y"
         )
-        # −∇·(uₖ (qₖ + βy))
-        tendency = -divergence(zonal_flux, meridional_flux, wider)
-        inside = tendency[..., width + 1 : -width, width + 1 : -width]
-        return embed(inside, self.grid)
+        # back on the faces of the nodes 0 … N and the ghost
+        nodes = (
+            Ellipsis,
+            slice(width, width + self.grid.Ny),
+            slice(width, width + self.grid.Nx),
+        )
+        return zonal_flux[nodes], meridional_flux[nodes]
 
     @property
     def wind(self) -> ForcingTerm:

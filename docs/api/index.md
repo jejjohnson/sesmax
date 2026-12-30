@@ -63,7 +63,7 @@ The [capability index](capabilities.md) lists every public name on one page, wit
 
 | Page | Contents |
 |---|---|
-| [QG models](ocean_qg.md) | `BarotropicQG`, `BarotropicMeshQG`, `BaroclinicQG`, `BaroclinicMeshQG`, with their state, parameter, constant and diagnostic classes; `OpenBaroclinicQG`, around a flow that crosses the edges; `PeriodicBaroclinicQG`, in a box that wraps around, on a sheared current; `SeaLevelQG`, which steps the sea level in blocks between maps; `ReparameterizedQG` and its diagnostics |
+| [QG models](ocean_qg.md) | `BarotropicQG`, `BarotropicMeshQG`, `BaroclinicQG`, `BaroclinicMeshQG`, with their state, parameter, constant and diagnostic classes; `BackscatterQG`, which gives the eddies back the energy that the numerics take; `OpenBaroclinicQG`, around a flow that crosses the edges; `PeriodicBaroclinicQG`, in a box that wraps around, on a sheared current; `SeaLevelQG`, which steps the sea level in blocks between maps; `ReparameterizedQG` and its diagnostics |
 | [Shallow-water models](ocean_swm.md) | `NonlinearShallowWater2D`, `MultilayerShallowWater2D`, with their state, parameter, constant and diagnostic classes |
 | [Models on the sphere](ocean_spherical.md) | `SphericalSWM`, `SphericalQG`, with their state, parameter, constant and diagnostic classes |
 | [Models as sums of terms](ocean_terms.md) | `LateralViscosity`, `BottomDrag`, `VorticityDrag` |

@@ -128,6 +128,8 @@ def _on_a_grid(model: Any, state: State, geometry: Geometry) -> _Parts:
     if hasattr(state, "potential_vorticity"):
         # the models on a plane have it on the corners, where their walls are nodes
         points = {"potential_vorticity": "T" if on_sphere else "X"}
+        if hasattr(state, "eddy_energy"):
+            points["eddy_energy"] = "X"
     else:
         points = points_of(state)
     swm = getattr(model, "swm", model)

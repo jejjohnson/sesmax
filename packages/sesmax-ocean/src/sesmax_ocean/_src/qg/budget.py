@@ -12,6 +12,7 @@ from jaxtyping import Array, Float, Int, PyTree
 
 from sesmax_core.fields import values
 from sesmax_ocean._src.errors import ConfigurationError
+from sesmax_ocean._src.qg.backscatter import BackscatterQG
 from sesmax_ocean._src.qg.baroclinic import BaroclinicQG
 from sesmax_ocean._src.qg.open_edges import OpenBaroclinicQG
 
@@ -98,7 +99,8 @@ def spectral_energy_budget(model: BaroclinicQG, state: PyTree) -> EnergyBudget:
     beyond Arakawa's Jacobian, of which the three advective terms are then the
     parts. It is mostly the damping at the grid scale. A sea floor adds ``seabed``,
     −J(ψ, f₀ b / H_K) in the bottom layer, and a coast with a ``slip`` adds
-    ``coast_friction``, the vorticity it makes as the flow carries it.
+    ``coast_friction``, the vorticity it makes as the flow carries it. The negative
+    viscosity of a `BackscatterQG` is ``backscatter``.
 
     pyqg's potential energy generation by a mean shear has no counterpart: the
     model has no imposed mean flow. ``residual`` is what the named terms leave
@@ -198,6 +200,11 @@ def spectral_energy_budget(model: BaroclinicQG, state: PyTree) -> EnergyBudget:
         # what the scheme adds to −J(ψ, q + βy)
         terms["scheme"] = advected - advection(
             model._total_vorticity(potential_vorticity)
+        )
+    if isinstance(model, BackscatterQG):
+        store = values(state.eddy_energy)
+        terms["backscatter"], _ = model._return(
+            store * model._water(store), streamfunction
         )
     tendency = values(model.vector_field(0.0, state).potential_vorticity)
 

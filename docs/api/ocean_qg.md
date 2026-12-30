@@ -38,6 +38,44 @@ $$
 
 QG takes $b$ to be small against $H_K$. A real floor is not, so smooth it: in a run spec `model.params.seabed_smoothing`, a width in metres, cuts the bathymetry of a basin at the top of the bottom layer and smooths it over the water. Without that key a basin with a bathymetry is refused, as before. A model with [open edges](#open-edges) takes a sea floor and no `slip`. The models on a mesh, on the sphere and of one barotropic layer have neither.
 
+## Backscatter
+
+A grid that only just resolves the eddies damps them. The upwinded scheme and the viscosity take energy at the grid scale, and the real ocean returns most of that energy to larger scales. `BackscatterQG.around(model)` is a `BaroclinicQG` that keeps the energy in a store $e$ (m²/s², per unit mass of the column) and gives it back through a negative viscosity, after [Jansen et al. (2015)](https://doi.org/10.1016/j.ocemod.2015.07.015):
+
+$$
+\partial_t q_k = \dots + \nabla^2 G \left( \nu\, G \nabla^2 \psi_k \right),
+\qquad
+\nu = -c\, \Delta \frac{2e}{\sqrt{2e + \varepsilon^2}} ,
+$$
+
+$$
+\partial_t e = S(\dot e_{\text{loss}}) + \nu \sum_k \frac{H_k}{H} \left( G \nabla^2 \psi_k \right)^2 - r e - \nabla \cdot \left( \bar{\mathbf{u}} e - K \nabla e \right) .
+$$
+
+$G$ averages over about a cell, so nothing returns to the grid scale itself, and $S$ averages the loss over a `reach` of 100 km with the same sum. Without it the store goes below zero in places, because the loss at one node also holds the error of the scheme in moving energy from node to node, and the flow gets back more than it lost.
+
+```python
+model = BackscatterQG.around(BaroclinicQG.create(nx=160, ny=160, slip=0.6))
+state = model.state_of(q)  # the PV of a run without it, and an empty store
+model.eddy_budget(state)  # "loss", "return", "decay" and "transport", at the nodes
+```
+
+The loss comes from the fluxes that act on the PV, so the energy of the flow and that of the store together change by the wind, the drag and the decay $r e$ alone. The tests hold that to 1e-13 of the loss, with coasts, a `slip` and either advection. The step costs about a fifth more. `efficiency`, `decay` and `spreading` are leaves that a fit can estimate.
+
+Kinetic energy of a three-layer double gyre in a box of 2560 km (cm²/s², top to bottom, mean of months 7 to 24 from one state; deformation radii 41 and 26 km):
+
+| Run | Layer 1 | Layer 2 | Layer 3 |
+|---|---|---|---|
+| 8 km | 633 | 204 | 159 |
+| 16 km | 548 | 168 | 127 |
+| 16 km, `BackscatterQG`, store lost in 58 days (`decay=2e-7`) | 679 | 257 | 206 |
+| 16 km, store lost in 12 days (`1e-6`) | 645 | 233 | 186 |
+| 16 km, store lost in 4 days (`3e-6`, the default) | 638 | 219 | 168 |
+
+The `decay` is the one coefficient chosen on this gyre; the others were not tuned. With a slow decay the bottom layer gets too much energy, because one viscosity acts on all the layers.
+
+It suits a spacing below the deformation radius. It cannot make eddies that the grid does not hold. It is for closed boxes: a model with [open edges](#open-edges) is refused, and so are the other QG models. For layered shallow water see `MultilayerShallowWater2D.with_eddies`, whose store is not yet given back.
+
 ## Open edges
 
 `OpenBaroclinicQG.around(model, streamfunction)` opens the box of a `BaroclinicQG` to a flow that crosses its edges, such as the ocean of one real day. It writes $\psi = \psi_r + \psi'$ and $q = q_r + q'$ around that reference flow and steps $q'$ with the full advection. $\psi'$ is zero on the edges and the coasts, so the inversion of the closed box serves unchanged, and the current enters and leaves where it did in the reference for the whole run. `balanced` adds a steady tendency that holds a mean flow in place, and `edge_rate` damps $q'$ in a rim along the edges.
@@ -184,7 +222,7 @@ An image has errors that are alike over many pixels. Thin it or raise its `std`,
 
 ## The spectral energy budget
 
-`spectral_energy_budget(model, state)` splits the energy of a layered QG state, `E = -(1/2) Σₖ (Hₖ/H) ∫ (ψₖ - ψₖ(wall)) qₖ dA`, over rings of wavenumber, and says how fast each term of the tendency changes each ring: the kinetic and potential energy carried across scales by the Jacobian, the Rossby waves, the wind, the bottom drag and the lateral viscosity. With a `scheme` there is one more term, what that scheme does beyond Arakawa's Jacobian. A sea floor and a coast with a `slip` add one each. The basin has walls, so the transform is the sine transform on which the PV inversion works (DST-I, `gridax.solvers.dstn`), not the periodic Fourier transform of pyqg or of diagnostix's spectra.
+`spectral_energy_budget(model, state)` splits the energy of a layered QG state, `E = -(1/2) Σₖ (Hₖ/H) ∫ (ψₖ - ψₖ(wall)) qₖ dA`, over rings of wavenumber, and says how fast each term of the tendency changes each ring: the kinetic and potential energy carried across scales by the Jacobian, the Rossby waves, the wind, the bottom drag and the lateral viscosity. With a `scheme` there is one more term, what that scheme does beyond Arakawa's Jacobian. A sea floor, a coast with a `slip` and the return of a `BackscatterQG` add one each. The basin has walls, so the transform is the sine transform on which the PV inversion works (DST-I, `gridax.solvers.dstn`), not the periodic Fourier transform of pyqg or of diagnostix's spectra.
 
 `residual` is the rate from the model's whole tendency minus the sum of the named terms. It is round-off, measured at 5e-16 of the largest term of a ring on a random two-layer state, and the tests bound it at 1e-14. `imbalance` is the net rate over the sum of the terms' magnitudes; how small it must be for a run to count as equilibrated has not been measured yet, so no threshold is set.
 
