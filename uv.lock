@@ -2961,7 +2961,7 @@ requires-dist = [
     { name = "pipekit-cycle", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-cycle&rev=pipekit-ops-v0.4.2" },
     { name = "pipekit-jax", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-jax&rev=pipekit-ops-v0.4.2" },
     { name = "pipekit-ops", git = "https://github.com/jejjohnson/pipekit.git?subdirectory=packages%2Fpipekit-ops&rev=pipekit-ops-v0.4.2" },
-    { name = "systemax", git = "https://github.com/jejjohnson/systemax?rev=v0.1.1" },
+    { name = "systemax", git = "https://github.com/jejjohnson/systemax?rev=v0.1.2" },
     { name = "vardax", marker = "extra == 'da'", git = "https://github.com/jejjohnson/vardax?rev=v0.5.2" },
     { name = "xarray", marker = "extra == 'xarray'", specifier = ">=2026.4.0" },
     { name = "zarr", marker = "extra == 'xarray'", specifier = ">=3.1.6" },
@@ -3129,6 +3129,7 @@ dependencies = [
     { name = "paramax" },
     { name = "scipy" },
     { name = "sesmax-core" },
+    { name = "systemax" },
 ]
 
 [package.optional-dependencies]
@@ -3152,6 +3153,7 @@ requires-dist = [
     { name = "scipy", specifier = ">=1.14" },
     { name = "sesmax-core", editable = "packages/sesmax-core" },
     { name = "sesmax-core", extras = ["da"], marker = "extra == 'da'", editable = "packages/sesmax-core" },
+    { name = "systemax", git = "https://github.com/jejjohnson/systemax?rev=v0.1.2" },
     { name = "vardax", marker = "extra == 'da'", git = "https://github.com/jejjohnson/vardax?rev=v0.5.2" },
 ]
 provides-extras = ["da"]
@@ -3419,8 +3421,8 @@ wheels = [
 
 [[package]]
 name = "systemax"
-version = "0.1.1"
-source = { git = "https://github.com/jejjohnson/systemax?rev=v0.1.1#1ffa6068309727de537540076685e6976d8a188c" }
+version = "0.1.2"
+source = { git = "https://github.com/jejjohnson/systemax?rev=v0.1.2#eecb0a64b88ba8d29b47a5219b6b02edbd9b07e0" }
 dependencies = [
     { name = "diffrax" },
     { name = "equinox" },

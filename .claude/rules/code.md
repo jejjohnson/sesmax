@@ -39,6 +39,7 @@ Each foundation brings a rule. Breaking one runs fine on your example and fails 
 | Summing physics contributions by hand in a `vector_field` | `Term`, its `+` and `*` algebra, `TermModel` |
 | Lifting a forcing field onto a tendency component | `ForcingTerm`, `add_to`, `add_vector_to` |
 | A drag, a relaxation toward a reference, a harmonic or biharmonic diffusion, or a hyperviscosity in a tendency | `LinearDrag`, `QuadraticDrag`, `RayleighRelaxation`, `HarmonicDiffusion`, `BiharmonicDiffusion`, `Hyperviscosity` (`sesmax_param.parameterizations`), added to a `TermModel`'s terms |
+| The loss of a gas to an oxidant, such as methane to OH | `OxidantLoss` (`sesmax_param.parameterizations`); its rate laws are `systemax.rules.arrhenius` and `mass_action` |
 | A network in a tendency (a learned law of some fields from others) | `NeuralTendency` (`sesmax_param.parameterizations`); a learned drag rate per cell is `LinearDrag` with a field of coefficients |
 | An eddy viscosity of momentum (Smagorinsky, or a learned one) | `Smagorinsky`, `LearnedViscosity` (`sesmax_param.parameterizations`), over `gridax.stress_divergence` |
 | A thickness diffusion (Gent–McWilliams) of a layered model, an eddy energy, or a factor that fades a closure on a fine grid | `ThicknessDiffusion`, `EddyEnergy`, `SmoothResolution`, `StepResolution` (`sesmax_param.parameterizations`); `MultilayerShallowWater2D.with_eddies` builds the energy budget of a model |
