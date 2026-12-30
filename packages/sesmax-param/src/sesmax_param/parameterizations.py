@@ -2,7 +2,8 @@
 
 Drag, Rayleigh relaxation, diffusion, hyperviscosity, the eddy viscosities
 of momentum (Smagorinsky and a learned one), the thickness diffusion of a layered
-model, the budget of eddy energy that sets it, and a network's tendency, each a
+model, the budget of eddy energy that sets it, the loss of a gas to an oxidant,
+and a network's tendency, each a
 `Term` of the core whose coefficient is a leaf, so a model is a sum such as
 ``dynamics + wind + drag + diffusion`` and a law is replaced in one line.
 They replace the ``AbstractForcing`` operators of sesmax-core (sesmax#262):
@@ -16,6 +17,7 @@ All names are also importable from the top-level ``sesmax_param``.
 from __future__ import annotations
 
 from sesmax_param._src.parameterizations._base import Parameterization
+from sesmax_param._src.parameterizations.chemistry import OxidantLoss
 from sesmax_param._src.parameterizations.damping import (
     BiharmonicDiffusion,
     HarmonicDiffusion,
@@ -46,6 +48,7 @@ __all__ = [
     "LearnedViscosity",
     "LinearDrag",
     "NeuralTendency",
+    "OxidantLoss",
     "Parameterization",
     "QuadraticDrag",
     "RayleighRelaxation",

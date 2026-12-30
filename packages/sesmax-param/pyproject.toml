@@ -35,6 +35,8 @@ dependencies = [
     "gridax[jax,pipekit] @ git+https://github.com/jejjohnson/gridax@gridax-v0.4.10#subdirectory=packages/gridax",
     # The reference density the wind-stress operators default to.
     "geophysix @ git+https://github.com/jejjohnson/geophysix@v0.0.14",
+    # The rate laws of the loss terms, shared with the systems that need no grid.
+    "systemax @ git+https://github.com/jejjohnson/systemax@v0.1.2",
     # The Gaussian priors and the linear solves of the bases.
     # Every gaussx package at the one tag gaussx-linalg-v0.11.2.
     "gaussx-infer @ git+https://github.com/jejjohnson/gaussx@gaussx-linalg-v0.11.2#subdirectory=packages/gaussx-infer",

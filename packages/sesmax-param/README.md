@@ -89,6 +89,7 @@ Most of the numerics belongs to other libraries, and this package only composes 
 | `LearnedViscosity` | $`\nabla \cdot (2 \nu \mathbf{E})`$, $`\nu = \mathrm{softplus}(g(u, v; \boldsymbol{\theta}))`$ | weights of $`g`$ |
 | `ThicknessDiffusion` | $`\partial_t h_k = \nabla \cdot (\kappa \nabla \eta_k - \kappa \nabla \eta_{k+1})`$, $`\eta_k`$ the interface over layer $`k`$ | $`\kappa`$ |
 | `EddyEnergy` | $`\partial_t e`$ of the eddy energy, and the thickness diffusion with $`\kappa = K(e)`$ | $`c`$, $`c_d`$ |
+| `OxidantLoss` | $`-k(T) [X] q`$, $`k = A \exp(-E_a / (R T))`$ | $`A`$, $`E_a`$ |
 | `NeuralTendency` | $`g(\mathbf{x}; \boldsymbol{\theta})`$ | weights of $`g`$ |
 
 where $`\mathbf{E}`$ is the strain-rate tensor with its trace removed. Without a grid a term is pointwise, and on a C-grid it uses gridax's stencils, with a mask for the coast.
@@ -99,7 +100,7 @@ where $`\mathbf{E}`$ is the strain-rate tensor with its trace removed. Without a
 
 ## 📥 Install
 
-sesmax-param is not on PyPI; it is installed from this repository with [uv](https://docs.astral.sh/uv/). It needs Python 3.12 or newer and brings in `sesmax-core`, JAX, Equinox, paramax, functax, gridax, geophysix, gaussx-infer and lineax.
+sesmax-param is not on PyPI; it is installed from this repository with [uv](https://docs.astral.sh/uv/). It needs Python 3.12 or newer and brings in `sesmax-core`, JAX, Equinox, paramax, functax, gridax, geophysix, systemax, gaussx-infer and lineax.
 
 The libraries of the stack pin each other at different git tags, so a plain `pip install` or `uv pip install` of the git URL stops at a conflict (on gaussx today). In your project, name the sources and copy the `override-dependencies` list of the [workspace `pyproject.toml`](../../pyproject.toml), which holds one tag for each. The package depends on `sesmax-core`, which is in the same repository, so both are sources:
 
@@ -216,7 +217,7 @@ Every name below is public in the module named beside it, and importable from `s
 
 | Module | Symbols | Notes |
 |---|---|---|
-| `sesmax_param.parameterizations` | `Parameterization`, `LinearDrag`, `QuadraticDrag`, `RayleighRelaxation`, `HarmonicDiffusion`, `BiharmonicDiffusion`, `Hyperviscosity`, `Smagorinsky`, `LearnedViscosity`, `ThicknessDiffusion`, `EddyEnergy`, `NeuralTendency`, `ResolutionFunction`, `SmoothResolution`, `StepResolution`, `deformation_wavenumber` | Terms that read the state; the same numbers as the operators they replaced in `sesmax_core` |
+| `sesmax_param.parameterizations` | `Parameterization`, `LinearDrag`, `QuadraticDrag`, `RayleighRelaxation`, `HarmonicDiffusion`, `BiharmonicDiffusion`, `Hyperviscosity`, `Smagorinsky`, `LearnedViscosity`, `ThicknessDiffusion`, `EddyEnergy`, `OxidantLoss`, `NeuralTendency`, `ResolutionFunction`, `SmoothResolution`, `StepResolution`, `deformation_wavenumber` | Terms that read the state; the same numbers as the operators they replaced in `sesmax_core` |
 | `sesmax_param.basis` | `BasisForcing`, `VectorBasisForcing`, `TransformedForcing`, `SpatialBasis`, `VectorSpatialBasis`, `TemporalBasis`, `control_filter` | A forcing as coefficients times a fixed frame |
 | `sesmax_param.basis` | `ConstantInTime`, `FourierInTime`, `HatInTime`, `PiecewiseConstantInTime`, `GaussianWindowsInTime` | The temporal gates, with fixed frequencies, knots and windows |
 | `sesmax_param.basis` | `spatial_from_rbf`, `spatial_from_spherical_rbf`, `spatial_from_fourier`, `spatial_from_gabor`, `spatial_from_wavelet`, `spatial_from_eof`, `spatial_from_graph_laplacian`, `spatial_from_divfree`, `tile_in_time`, `matern_spectral_density` | Spatial dictionaries over functax's bases, a Matérn prior for the spectral ones, and the lift to a space-time frame |
@@ -251,7 +252,8 @@ sesmax-param is tier 1 of the [sesmax workspace](https://github.com/jejjohnson/s
 | Spatial bases of a forcing | [`functax`](https://github.com/jejjohnson/functax) |
 | Gaussian priors, scale operators and linear solves | [`gaussx-infer`](https://github.com/jejjohnson/gaussx) |
 | Constrained and wrapped leaves | [`paramax`](https://github.com/danielward27/paramax) |
-| Reference density of the wind-stress operators | [`geophysix`](https://github.com/jejjohnson/geophysix) |
+| Rate laws of the loss terms | [`systemax`](https://github.com/jejjohnson/systemax) |
+| Reference density of the wind-stress operators, and the gas constant | [`geophysix`](https://github.com/jejjohnson/geophysix) |
 | Weak-constraint 4D-Var (the `da` extra of the core) | [`vardax`](https://github.com/jejjohnson/vardax) |
 
 The ocean models of `sesmax-ocean` write their right-hand sides as sums of these terms, and `sesmax-experiment` builds the unknowns of an estimation problem from the same priors (`Gaussian`, `MaskedGaussian` and `OperatorGaussian`). Imports point down the tiers, and the package imports no component.

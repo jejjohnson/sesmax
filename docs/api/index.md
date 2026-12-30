@@ -56,7 +56,7 @@ The [capability index](capabilities.md) lists every public name on one page, wit
 | [Model error](param_error.md) | `ModelError`, `bias` |
 | [Model error in vardax](param_da.md) | `to_vardax`, `coloured` (needs vardax) |
 | [Multiscale](param_multiscale.md) | `residual` |
-| [Parameterizations](param_parameterizations.md) | `Parameterization`, `LinearDrag`, `QuadraticDrag`, `RayleighRelaxation`, `HarmonicDiffusion`, `BiharmonicDiffusion`, `Hyperviscosity`, `NeuralTendency`, `Smagorinsky`, `LearnedViscosity` |
+| [Parameterizations](param_parameterizations.md) | `Parameterization`, `LinearDrag`, `QuadraticDrag`, `RayleighRelaxation`, `HarmonicDiffusion`, `BiharmonicDiffusion`, `Hyperviscosity`, `NeuralTendency`, `Smagorinsky`, `LearnedViscosity`, `OxidantLoss` |
 | [Priors](param_priors.md) | `Gaussian`, `OperatorGaussian`, `WithPrior`, `with_prior`, `lognormal`, `priors`, `path_name` |
 
 ### sesmax-ocean
