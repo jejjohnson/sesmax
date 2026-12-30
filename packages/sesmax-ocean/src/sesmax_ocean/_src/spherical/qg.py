@@ -9,8 +9,6 @@ from __future__ import annotations
 from typing import Any, ClassVar
 
 import equinox as eqx
-import gaussx_linalg
-import jax
 import jax.numpy as jnp
 from geophysix.earth import SPHERE
 from gridax import (
@@ -25,7 +23,6 @@ from gridax import (
     SphericalCGrid2D,
     apply_mask,
     area_sum,
-    area_weights,
     embed,
     fill_ghosts,
     interior,
@@ -50,6 +47,10 @@ from sesmax_ocean._src.spherical._geometry import (
     latitudes,
     require_global_longitude,
     require_open_poles,
+)
+from sesmax_ocean._src.spherical._poisson import (
+    solve_band_poisson,
+    solve_coastal_poisson,
 )
 from sesmax_ocean._src.swm._shared import UPWIND
 from sesmax_ocean._src.terms import BottomDrag, LateralViscosity, SumOfTerms
@@ -186,11 +187,10 @@ class SphericalQG(SumOfTerms):
     β = 2Ω cos φ / R implicitly, so it varies from its maximum at the equator
     to zero at the poles rather than being frozen at a reference latitude.
 
-    The inversion is iterative. The spherical Laplacian is not diagonal in any
-    transform a lat-lon grid affords (the cos φ metric couples latitudes), so
-    the DST route the Cartesian model uses does not apply, and the elliptic
-    problem is solved by conjugate gradients against the masked spherical
-    Laplacian.
+    Without land the inversion is direct: the metric varies with latitude only,
+    so a Fourier transform in longitude leaves one tridiagonal system in latitude
+    per zonal wavenumber. Land breaks that symmetry, and the masked Laplacian is
+    solved by conjugate gradients with the direct solve as preconditioner.
 
     Attributes:
         params: Differentiable parameters.
@@ -202,11 +202,11 @@ class SphericalQG(SumOfTerms):
         sin_lat: sin φ at T-points; 2Ω times it is the Coriolis parameter.
         wind_forcing: Normalised wind-stress-curl pattern.
         scheme: Scheme of the advective face values.
-        cg_tol: Convergence tolerance for the PV inversion, used for
-            both the relative and the absolute criterion. The default
-            is chosen for float32: a tighter absolute tolerance never
-            trips, and CG runs to its step cap.
-        cg_max_steps: Iteration cap for the PV inversion.
+        cg_tol: The error allowed in the PV inversion with a mask, relative to
+            the streamfunction. The inversion adds what rounding makes
+            unavoidable. Without a mask it is direct and does not read this.
+        cg_max_steps: Iteration cap for the PV inversion with a mask. A solve
+            that reaches it raises.
 
     Examples:
         A sphere at rest stays at rest:
@@ -271,9 +271,7 @@ class SphericalQG(SumOfTerms):
         centre and the first interior centre, and it is their average
         that the boundary condition constrains. Zeroing the ghost centre
         instead would put ψ = 0 half a cell outside the wall, shifting
-        the stencil and leaving the recovered flow free to cross it. It
-        removes the constant null space just the same, so CG is still
-        happy.
+        the stencil and leaving the recovered flow free to cross it.
         """
         full = embed(unknowns, self.grid)
         return fill_ghosts(full, self.grid, _STREAMFUNCTION, stagger="T")
@@ -281,39 +279,23 @@ class SphericalQG(SumOfTerms):
     def invert_pv(self, q: Float[Array, "y x"]) -> Float[Array, "y x"]:
         """Recover the streamfunction from the vorticity: ∇²ψ = q.
 
-        Three things have to be arranged before conjugate gradients
-        will touch this problem, and each was found by it refusing to:
+        The unknowns are the cells inside the ghost ring, with ψ = 0 on the
+        polar walls and longitude wrapping: no flow through the walls, and no
+        free constant.
 
-        **The unknowns are the interior only,** with ψ = 0 on the
-        polar ghost rows and longitude wrapping. A Laplacian over the
-        whole array has zero rows on the ghost ring and a constant null
-        space; the Dirichlet condition removes both, and it is the
-        physically right one — no flow through the polar walls, with the
-        gauge pinned.
-
-        **The operator is area-weighted.** The spherical Laplacian is
-        self-adjoint in the area-weighted inner product, not the
-        Euclidean one CG assumes: measured directly, the bare operator
-        is 15% asymmetric, while A ∇² is symmetric to machine
-        precision and negative definite. CG on the bare operator does
-        not converge to anything.
-
-        **The right-hand side is normalised.** With an Earth-radius
-        grid the weighted residual sits around 1e-13, and CG's
-        internal inner products then underflow float32. Solving the
-        unit-norm system and rescaling afterwards is exact, since the
-        operator is linear.
-
-        **The vorticity on land is dropped.** The masked Laplacian is zero
-        on land, so a right-hand side with vorticity there has no solution,
-        and CG on it diverges: noise of 1e-6 on an island gave a
-        streamfunction of 1e239.
+        Without a mask the solve is direct. With one it is conjugate gradients,
+        preconditioned by the direct solve; the vorticity on land is dropped, and
+        a solve that fails raises, as its last iterate can be far from ψ.
 
         Args:
             q: Relative vorticity at T-points.
 
         Returns:
             Streamfunction at T-points, zero on the polar boundary.
+
+        Raises:
+            equinox.EquinoxRuntimeError: If CG does not converge in
+                ``cg_max_steps`` steps, also under ``jit``.
 
         Examples:
             No vorticity, no streamfunction:
@@ -325,37 +307,25 @@ class SphericalQG(SumOfTerms):
             >>> psi.shape, float(jnp.abs(psi).max())
             ((6, 10), 0.0)
         """
-        # A, the cell areas of the unknowns
-        weights = interior(area_weights(self.grid), self.grid)
+        vorticity = interior(q, self.grid)
+        if self.mask is None:
+            # ψ = (∇²)⁻¹ q
+            return self._expand(solve_band_poisson(vorticity, self.grid))
 
-        def matvec(
+        def laplacian(
             psi: Float[Array, "inner_y inner_x"],
         ) -> Float[Array, "inner_y inner_x"]:
-            # A ∇²ψ, on the unknowns
-            laplacian = self.laplacian(self._expand(psi))
-            return weights * interior(laplacian, self.grid)
+            return interior(self.laplacian(self._expand(psi)), self.grid)
 
-        # b = A q, with no vorticity on land
-        rhs = weights * interior(self._masked(q), self.grid)
-        # ‖b‖, a unit for the tolerance of CG. ψ is linear in b, so it does not
-        # depend on the unit, and no gradient goes through it: that of the norm
-        # is NaN at b = 0. One for b = 0, where b / ‖b‖ would be 0/0.
-        norm = jax.lax.stop_gradient(jnp.linalg.norm(rhs))
-        scale = jnp.where(norm == 0.0, 1.0, norm)
-        operator = gaussx_linalg.as_linear_operator(
-            matvec,
-            in_structure=jax.ShapeDtypeStruct(rhs.shape, rhs.dtype),
-            negative_definite=True,
+        streamfunction = solve_coastal_poisson(
+            vorticity,
+            laplacian,
+            interior(self.mask.wet(at="T"), self.grid),
+            self.grid,
+            tol=self.cg_tol,
+            max_steps=self.cg_max_steps,
         )
-        solver = gaussx_linalg.CGSolver(
-            rtol=self.cg_tol, atol=self.cg_tol, max_steps=self.cg_max_steps
-        )
-        # A ∇²ψ̂ = b / ‖b‖
-        solution, _ = gaussx_linalg.linear_solve_with_info(
-            operator, rhs / scale, solver=solver
-        )
-        # ψ = ‖b‖ ψ̂
-        return self._expand(solution * scale)
+        return self._expand(streamfunction)
 
     def velocities(
         self, psi: Float[Array, "y x"]
@@ -642,11 +612,8 @@ class SphericalQG(SumOfTerms):
                 ``"none"`` gives no pattern.
             scheme: Scheme of the advective face values.
             mask: Optional land/ocean mask.
-            cg_tol: Convergence tolerance for the PV inversion, used for
-                both the relative and the absolute criterion. The default
-                is chosen for float32: a tighter absolute tolerance never
-                trips, and CG runs to its step cap.
-            cg_max_steps: Iteration cap for the PV inversion.
+            cg_tol: Convergence tolerance for the PV inversion with a mask.
+            cg_max_steps: Iteration cap for the PV inversion with a mask.
             wind_forcing: Precomputed wind-stress-curl pattern on the
                 model grid, overriding ``wind_profile``. For a scenario
                 that supplies its own forcing field.

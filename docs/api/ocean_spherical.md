@@ -16,5 +16,6 @@ Fixed since, in `SphericalQG`:
 
 - The velocity is the rotated gradient of the streamfunction averaged to the corners, so it is non-divergent and none of it crosses the walls. somax averaged the two derivatives, whose ghosts no one had filled.
 - The advection and the viscous term take their fluxes through the seam in longitude.
+- The streamfunction is solved directly without land, and beside it by conjugate gradients that this solve preconditions, in about ten steps for compact land. somax ran plain conjugate gradients and stopped at 500 steps without a word: ψ was wrong by 0.9 % on 256 × 128 cells and by 4.6 % on 512 × 256, and a smooth field gave NaN in float32. An inversion that fails now raises.
 
 ::: sesmax_ocean.spherical
