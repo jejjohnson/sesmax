@@ -6,13 +6,15 @@ default in place, and the run would be another one than was asked for.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+import math
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 
 import equinox as eqx
 import jax.numpy as jnp
 import numpy as np
-from gridax import interpolate
+from functax.filter import gaussian_filter
+from gridax import avg_xfwd_yfwd_2d, interpolate
 from gridax.schemes import TVD, WENO, Scheme, Upwind
 from jaxtyping import Array, Float
 
@@ -267,8 +269,23 @@ def refuse_unread(name: str, scenario: Scenario, *, seabed: bool) -> None:
         raise NotImplementedError(
             f"{name} reads no geometry.bathymetry of a scenario; it has a flat bottom, "
             "which a real basin takes with scenario.grid.bottom='flat'. The "
-            "shallow-water models have a seabed"
+            "shallow-water models have a seabed, and multilayer_qg on a grid has one "
+            "with model.params.seabed_smoothing (m)"
         )
+
+
+def _inside(name: str, scenario: Scenario, key: str) -> np.ndarray:
+    """A field of the geometry on the cells, without a ghost ring."""
+    field = np.asarray(getattr(scenario.geometry, key), dtype=float)
+    ringed = has_ghosts(f"{name}: geometry.{key}", field.shape, scenario)
+    return field[1:-1, 1:-1] if ringed else field
+
+
+def _water(name: str, scenario: Scenario) -> np.ndarray:
+    """Whether each cell is water."""
+    if scenario.geometry.mask is None:
+        return np.full(scenario.geometry.cells, True)
+    return _inside(name, scenario, "mask") > 0.5
 
 
 def seabed_height(name: str, scenario: Scenario, reference: float) -> np.ndarray:
@@ -301,19 +318,85 @@ def seabed_height(name: str, scenario: Scenario, reference: float) -> np.ndarray
         >>> seabed_height("demo", Scenario("box", channel), 4000.0).tolist()
         [[0.0, 3900.0, 0.0]]
     """
-    geometry = scenario.geometry
-    ny, nx = geometry.cells
-
-    def inside(key: str) -> np.ndarray:
-        field = np.asarray(getattr(geometry, key), dtype=float)
-        ringed = has_ghosts(f"{name}: geometry.{key}", field.shape, scenario)
-        return field[1:-1, 1:-1] if ringed else field
-
-    depth = inside("bathymetry")
-    wet = np.full((ny, nx), True) if geometry.mask is None else inside("mask") > 0.5
+    depth = _inside(name, scenario, "bathymetry")
+    wet = _water(name, scenario)
     if not (depth[wet] > 0.0).all():
         raise GeometryError(f"{name}: geometry.bathymetry is not positive on water")
     return np.where(wet, reference - depth, 0.0)
+
+
+def seabed_of_the_bottom_layer(
+    name: str, scenario: Scenario, H: Sequence[float], *, smoothing: float
+) -> np.ndarray:
+    """The height of the seabed above the base of the bottom layer of a QG model (m).
+
+    QG takes the seabed to lie inside the bottom layer and to be gentle. So b = Σ H − d
+    is cut at the top of that layer, then smoothed by a Gaussian over the water alone,
+    which also carries it on under the land.
+
+    Args:
+        name: The model, for the message.
+        scenario: The scenario, with ``geometry.bathymetry``.
+        H: The depths of the layers (m), top to bottom.
+        smoothing: The width of the Gaussian at half its height (m), 0 for none.
+
+    Returns:
+        b at the nodes of ψ, the north-eastern corners of the cells, on the whole array.
+
+    Raises:
+        ConfigurationError: If ``smoothing`` is negative.
+        GeometryError: As in `seabed_height`.
+
+    Examples:
+        A floor 100 m above the base of a layer of 3000 m, everywhere:
+
+        >>> import jax.numpy as jnp
+        >>> from sesmax_ocean._src.scenarios.blocks import (
+        ...     seabed_of_the_bottom_layer,
+        ... )
+        >>> from sesmax_ocean.scenarios import Geometry, Scenario
+        >>> box = Geometry(
+        ...     kind="rectangular",
+        ...     nx=4,
+        ...     ny=4,
+        ...     Lx=4e4,
+        ...     Ly=4e4,
+        ...     bathymetry=jnp.full((4, 4), 3900.0),
+        ... )
+        >>> floor = seabed_of_the_bottom_layer(
+        ...     "demo", Scenario("box", box), (1000.0, 3000.0), smoothing=2e4
+        ... )
+        >>> floor.shape, float(floor.min().round(6)), float(floor.max().round(6))
+        ((6, 6), 100.0, 100.0)
+    """
+    if smoothing < 0.0:
+        raise ConfigurationError(
+            f"{name}: model.params.seabed_smoothing is a width in m, not {smoothing}"
+        )
+    geometry = scenario.geometry
+    ny, nx = geometry.cells
+    height = np.minimum(seabed_height(name, scenario, sum(H)), H[-1])
+    water = _water(name, scenario)
+    # the box of the model has checked them
+    assert geometry.Lx is not None and geometry.Ly is not None
+    # the standard deviation of a Gaussian of that width, in cells
+    width = smoothing / math.sqrt(8.0 * math.log(2.0))
+    sigma = (width * ny / geometry.Ly, width * nx / geometry.Lx)
+    if smoothing > 0.0:
+        # NaN on the land that no water is near
+        height = gaussian_filter(height, sigma, boundary="nearest", mask=water)
+        water = np.isfinite(height)
+
+    def on_the_nodes(cells: np.ndarray) -> np.ndarray:
+        # the mean of the four cells around a node
+        return np.asarray(avg_xfwd_yfwd_2d(np.pad(cells, 2, mode="edge")))
+
+    # over the cells that have a floor, so that land makes no step beside a coast
+    share = on_the_nodes(1.0 * water)
+    total = on_the_nodes(np.where(water, height, 0.0))
+    floor = np.divide(total, share, out=np.zeros_like(total), where=share > 0.0)
+    # the rounding of a mean can lift a shelf above the layer
+    return np.minimum(floor, H[-1])
 
 
 def over_the_seabed(model: Any, scenario: Scenario, depth: float) -> Any:

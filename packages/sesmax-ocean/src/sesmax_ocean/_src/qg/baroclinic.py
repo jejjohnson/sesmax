@@ -4,7 +4,9 @@
 with q = (∇² − f₀² A) ψ, on a closed basin of an Arakawa C-grid. qₖ is the PV
 anomaly of layer k, ψₖ its streamfunction, A the stretching matrix of the
 stratification, Hₖ the layer depths, F the normalised curl of the wind stress
-with amplitude τ₀, κ the bottom drag and ν the lateral viscosity.
+with amplitude τ₀, κ the bottom drag and ν the lateral viscosity. A sea floor of
+height b adds f₀ b / H_K to the PV of the bottom layer that the flow carries, and a
+coast with friction makes vorticity (`coast_vorticity`).
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ import einx
 import equinox as eqx
 import jax.numpy as jnp
 import numpy as np
+import paramax
 from gridax import (
     CartesianCGrid2D,
     CField,
@@ -32,7 +35,7 @@ from gridax import (
     reconstruct,
 )
 from gridax.schemes import WENO, Scheme
-from jaxtyping import Array, Float, PyTree
+from jaxtyping import Array, ArrayLike, Float, PyTree
 
 from sesmax_core import (
     Diagnostics,
@@ -62,6 +65,7 @@ from sesmax_ocean._src.qg.coast import (
     SineInversion,
     WallSolution,
     Waters,
+    coast_vorticity,
     hold_walls,
     solve_walls,
     through_the_coasts,
@@ -75,8 +79,6 @@ from sesmax_ocean._src.resolution import (
 )
 from sesmax_ocean._src.terms import LateralViscosity, SumOfTerms, VorticityDrag
 
-
-# q is zero on the walls, which lie on the corners (free slip).
 
 #: The default scheme of the total PV.
 WENOZ9 = WENO(9, variant="z")
@@ -124,6 +126,8 @@ class BaroclinicQGParams(Params):
         lateral_viscosity: The harmonic viscosity ν (m²/s).
         bottom_drag: The linear bottom drag κ (1/s).
         wind_amplitude: The amplitude τ₀ of the wind forcing.
+        slip: The share of the current beside a coast that slips along it, 1 for free
+            slip and 0 for no slip, or ``None`` for free slip with nothing to fit.
 
     Examples:
         ``create`` builds them as leaves that ``jax.grad`` reaches:
@@ -138,6 +142,7 @@ class BaroclinicQGParams(Params):
     lateral_viscosity: Float[Array, ""]
     bottom_drag: Float[Array, ""]
     wind_amplitude: Float[Array, ""]
+    slip: Float[Array, ""] | None = None
 
 
 class BaroclinicQGPhysConsts(PhysConsts):
@@ -253,6 +258,8 @@ class BaroclinicQG(SumOfTerms):
         strat: Stratification profile.
         y_offset: ``y - y0`` at the T-points, from the middle of the domain.
         wind_forcing: Normalised wind stress curl pattern.
+        seabed: The height b of the sea floor above the base of the bottom layer (m),
+            at the nodes, or ``None`` for a flat one.
         waters: The pieces of water that the land of the mask cuts apart.
         poisson_bc: Spectral solver BC type for PV inversion.
         walls: The solution that is one on the walls, with which the inversion keeps
@@ -293,6 +300,7 @@ class BaroclinicQG(SumOfTerms):
     wind_forcing: Float[Array, "y x"]
     waters: Waters
     poisson_bc: str = eqx.field(static=True, default="dst")
+    seabed: Float[Array, "y x"] | None = None
     walls: WallSolution | None = None
     coast: CoastInversion | None = None
     sines: SineInversion | None = None
@@ -337,6 +345,21 @@ class BaroclinicQG(SumOfTerms):
     def keep_volume(self) -> bool:
         """Whether the inversion keeps the volume of each layer."""
         return self.walls is not None
+
+    @property
+    def seabed_vorticity(self) -> Float[Array, "y x"]:
+        """f₀ b / H_K (1/s), what the sea floor adds to the PV of the bottom layer.
+
+        Zero if the floor is flat.
+        """
+        if self.seabed is None:
+            return jnp.zeros_like(self.y_offset)
+        return self.consts.coriolis_parameter * self.seabed / self.strat.H[-1]
+
+    @property
+    def _walls_have_vorticity(self) -> bool:
+        """Whether q is anything but zero on the walls and the coasts."""
+        return self.keep_volume or self.params.slip is not None
 
     def _solve_modes(
         self, q: Float[Array, "mode y x"], lambdas: Float[Array, " mode"]
@@ -416,7 +439,7 @@ class BaroclinicQG(SumOfTerms):
         """The advection of the total PV in each layer, −J(ψₖ, qₖ + βy)."""
         potential_vorticity = values(state.potential_vorticity)
         streamfunction = self._streamfunction(potential_vorticity)
-        if self.keep_volume:
+        if self._walls_have_vorticity:
             potential_vorticity = self._with_walls(potential_vorticity, streamfunction)
         # qₖ + βy, the total PV of each layer
         total_vorticity = self._total_vorticity(potential_vorticity)
@@ -439,8 +462,11 @@ class BaroclinicQG(SumOfTerms):
     def _total_vorticity(
         self, q: Float[Array, "layer y x"]
     ) -> Float[Array, "layer y x"]:
-        """The PV that the flow carries, qₖ + βy."""
-        return einx.add("layer y x, y x -> layer y x", q, self.beta_y)
+        """The PV that the flow carries, qₖ + βy, and f₀ b / H_K in the bottom layer."""
+        total = einx.add("layer y x, y x -> layer y x", q, self.beta_y)
+        if self.seabed is None:
+            return total
+        return total.at[-1].add(self.seabed_vorticity)
 
     def _flux_form(
         self,
@@ -536,7 +562,7 @@ class BaroclinicQG(SumOfTerms):
 
     def _laplacian(self, field: Any, at: str) -> Any:
         """The Laplacian of the viscosity, gridax's at ``at``, with q on the walls."""
-        if self.keep_volume:
+        if self._walls_have_vorticity:
             field = self._with_walls(field, self._streamfunction(values(field)))
         return self.ops.laplacian(field, at=at)
 
@@ -557,8 +583,8 @@ class BaroclinicQG(SumOfTerms):
     def apply_boundary_conditions(self, state: PyTree) -> BaroclinicQGState:
         """q = 0 on the four walls, on the corners 0 and N, and on the coasts.
 
-        Both are free slip. With ``keep_volume`` the PV of the walls is not zero, and
-        the tendency reads the one that follows from ψ (:meth:`_with_walls`), not this.
+        With ``keep_volume`` or a ``slip`` the PV of the walls is not zero, and the
+        tendency reads the one that follows from ψ (:meth:`_with_walls`), not this.
         """
         return BaroclinicQGState(
             potential_vorticity=hold_walls(
@@ -567,10 +593,11 @@ class BaroclinicQG(SumOfTerms):
         )
 
     def _with_walls(self, q: Any, streamfunction: Float[Array, "layer y x"]) -> Any:
-        """q with the PV of ψ on the walls and the coasts, and odd about it behind.
+        """q with the PV of ψ on the walls and the coasts.
 
         ζ = 0 on a free-slip wall, so qₖ = −f₀² Σⱼ Aₖⱼ ψⱼ there, one number for each
-        layer and piece of water.
+        layer and piece of water, and q is odd about it behind. Friction along the
+        coast adds its ζ on the nodes of the coast.
         """
         # −f₀² λₘ ψ̃ₘ, from ψ on the walls
         on_the_walls = self.modal.to_layer(
@@ -581,12 +608,23 @@ class BaroclinicQG(SumOfTerms):
             )
         )
         free = self.waters.area == 1.0
+        # ζ of the friction along the coast
+        rubbed = self._slip_vorticity(streamfunction)
 
         def held(array: Float[Array, "layer y x"]) -> Float[Array, "layer y x"]:
             above = jnp.where(free, array - on_the_walls, 0.0)
-            return on_the_walls + fill_ghosts(above, self.grid, WALLS, stagger="X")
+            free_slip = on_the_walls + fill_ghosts(above, self.grid, WALLS, stagger="X")
+            return free_slip if rubbed is None else free_slip + rubbed
 
         return each(held, q)
+
+    def _slip_vorticity(
+        self, streamfunction: Float[Array, "layer y x"]
+    ) -> Float[Array, "layer y x"] | None:
+        """ζ on the walls and the coasts from friction, ``None`` for free slip."""
+        if self.params.slip is None:
+            return None
+        return coast_vorticity(streamfunction, self.grid, self.waters, self.params.slip)
 
     def diagnose(self, state: PyTree) -> BaroclinicQGDiagnostics:
         """The streamfunction, the velocity, the energy and the enstrophy per layer."""
@@ -804,6 +842,8 @@ class BaroclinicQG(SumOfTerms):
         keep_volume: bool = True,
         mask: Mask2D | None = None,
         sine_matrices: bool = False,
+        slip: float | None = None,
+        seabed: Float[ArrayLike, "y x"] | None = None,
     ) -> BaroclinicQG:
         """Convenience factory for the multilayer QG model.
 
@@ -844,6 +884,14 @@ class BaroclinicQG(SumOfTerms):
                 products and not by FFT, which is faster on a box of up to some 200
                 nodes a side. The results agree to rounding. With land inside the
                 walls it changes nothing.
+            slip: The share of the current beside a wall or a coast that slips along
+                it, 1 for free slip and 0 for no slip. ``None`` is free slip. The
+                friction makes vorticity on the coast, which the flow carries offshore
+                and the viscosity diffuses.
+            seabed: The height b of the sea floor above the base of the bottom layer
+                (m), on the whole array at the nodes of ψ, the corners x = i Δx and
+                y = j Δy. ``None`` is a flat floor. QG takes b to be small against
+                H_K, so smooth a real one.
 
         Returns:
             A ``BaroclinicQG`` model instance.
@@ -851,8 +899,10 @@ class BaroclinicQG(SumOfTerms):
         Raises:
             ConfigurationError: If ``num_layers``, ``H``, and ``g_prime`` have
                 inconsistent lengths (when ``stratification`` is None), or a mask
-                with land inside the walls, ``keep_volume`` or ``sine_matrices``
-                comes with another ``poisson_bc`` than ``"dst"``.
+                with land inside the walls, ``keep_volume``, ``sine_matrices`` or a
+                ``slip`` comes with another ``poisson_bc`` than ``"dst"``, or ``slip``
+                is not between 0 and 1, or ``seabed`` has another shape than the grid
+                or rises above the bottom layer.
 
         Examples:
             >>> from sesmax_ocean.qg import BaroclinicQG
@@ -900,10 +950,33 @@ class BaroclinicQG(SumOfTerms):
                 f"sine_matrices needs poisson_bc='dst', not {poisson_bc!r}"
             )
 
+        if slip is not None:
+            if poisson_bc != "dst":
+                raise ConfigurationError(
+                    f"slip needs poisson_bc='dst', not {poisson_bc!r}"
+                )
+            # a constrained parameter comes wrapped
+            share = float(paramax.unwrap(slip))
+            if not 0.0 <= share <= 1.0:
+                raise ConfigurationError(f"slip is between 0 and 1, not {share}")
+
+        if seabed is not None:
+            seabed = jnp.asarray(seabed, dtype=float)
+            if seabed.shape != grid.shape:
+                raise ConfigurationError(
+                    f"seabed has the shape {seabed.shape}, not {grid.shape}"
+                )
+            if bool((seabed > strat.H[-1]).any()):
+                raise ConfigurationError(
+                    f"seabed rises to {float(seabed.max()):.0f} m, above the bottom "
+                    f"layer of {float(strat.H[-1]):.0f} m"
+                )
+
         params = BaroclinicQGParams(
             lateral_viscosity=as_parameter(lateral_viscosity),
             bottom_drag=as_parameter(bottom_drag),
             wind_amplitude=as_parameter(wind_amplitude),
+            slip=None if slip is None else as_parameter(slip),
         )
         consts = BaroclinicQGPhysConsts(
             coriolis_parameter=coriolis_parameter,
@@ -939,6 +1012,7 @@ class BaroclinicQG(SumOfTerms):
                 np.ones(grid.shape) if mask is None else np.asarray(mask.wet(at="T"))
             ),
             poisson_bc=poisson_bc,
+            seabed=seabed,
             coast=coast,
             sines=SineInversion.on(grid) if sine_matrices and coast is None else None,
             scheme=scheme,

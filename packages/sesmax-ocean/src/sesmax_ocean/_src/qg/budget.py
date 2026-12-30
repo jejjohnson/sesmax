@@ -96,7 +96,9 @@ def spectral_energy_budget(model: BaroclinicQG, state: PyTree) -> EnergyBudget:
 
     A model with a ``scheme`` has one more term, ``scheme``: what its advection does
     beyond Arakawa's Jacobian, of which the three advective terms are then the
-    parts. It is mostly the damping at the grid scale.
+    parts. It is mostly the damping at the grid scale. A sea floor adds ``seabed``,
+    −J(ψ, f₀ b / H_K) in the bottom layer, and a coast with a ``slip`` adds
+    ``coast_friction``, the vorticity it makes as the flow carries it.
 
     pyqg's potential energy generation by a mean shear has no counterpart: the
     model has no imposed mean flow. ``residual`` is what the named terms leave
@@ -154,12 +156,13 @@ def spectral_energy_budget(model: BaroclinicQG, state: PyTree) -> EnergyBudget:
     potential_vorticity = values(state.potential_vorticity)
     # ψ from q, by the inversion of the PV
     streamfunction = model._invert_pv(potential_vorticity)
-    if model.keep_volume:
+    if model._walls_have_vorticity:
         # with the PV of the walls, as the tendency has it
         potential_vorticity = model._with_walls(potential_vorticity, streamfunction)
     # ζ = ∇²ψ
     relative_vorticity = model.ops.laplacian(streamfunction, at="T")
     planetary_vorticity = jnp.broadcast_to(model.beta_y, potential_vorticity.shape)
+    topographic = jnp.broadcast_to(model.seabed_vorticity, potential_vorticity.shape)
 
     def advection(field: Float[Array, "layer y x"]) -> Float[Array, "layer y x"]:
         # −J(ψ, field)
@@ -181,10 +184,21 @@ def spectral_energy_budget(model: BaroclinicQG, state: PyTree) -> EnergyBudget:
         "bottom_drag": zeros.at[-1].set(drag),
         "lateral_viscosity": viscosity,
     }
+    if model.seabed is not None:
+        terms["seabed"] = zeros.at[-1].set(advection(topographic)[-1])
+    rubbed = model._slip_vorticity(streamfunction)
+    if rubbed is not None:
+        # the vorticity of the coast, which q has and ∇²ψ has not
+        terms["coast_friction"] = advection(rubbed)
+        terms["ape_flux_div"] = advection(
+            potential_vorticity - relative_vorticity - rubbed
+        )
     if model.scheme is not None:
         advected = values(model.dynamics(0.0, state).potential_vorticity)
         # what the scheme adds to −J(ψ, q + βy)
-        terms["scheme"] = advected - advection(potential_vorticity + model.beta_y)
+        terms["scheme"] = advected - advection(
+            model._total_vorticity(potential_vorticity)
+        )
     tendency = values(model.vector_field(0.0, state).potential_vorticity)
 
     # Hₖ / H
