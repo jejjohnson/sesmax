@@ -150,6 +150,7 @@ def _exact_tendency(model: BaroclinicQG) -> Callable[..., Any]:
     return jax.jit(jax.vmap(jax.vmap(at, out_axes=1), out_axes=1))
 
 
+@pytest.mark.slow
 def test_the_tendency_converges_to_the_equation() -> None:
     """At second order, for a flow in three layers over sloping maps."""
 
