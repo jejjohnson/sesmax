@@ -156,6 +156,42 @@ The model goes to a [`Problem`](experiment_problem.md) with a window of blocks, 
 
 `step_back` runs a block backward, and `nudged` pulls the sea level to observations through the PV, so that a pull on the thin line under a satellite spreads over about one deformation radius. [`back_and_forth`](experiment_mapping.md) needs the two. The backward block is a forward one of $-\psi$ with $-\beta$, not a negative $\Delta t$: an upwind scheme damps the small scales forward in time, and with a negative step it would amplify them until the run blows up.
 
+Over ten degrees of latitude $f$ changes by a quarter, and the speed $c$ of the long waves falls from the warm to the cold side of the Gulf Stream. `create` takes both as maps: $f$ on the rows of nodes and $c$ on the grid. With $f_0$ the mean of $f$, $\psi = g \eta / f_0$ and $L_d = c / f$ of each place, the flow is that of $\mathbf{u} = (g / f)\, \mathbf{k} \times \nabla \eta$ above a deep layer at rest:
+
+$$
+\partial_t \left( \nabla^2 \psi - \frac{\psi}{L_d^2} \right) = -\frac{f_0}{f} J(\psi, \nabla^2 \psi) - J(\psi, f) .
+$$
+
+```python
+from geophysix.rotation import coriolis
+
+y = Ly / ny * jnp.arange(ny + 2)  # the rows of nodes
+f = coriolis(33.0 + y / 111.2e3)  # (y,), in 1/s
+model = SeaLevelQG.create(..., coriolis_parameter=f, wave_speed=c)  # c is (y, x), in m/s
+```
+
+The flow does not feel the slope of $1/L_d^2$ as a gradient of vorticity. If it did, as in the plain $J(\psi, q)$, the constant that a map of sea level is only known up to would change the drift of its eddies. $c$ comes from the density of a climatology, one column at a time:
+
+```python
+from sesmax_core.vertical import build_coupling_matrix, decompose_vertical_modes
+
+# N² (1/s²) between the K levels of a column, dz (m) between them, H (m) of each
+g_prime = jnp.concatenate([jnp.array([9.81]), N2 * dz])
+radii, _, _ = decompose_vertical_modes(build_coupling_matrix(H, g_prime), f0=1e-4)
+c = 1e-4 * radii[1]  # the first is the wave of the surface
+```
+
+Hindcasts of ten days between the maps of DUACS, in a box of 20° by 11.5° around the Gulf Stream (69 to 49°W, 10 km cells, twelve starts in 2019), as a share of the error of the first map kept as it is. $c$ is that of GLORYS in 2018, times 0.8:
+
+| | 32 to 33°N | 41 to 43°N | whole box, cm |
+| --- | --- | --- | --- |
+| $c = 2.0$ m/s | 81 % | 97 % | 17.9 |
+| $c = 2.9$ m/s | 70 % | 119 % | 19.1 |
+| maps of $f$ and $c$ | 71 % | 93 % | 17.5 |
+| maps, with the slope of $1/L_d^2$ felt | | | 19.8 |
+
+One number fits the south or the north, and the maps fit both. In a box of 10° they gained 1 % over the best number. The factor 0.8 is tuned on these hindcasts, as the 2.0 is. The inversion is a multigrid solve, so a step takes four to six times as long.
+
 In the Southern Ocean the eddies move east at 2 to 3 km per day, and one layer does not do that on its own. The slope of the sea level that makes a current $U$ also makes a gradient of vorticity, which holds the eddies back, so a wave of the wavenumber $\kappa$ moves at
 
 $$
