@@ -118,7 +118,7 @@ def spectral_energy_budget(model: BaroclinicQG, state: PyTree) -> EnergyBudget:
 
     Raises:
         ConfigurationError: If the model is an `OpenBaroclinicQG`, whose flow the sine
-            transform of a closed basin does not hold.
+            transform of a closed basin does not hold, or has maps of f or c.
 
     Examples:
         The named terms account for the whole rate, to round-off (float32 here):
@@ -153,6 +153,10 @@ def spectral_energy_budget(model: BaroclinicQG, state: PyTree) -> EnergyBudget:
         raise ConfigurationError(
             "the budget is on the sine modes of a closed basin, and the flow of an "
             "OpenBaroclinicQG crosses its edges"
+        )
+    if model.maps is not None:
+        raise ConfigurationError(
+            "the budget has one stratification, and this model has maps of f or c"
         )
     params = model.params
     potential_vorticity = values(state.potential_vorticity)

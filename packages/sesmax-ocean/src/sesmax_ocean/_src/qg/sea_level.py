@@ -31,7 +31,7 @@ from sesmax_core.forcing import ForcingProtocol, InterpolatedForcing
 from sesmax_ocean._src.errors import ConfigurationError
 from sesmax_ocean._src.qg.baroclinic import BaroclinicQG, BaroclinicQGState
 from sesmax_ocean._src.qg.open_edges import OpenBaroclinicQG
-from sesmax_ocean._src.qg.slow_maps import MappedQG, SlowMaps
+from sesmax_ocean._src.qg.slow_maps import SlowMaps
 from sesmax_param.basis import flux_series
 
 
@@ -154,9 +154,6 @@ class SeaLevelQG(eqx.Module):
             the run that says what the dynamics are worth.
         deep_current: U_b, (east, north) in m/s, a leaf that a fit may estimate, or
             ``None``.
-        maps: f(y) and 1/L_d² as maps, with the solve that goes with them, or ``None``
-            for the f₀, β and c of the box. They are constants, and so are f₀ and β
-            with them: their gradients are zero.
         temperature_background: T_b(t) (K) on the grid, or ``None`` for a model without
             temperature.
         temperature_flux: F_T(t) (K/s) on the grid, or ``None``.
@@ -191,7 +188,6 @@ class SeaLevelQG(eqx.Module):
     temperature_background: ForcingProtocol | None = None
     temperature_flux: ForcingProtocol | None = None
     recompute: bool = eqx.field(static=True, default=True)
-    maps: SlowMaps | None = None
 
     def __check_init__(self) -> None:
         if self.box.consts.num_layers != 1:
@@ -306,6 +302,8 @@ class SeaLevelQG(eqx.Module):
             mask=mask,
             sine_matrices=sine_matrices,
         )
+        if with_maps:
+            box = box.with_maps(coriolis_parameter=rows, wave_speed=speeds)
         current = None if deep_current is None else jnp.asarray(deep_current, float)
         return cls(
             box,
@@ -317,8 +315,15 @@ class SeaLevelQG(eqx.Module):
             temperature_background=temperature_background,
             temperature_flux=temperature_flux,
             recompute=recompute,
-            maps=SlowMaps.on(box, rows, speeds) if with_maps else None,
         )
+
+    @property
+    def maps(self) -> SlowMaps | None:
+        """The maps of f and c that ``box`` has, or ``None`` for its numbers.
+
+        They are constants, and so are f₀ and β with them: their gradients are zero.
+        """
+        return self.box.maps
 
     @property
     def grid(self) -> CartesianCGrid2D:
@@ -479,14 +484,11 @@ class SeaLevelQG(eqx.Module):
         model = self._unwrapped()
         sea_level = values(state.sea_level)
         pull = target - weight * sea_level
-        # f₀² / (g H) = 1 / L_d²
-        screening = model.box.helmholtz_lambdas[0]
         # water crosses the edges, so nothing keeps the volume of the box
-        inversion = replace(model.box, walls=None)._invert_pv
-        if model.maps is not None:
-            screening, inversion = model.maps.screening, model.maps.streamfunction
-        source = -screening * _free_nodes(model.grid) * pull
-        increment = inversion(_one_layer(source))[0]
+        box = replace(model.box, walls=None)
+        # −n / L_d²
+        source = -_free_nodes(model.grid) * box._screened(_one_layer(pull))
+        increment = box._invert_pv(source)[0]
         return replace(state, sea_level=sea_level + increment)
 
     def _unwrapped(self) -> SeaLevelQG:
@@ -499,7 +501,7 @@ class SeaLevelQG(eqx.Module):
         if model.maps is None:
             return model
         fixed = jax.lax.stop_gradient((model.maps, model.box.consts))
-        return eqx.tree_at(lambda tree: (tree.maps, tree.box.consts), model, fixed)
+        return eqx.tree_at(lambda tree: (tree.box.maps, tree.box.consts), model, fixed)
 
     def _plain(self, state: PyTree) -> SeaLevelQGState:
         """The state as arrays, with a temperature if the model has one."""
@@ -548,8 +550,6 @@ class SeaLevelQG(eqx.Module):
         flow = OpenBaroclinicQG.around(
             self.box, _one_layer(reference), deep_current=self.deep_current
         )
-        if self.maps is not None:
-            flow = MappedQG.of(flow, self.maps)
         # q′ = (∇² − 1/L_d²) (ψ − ψ_b), zero on the coasts
         streamfunction = ssh_to_streamfn(state.sea_level - zero, f0, gravity)
         start = free * values(

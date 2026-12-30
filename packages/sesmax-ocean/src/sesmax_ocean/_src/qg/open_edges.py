@@ -14,7 +14,7 @@ import einx
 import equinox as eqx
 import jax.numpy as jnp
 import paramax
-from gridax import interior, make_sponge
+from gridax import make_sponge
 from jaxtyping import Array, ArrayLike, Float, PyTree
 
 from sesmax_core import Term
@@ -128,6 +128,8 @@ class OpenBaroclinicQG(BaroclinicQG):
             )
         if current is not None and model.coast is not None:
             raise ConfigurationError("a uniform deep_current would cross the land")
+        if current is not None and model.maps is not None:
+            raise ConfigurationError("a deep_current does not go with maps of f or c")
         if model.params.slip is not None:
             raise ConfigurationError(
                 "slip is for closed walls, and the edges of this box are open"
@@ -206,19 +208,7 @@ class OpenBaroclinicQG(BaroclinicQG):
         Laplacian. The Laplacian needs a node on each side, which an edge does not have.
         """
         q = self.ops.laplacian(psi, at="T") - self._screened(psi)
-        # the nodes 1 … N − 1
-        nodes = interior(q, self.grid)[..., :-1, :-1]
-        return jnp.pad(nodes, [(0, 0), (1, 2), (1, 2)], mode="edge")
-
-    def _screened(self, psi: Float[Array, "layer y x"]) -> Float[Array, "layer y x"]:
-        """f₀² A ψ, what the interfaces take from the vorticity."""
-        # f₀² A ψ = f₀² C_ml Λ C_lm ψ
-        amplitudes = einx.multiply(
-            "mode, mode y x -> mode y x",
-            self.helmholtz_lambdas,
-            self.modal.to_modal(psi),
-        )
-        return self.modal.to_layer(amplitudes)
+        return self._on_edges(q)
 
     def _invert_pv(self, q: Float[Array, "layer y x"]) -> Float[Array, "layer y x"]:
         """ψ = ψᵣ + ψ′, with ψ′ from q′."""
@@ -236,7 +226,7 @@ class OpenBaroclinicQG(BaroclinicQG):
         total_vorticity: Float[Array, "layer y x"],
     ) -> Float[Array, "layer y x"]:
         """−J(ψ, qᵣ + q′ + βy) − U_b · ∇(qᵣ + q′), as one flux."""
-        carried = self._carried(streamfunction, total_vorticity)
+        carried = super()._advection(streamfunction, total_vorticity)
         if self.deep_current is None:
             return carried
         _, north = self.deep_current
@@ -257,7 +247,15 @@ class OpenBaroclinicQG(BaroclinicQG):
             streamfunction = einx.add(
                 "layer y x, y x -> layer y x", streamfunction, deep
             )
-        return super()._advection(streamfunction, tracer)
+        return super()._carried(streamfunction, tracer)
+
+    def _on_edges(
+        self, field: Float[Array, "*layer y x"]
+    ) -> Float[Array, "*layer y x"]:
+        """That of the nearest node inside, as q has it."""
+        nodes = field[..., 1:-2, 1:-2]
+        pad = [(0, 0)] * (field.ndim - 2) + [(1, 2), (1, 2)]
+        return jnp.pad(nodes, pad, mode="edge")
 
     @property
     def terms(self) -> Term:
