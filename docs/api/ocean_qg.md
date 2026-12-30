@@ -99,7 +99,7 @@ $$
 
 This is multiple-scale QG ([Deremble et al., 2023](https://par.nsf.gov/servlets/purl/10512638)): the maps change over a thousand kilometres and an eddy over a hundred, so $S$ stands outside the Jacobian and only the slope of $f$ remains, as β. Energy is kept only as far as the other slopes are small. In that paper the eddies ride on a mean flow that is given; for that, open the mapped model around it with `OpenBaroclinicQG.around(model, psi_mean)`.
 
-One map serves all the layers: every internal mode keeps its ratio to the first, and the wave of the surface keeps $\sqrt{gH}$. In GLORYS between 8 and 49°N the speed of the first mode is 1.8 to 2.2 times that of the second in half of the ocean, and 1.7 to 2.4 times in nine tenths. So the modes stay apart, and the inversion is one multigrid solve for each. [Below](#sea-level-between-maps) is a recipe for $c$.
+One map serves all the layers: every internal mode keeps its ratio to the first, and the wave of the surface keeps $\sqrt{gH}$. In GLORYS between 8 and 49°N the speed of the first mode is 1.8 to 2.2 times that of the second in half of the ocean, and 1.7 to 2.4 times in nine tenths. So the modes stay apart, and the inversion is one multigrid solve for each. [Below](#the-sea-level-in-blocks) is a recipe for $c$.
 
 A model with maps takes no `seabed` and no backscatter, `spectral_energy_budget` refuses it, and a run spec has no key for the maps yet. The maps are constants, as are $f_0$, β and the stratification: their gradients are zero.
 
