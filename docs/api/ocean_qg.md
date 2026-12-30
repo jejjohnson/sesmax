@@ -18,6 +18,26 @@ They differ from somax's beside land: no operation of gridax reads a dry cell, s
 
 ψ has the same value on an island as on the mainland, so no water flows on balance between the two. A circulation condition for each island is not there yet.
 
+## Friction along the coast, and a sea floor
+
+Both are options of `BaroclinicQG`, off unless given.
+
+`create(slip=0.6)` lets 60 % of the current beside a wall or a coast slip along it, between free slip (1, the default) and no slip (0). With $\psi_0$ on the coast and $\psi_1$ one node offshore, a distance $d$ away, the vorticity on the coast is
+
+$$
+\zeta = 2 (1 - s) \frac{\psi_1 - \psi_0}{d^2} ,
+$$
+
+with $s$ the slip coefficient; at no slip this is Thom's formula. The flow carries that vorticity offshore and the viscosity diffuses it, which is where the energy is lost: Arakawa's Jacobian without viscosity makes another flow of it, and takes no energy. A coast that rubs lets a western boundary current leave it further south. `params.slip` is a leaf, so a fit may estimate it. The velocities and the vorticity of `diagnose` do not show the vorticity on the coast.
+
+`create(seabed=b)` puts a sea floor of height $b$ (m) above the base of the bottom layer, at the nodes of ψ. The flow of that layer then carries $f_0 b / H_K$ with its PV,
+
+$$
+\partial_t q_K = -J\!\left(\psi_K,\ q_K + \beta y + \frac{f_0 b}{H_K}\right) + \dots
+$$
+
+QG takes $b$ to be small against $H_K$. A real floor is not, so smooth it: in a run spec `model.params.seabed_smoothing`, a width in metres, cuts the bathymetry of a basin at the top of the bottom layer and smooths it over the water. Without that key a basin with a bathymetry is refused, as before. A model with [open edges](#open-edges) takes a sea floor and no `slip`. The models on a mesh, on the sphere and of one barotropic layer have neither.
+
 ## Open edges
 
 `OpenBaroclinicQG.around(model, streamfunction)` opens the box of a `BaroclinicQG` to a flow that crosses its edges, such as the ocean of one real day. It writes $\psi = \psi_r + \psi'$ and $q = q_r + q'$ around that reference flow and steps $q'$ with the full advection. $\psi'$ is zero on the edges and the coasts, so the inversion of the closed box serves unchanged, and the current enters and leaves where it did in the reference for the whole run. `balanced` adds a steady tendency that holds a mean flow in place, and `edge_rate` damps $q'$ in a rim along the edges.
@@ -141,7 +161,7 @@ model = eqx.tree_at(lambda m: m.flux, model, SumForcing((flux, held)))
 
 ## The spectral energy budget
 
-`spectral_energy_budget(model, state)` splits the energy of a layered QG state, `E = -(1/2) Σₖ (Hₖ/H) ∫ (ψₖ - ψₖ(wall)) qₖ dA`, over rings of wavenumber, and says how fast each term of the tendency changes each ring: the kinetic and potential energy carried across scales by the Jacobian, the Rossby waves, the wind, the bottom drag and the lateral viscosity. With a `scheme` there is one more term, what that scheme does beyond Arakawa's Jacobian. The basin has walls, so the transform is the sine transform on which the PV inversion works (DST-I, `gridax.solvers.dstn`), not the periodic Fourier transform of pyqg or of diagnostix's spectra.
+`spectral_energy_budget(model, state)` splits the energy of a layered QG state, `E = -(1/2) Σₖ (Hₖ/H) ∫ (ψₖ - ψₖ(wall)) qₖ dA`, over rings of wavenumber, and says how fast each term of the tendency changes each ring: the kinetic and potential energy carried across scales by the Jacobian, the Rossby waves, the wind, the bottom drag and the lateral viscosity. With a `scheme` there is one more term, what that scheme does beyond Arakawa's Jacobian. A sea floor and a coast with a `slip` add one each. The basin has walls, so the transform is the sine transform on which the PV inversion works (DST-I, `gridax.solvers.dstn`), not the periodic Fourier transform of pyqg or of diagnostix's spectra.
 
 `residual` is the rate from the model's whole tendency minus the sum of the named terms. It is round-off, measured at 5e-16 of the largest term of a ring on a random two-layer state, and the tests bound it at 1e-14. `imbalance` is the net rate over the sum of the terms' magnitudes; how small it must be for a run to count as equilibrated has not been measured yet, so no threshold is set.
 
@@ -153,7 +173,7 @@ model = eqx.tree_at(lambda m: m.flux, model, SumForcing((flux, held)))
 |---|---|---|
 | Inversion, per vertical mode | a sine transform | a sparse LU, factorised once |
 | Advection | Arakawa's Jacobian, which keeps the energy and the enstrophy, or for `BaroclinicQG` a WENO flux by default | the centred flux of q + βy through the median dual, which keeps the total PV and its square; the energy only as the mesh is refined |
-| Coast | free slip on the four walls | free slip along the coastline and the islands |
+| Coast | free slip on the four walls, or a `slip` in `BaroclinicQG` | free slip along the coastline and the islands |
 
 A one-layer double gyre in a square basin of 1000 km, spun up from rest for 360 days with a step of 30 minutes, gives this kinetic energy against a grid of 128²:
 

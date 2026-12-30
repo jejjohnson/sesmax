@@ -45,6 +45,7 @@ from sesmax_ocean._src.scenarios.blocks import (
     refuse_unread,
     scheme,
     seabed_height,
+    seabed_of_the_bottom_layer,
     starts_from,
     stress_column,
     wind_profile,
@@ -364,21 +365,28 @@ def _multilayer_qg(scenario: Scenario, spec: Mapping[str, Any]) -> tuple[Model, 
     name = "multilayer_qg"
     H, g_prime = layers(name, spec.get("stratification", {}))
     starts_from(name, scenario, "at_rest")
+    params = model_params(
+        name,
+        spec,
+        {
+            **_FRICTION,
+            "poisson_bc": str,
+            "method": _vorticity_scheme,
+            "keep_volume": bool,
+            "slip": float,
+            "seabed_smoothing": float,
+        },
+    )
+    # a real floor is too steep for QG, so the run says how far to smooth it
+    smoothing = params.pop("seabed_smoothing", None)
+    has_floor = smoothing is not None and scenario.geometry.bathymetry is not None
+    box = _box(name, scenario, reference=sum(H) if has_floor else None)
+    if has_floor:
+        box["seabed"] = seabed_of_the_bottom_layer(
+            name, scenario, H, smoothing=smoothing
+        )
     model = BaroclinicQG.create(
-        **_box(name, scenario),
-        num_layers=len(H),
-        H=H,
-        g_prime=g_prime,
-        **model_params(
-            name,
-            spec,
-            {
-                **_FRICTION,
-                "poisson_bc": str,
-                "method": _vorticity_scheme,
-                "keep_volume": bool,
-            },
-        ),
+        **box, num_layers=len(H), H=H, g_prime=g_prime, **params
     )
     model = _with_wind(name, model, scenario, _CURL_WIND)
     q = jnp.zeros((len(H), model.grid.Ny, model.grid.Nx))

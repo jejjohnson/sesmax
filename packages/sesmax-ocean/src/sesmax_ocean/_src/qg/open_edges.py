@@ -114,8 +114,9 @@ class OpenBaroclinicQG(BaroclinicQG):
 
         Raises:
             ConfigurationError: If a streamfunction has another shape than a layered
-                field of the model, ``edge_cells`` is not positive, or there is a
-                ``deep_current`` and land, which a uniform current would cross.
+                field of the model, ``edge_cells`` is not positive, the
+                model has a ``slip``, or there is a ``deep_current`` and land, which a
+                uniform current would cross.
         """
         if edge_cells < 1:
             raise ConfigurationError(f"edge_cells must be positive, not {edge_cells}")
@@ -126,6 +127,10 @@ class OpenBaroclinicQG(BaroclinicQG):
             )
         if current is not None and model.coast is not None:
             raise ConfigurationError("a uniform deep_current would cross the land")
+        if model.params.slip is not None:
+            raise ConfigurationError(
+                "slip is for closed walls, and the edges of this box are open"
+            )
         shape = (model.consts.num_layers, *model.grid.shape)
         psi = _layered("streamfunction", streamfunction, shape)
         zeros = jnp.zeros(shape)

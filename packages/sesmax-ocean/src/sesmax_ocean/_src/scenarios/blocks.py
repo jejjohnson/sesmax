@@ -6,7 +6,8 @@ default in place, and the run would be another one than was asked for.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+import math
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 
 import equinox as eqx
@@ -15,6 +16,7 @@ import numpy as np
 from gridax import interpolate
 from gridax.schemes import TVD, WENO, Scheme, Upwind
 from jaxtyping import Array, Float
+from scipy import ndimage
 
 from sesmax_ocean._src.errors import (
     ConfigurationError,
@@ -267,7 +269,8 @@ def refuse_unread(name: str, scenario: Scenario, *, seabed: bool) -> None:
         raise NotImplementedError(
             f"{name} reads no geometry.bathymetry of a scenario; it has a flat bottom, "
             "which a real basin takes with scenario.grid.bottom='flat'. The "
-            "shallow-water models have a seabed"
+            "shallow-water models have a seabed, and multilayer_qg on a grid has one "
+            "with model.params.seabed_smoothing (m)"
         )
 
 
@@ -314,6 +317,80 @@ def seabed_height(name: str, scenario: Scenario, reference: float) -> np.ndarray
     if not (depth[wet] > 0.0).all():
         raise GeometryError(f"{name}: geometry.bathymetry is not positive on water")
     return np.where(wet, reference - depth, 0.0)
+
+
+def seabed_of_the_bottom_layer(
+    name: str, scenario: Scenario, H: Sequence[float], *, smoothing: float
+) -> np.ndarray:
+    """The height of the seabed above the base of the bottom layer of a QG model (m).
+
+    QG takes the seabed to lie inside the bottom layer and to be gentle. So b = Σ H − d
+    is cut at the top of that layer, then smoothed by a Gaussian over the water alone,
+    which also carries it on under the land.
+
+    Args:
+        name: The model, for the message.
+        scenario: The scenario, with ``geometry.bathymetry``.
+        H: The depths of the layers (m), top to bottom.
+        smoothing: The width of the Gaussian at half its height (m), 0 for none.
+
+    Returns:
+        b at the nodes of ψ, the north-eastern corners of the cells, on the whole array.
+
+    Raises:
+        ConfigurationError: If ``smoothing`` is negative.
+        GeometryError: As in `seabed_height`.
+
+    Examples:
+        A floor 100 m above the base of a layer of 3000 m, everywhere:
+
+        >>> import jax.numpy as jnp
+        >>> from sesmax_ocean._src.scenarios.blocks import (
+        ...     seabed_of_the_bottom_layer,
+        ... )
+        >>> from sesmax_ocean.scenarios import Geometry, Scenario
+        >>> box = Geometry(
+        ...     kind="rectangular",
+        ...     nx=4,
+        ...     ny=4,
+        ...     Lx=4e4,
+        ...     Ly=4e4,
+        ...     bathymetry=jnp.full((4, 4), 3900.0),
+        ... )
+        >>> floor = seabed_of_the_bottom_layer(
+        ...     "demo", Scenario("box", box), (1000.0, 3000.0), smoothing=2e4
+        ... )
+        >>> floor.shape, float(floor.min().round(6)), float(floor.max().round(6))
+        ((6, 6), 100.0, 100.0)
+    """
+    if smoothing < 0.0:
+        raise ConfigurationError(
+            f"{name}: model.params.seabed_smoothing is a width in m, not {smoothing}"
+        )
+    geometry = scenario.geometry
+    ny, nx = geometry.cells
+    height = np.minimum(seabed_height(name, scenario, sum(H)), H[-1])
+    water = np.ones((ny, nx))
+    if geometry.mask is not None:
+        mask = np.asarray(geometry.mask, dtype=float)
+        water = 1.0 * ((mask if mask.shape == (ny, nx) else mask[1:-1, 1:-1]) > 0.5)
+    # the box of the model has checked them
+    assert geometry.Lx is not None and geometry.Ly is not None
+    # the standard deviation of a Gaussian of that width, in cells
+    width = smoothing / math.sqrt(8.0 * math.log(2.0))
+    sigma = (width * ny / geometry.Ly, width * nx / geometry.Lx)
+
+    def blurred(field: np.ndarray) -> np.ndarray:
+        return ndimage.gaussian_filter(field, sigma, mode="nearest")
+
+    weight = blurred(water)
+    # far inside a continent no water is near, and nothing reads the floor there
+    smooth = np.divide(
+        blurred(height * water), weight, out=np.zeros((ny, nx)), where=weight > 1e-12
+    )
+    # the mean of the four cells around a node
+    cells = np.pad(smooth, ((1, 2), (1, 2)), mode="edge")
+    return (cells[:-1, :-1] + cells[1:, :-1] + cells[:-1, 1:] + cells[1:, 1:]) / 4.0
 
 
 def over_the_seabed(model: Any, scenario: Scenario, depth: float) -> Any:

@@ -310,7 +310,7 @@ On a rectangle the Poisson and Helmholtz problems are solved directly by a sine 
 On the sphere the metric varies with latitude only, so `SphericalQG` takes a Fourier transform in longitude and solves one tridiagonal system in latitude per zonal wavenumber. With land it solves by conjugate gradients from gaussx, with that direct solve as preconditioner, and raises if they do not converge.
 
 **Walls and coasts.**
-For QG the walls lie on the corners and $q = 0$ there, which is free slip.
+For QG the walls lie on the corners and $q = 0$ there, which is free slip; `BaroclinicQG` takes a slip coefficient too.
 For shallow water a wall has no normal flow and free slip: the normal velocity is zero on the wall faces, the tangential one has a zero gradient, and the potential vorticity on a wall or a coast is $f / h$, so no friction acts along it.
 The integrator applies the boundary conditions to the input of a tendency and not to its output, so the tendency itself is held at zero on the wall faces; without that a flow builds up there (sesmax#183).
 `BaroclinicQG` has the same walls along a coast: $\psi = 0$ and $q = 0$ on every corner that touches a dry cell, by a capacitance matrix per vertical mode, so no water flows on balance between an island and the mainland.

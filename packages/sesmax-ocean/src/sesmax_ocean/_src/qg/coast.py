@@ -14,7 +14,7 @@ import numpy as np
 from gaussx_linalg import EigenDecomposition, kronecker_sum_solve
 from gridax import BC, CartesianCGrid2D, Dirichlet, Mask2D, fill_ghosts
 from gridax.solvers import CapacitanceSolver, build_capacitance_solver
-from jaxtyping import Array, Bool, Float, Int
+from jaxtyping import Array, ArrayLike, Bool, Float, Int
 from scipy import ndimage
 from spectraldiffx import dst, dst1_eigenvalues
 
@@ -363,6 +363,55 @@ def hold_walls(q: Any, grid: CartesianCGrid2D, coast: CoastInversion | None) -> 
     if coast is not None:
         q = each(lambda array: array * coast.wet.astype(array.dtype), q)
     return each(lambda array: fill_ghosts(array, grid, WALLS, stagger="X"), q)
+
+
+def coast_vorticity(
+    streamfunction: Float[Array, "layer y x"],
+    grid: CartesianCGrid2D,
+    waters: Waters,
+    slip: Float[ArrayLike, ""],
+) -> Float[Array, "layer y x"]:
+    """The vorticity that friction along the coast makes on its nodes, 0 elsewhere.
+
+    With ψ₀ on the coast and ψ₁ one node offshore, a distance d away, the current
+    beside the coast is (ψ₁ − ψ₀) / d. A coast that lets the share ``slip`` of it
+    through has
+
+        ζ = 2 (1 − slip) (ψ₁ − ψ₀) / d²,
+
+    which is Thom's formula at no slip and zero at free slip. A corner that sticks out
+    into the water has a node offshore on two sides, and takes half of the sum.
+
+    Args:
+        streamfunction: ψ of each layer.
+        grid: The grid.
+        waters: The waters of the grid.
+        slip: The slip coefficient, 1 for free slip and 0 for no slip.
+
+    Examples:
+        A current of 1 m/s along the southern wall of a box, on cells of 1 m:
+
+        >>> import jax.numpy as jnp
+        >>> import numpy as np
+        >>> from gridax import CartesianCGrid2D
+        >>> from sesmax_ocean._src.qg.coast import Waters, coast_vorticity
+        >>> grid = CartesianCGrid2D.from_interior(4, 4, 4.0, 4.0)
+        >>> psi = jnp.zeros((1, 6, 6)).at[0, 1].set(-1.0)
+        >>> waters = Waters.of(np.ones(grid.shape))
+        >>> coast_vorticity(psi, grid, waters, 0.0)[0, 0].tolist()
+        [0.0, -2.0, -2.0, -2.0, 0.0, 0.0]
+    """
+    free = waters.area == 1.0
+    rise, neighbours = jnp.zeros_like(streamfunction), jnp.zeros(free.shape, int)
+    for axis, name in ((-1, "x"), (-2, "y")):
+        for shift in (1, -1):
+            # the ring is never free, so what wraps around is not read
+            offshore = jnp.roll(free, shift, axis)
+            step = jnp.roll(streamfunction, shift, axis) - streamfunction
+            rise = rise + jnp.where(offshore, step, 0.0) / grid.spacing(name) ** 2
+            neighbours = neighbours + offshore
+    share = jnp.where(neighbours == 1, 2.0, 1.0) * (1.0 - slip)
+    return jnp.where(free, 0.0, share * rise)
 
 
 def through_the_coasts(
