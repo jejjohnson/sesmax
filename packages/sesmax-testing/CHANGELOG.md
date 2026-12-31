@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.2.0](https://github.com/jejjohnson/sesmax/compare/sesmax-testing-v0.1.0...sesmax-testing-v0.2.0) (2026-12-31)
+
+
+### ⚠ BREAKING CHANGES
+
+* **ocean:** SphericalSWM.viscosity is replaced by the method SphericalSWM.friction, and TimeDomain has a fourth field, nt.
+* **core:** a whole number given to as_parameter becomes a float, and the private names of sesmax_core._src.terms and sesmax_core._src.model are gone.
+
+### Features
+
+* give a run spec a discretization, apart from its scenario and model ([#482](https://github.com/jejjohnson/sesmax/issues/482)) ([cff576a](https://github.com/jejjohnson/sesmax/commit/cff576a4b959b97da82fdbeeb1b46a603e25cdf6))
+* **ocean:** let f and the deformation radius of SeaLevelQG vary over the box ([#592](https://github.com/jejjohnson/sesmax/issues/592)) ([4bccfe0](https://github.com/jejjohnson/sesmax/commit/4bccfe0845677299e35f4952b50548c28902770c)), refs [#512](https://github.com/jejjohnson/sesmax/issues/512)
+* **ocean:** run one-layer QG on a triangle mesh ([#486](https://github.com/jejjohnson/sesmax/issues/486)) ([44d67d4](https://github.com/jejjohnson/sesmax/commit/44d67d48a470dc7fc1247ce82445894ec8b3dd28))
+* **param:** close the eddies of a layered ocean with an energy budget ([#537](https://github.com/jejjohnson/sesmax/issues/537)) ([e0b4f0d](https://github.com/jejjohnson/sesmax/commit/e0b4f0df3780ddd47fcabc3042477ebbdad9a115)), refs [#445](https://github.com/jejjohnson/sesmax/issues/445) [#446](https://github.com/jejjohnson/sesmax/issues/446) [#447](https://github.com/jejjohnson/sesmax/issues/447)
+
+
+### Bug Fixes
+
+* **core:** store states with two sizes, and step batches of lorenz-96 ([#586](https://github.com/jejjohnson/sesmax/issues/586)) ([f859117](https://github.com/jejjohnson/sesmax/commit/f8591172e1a6109591ba34b8611e003918998989))
+* **ocean:** read coriolis and wind at the cell centres, and eight smaller numerical bugs ([#583](https://github.com/jejjohnson/sesmax/issues/583)) ([bda1d70](https://github.com/jejjohnson/sesmax/commit/bda1d70c30f9004b7140fa7a0cd868b56c025586))
+* **testing:** carry linear convection across the periodic edge, and prove the toy models in lean ([#478](https://github.com/jejjohnson/sesmax/issues/478)) ([749197a](https://github.com/jejjohnson/sesmax/commit/749197a59f7cdae857d3f8cde70d584693a4d06e))
+
+
+### Code Refactoring
+
+* **core:** import the shared core from systemax ([#582](https://github.com/jejjohnson/sesmax/issues/582)) ([c898a5a](https://github.com/jejjohnson/sesmax/commit/c898a5aa691a067dc823d496442134d796e4c869))
+
 ## 0.1.0 (2026-12-22)
 
 
