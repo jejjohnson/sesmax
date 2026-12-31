@@ -7,6 +7,7 @@ water, which the currents, the Ekman drift and the air change (Hogg et al., 2009
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import fields
 from typing import ClassVar
 
@@ -24,6 +25,12 @@ from gridax import (
     divergence,
 )
 from gridax.schemes import Upwind
+from gridax.stencils import (
+    avg_x_fwd_2d,
+    avg_xbwd_yfwd_2d,
+    avg_xfwd_ybwd_2d,
+    avg_y_fwd_2d,
+)
 from jaxtyping import Array, Float, PyTree
 
 from sesmax_core import Term, TermFn, as_parameter
@@ -36,6 +43,10 @@ from sesmax_param.forcing import bulk_wind_stress
 
 
 __all__ = ["MixedLayerQG", "MixedLayerQGState"]
+
+
+# an average of gridax, from an array with a ring to the points inside it
+Stencil = Callable[[Float[Array, "..."]], Float[Array, "..."]]
 
 
 class MixedLayerQGState(BaroclinicQGState):
@@ -308,33 +319,27 @@ class MixedLayerQG(BaroclinicQG):
         air = self._on_water(self.air_temperature(t, self.grid))
         warmer = self.temperature_feedback * (self._on_water(slab) - air)
 
-        def on_face(
-            field: Float[Array, "*component y x"], axis: int
-        ) -> Float[Array, "*component y x"]:
-            """The mean of both sides, on the faces beside the walls too.
-
-            `gridax.interpolate` leaves zero on the first of those.
-            """
-            return 0.5 * (field + jnp.roll(field, -1, axis))
-
-        def coefficient(axis: int) -> Float[Array, "y x"]:
+        def coefficient(to_face: Stencil) -> Float[Array, "y x"]:
             """C (1 + s (T − Tₐ)), of the nodes of water beside the face."""
-            wet = on_face(water, axis)
-            change = on_face(warmer, axis) / jnp.where(wet > 0.0, wet, 1.0)
+            wet = _mean(water, to_face)
+            change = _mean(warmer, to_face) / jnp.where(wet > 0.0, wet, 1.0)
             return self.drag_coefficient * jnp.maximum(1.0 + change, 0.1)
 
         def stress(
-            east: Float[Array, "y x"], north: Float[Array, "y x"], axis: int
+            east: Float[Array, "y x"], north: Float[Array, "y x"], to_face: Stencil
         ) -> tuple[Float[Array, "y x"], Float[Array, "y x"]]:
-            u, v = on_face(wind, axis)
+            u, v = _mean(wind, to_face)
             return bulk_wind_stress(
-                u - east, v - north, coefficient(axis), air_density=self.air_density
+                u - east, v - north, coefficient(to_face), air_density=self.air_density
             )
 
-        # from U to V and from V to U, by the node between
-        across = on_face(on_face(jnp.roll(meridional, 1, -1), -1), -2)
-        along = on_face(on_face(jnp.roll(zonal, 1, -2), -2), -1)
-        return stress(zonal, across, -2)[0], stress(along, meridional, -1)[1]
+        # v from U to V, and u from V to U
+        across = _mean(meridional, avg_xbwd_yfwd_2d)
+        along = _mean(zonal, avg_xfwd_ybwd_2d)
+        return (
+            stress(zonal, across, avg_y_fwd_2d)[0],
+            stress(along, meridional, avg_x_fwd_2d)[1],
+        )
 
     def _carried_heat(
         self,
@@ -377,3 +382,14 @@ def _coriolis(model: BaroclinicQG) -> Float[Array, "y x"]:
     if model._fixed_maps is not None:
         return model._fixed_maps.coriolis
     return model.consts.coriolis_parameter + model.beta_y
+
+
+def _mean(
+    field: Float[Array, "*component y x"], stencil: Stencil
+) -> Float[Array, "*component y x"]:
+    """An average of gridax on the faces beside the walls too.
+
+    `gridax.interpolate` leaves zero on the southern and western ones, so the field gets
+    a ring of zeros more, which only faces off the water read.
+    """
+    return stencil(jnp.pad(field, [(0, 0)] * (field.ndim - 2) + [(1, 1), (1, 1)]))
