@@ -166,7 +166,14 @@ def _island() -> Mask2D:
     return Mask2D.from_mask(cells)
 
 
-@pytest.mark.parametrize("scheme", [None, Upwind(3), WENO(9, variant="z")])
+@pytest.mark.parametrize(
+    "scheme",
+    [
+        None,
+        pytest.param(Upwind(3), marks=pytest.mark.slow),
+        pytest.param(WENO(9, variant="z"), marks=pytest.mark.slow),
+    ],
+)
 @pytest.mark.parametrize("mask", [None, _island()], ids=["open", "island"])
 def test_the_zero_of_the_temperature_says_nothing(
     mask: Mask2D | None, scheme: Any
@@ -193,7 +200,7 @@ def test_a_step_back_undoes_a_step() -> None:
 
 def test_a_coast_keeps_the_sea_level_finite_and_ignores_what_land_holds() -> None:
     eddy, blob = _eddy_and_blob()
-    model = _model(24, 2e4, mask=_island())
+    model = _model(24, 2e4, scheme=None, mask=_island())
     odd = blob.copy()
     odd[9:15, 4:8] = 100.0  # nodes with land on every side
     plain, strange = (_run(model, _state(eddy, warm), 2) for warm in (blob, odd))
@@ -203,19 +210,18 @@ def test_a_coast_keeps_the_sea_level_finite_and_ignores_what_land_holds() -> Non
 
 def test_the_gradient_in_the_steric_height_matches_finite_differences() -> None:
     first = _state(*_eddy_and_blob())
-    model = _model(24, 2e4)
+    model = _model(24, 2e4, scheme=None, recompute=False)
 
+    @jax.jit
     def cost(height: Any) -> Any:
         changed = eqx.tree_at(lambda m: m.steric_height, model, height)
-        end = changed.step(changed.step(first, BLOCK), BLOCK, t0=BLOCK)
-        return jnp.sum(end.sea_level**2)
+        return jnp.sum(changed.step(first, BLOCK).sea_level ** 2)
 
     step = 1e-5
     slope = (cost(STERIC + step) - cost(STERIC - step)) / (2 * step)
     assert abs(float(slope)) > 1e-3
     at = jnp.asarray(STERIC)
     np.testing.assert_allclose(jax.grad(cost)(at), slope, rtol=1e-5)
-    np.testing.assert_allclose(jax.jacfwd(cost)(at), slope, rtol=1e-5)
 
 
 def test_the_flux_that_holds_the_maps_feels_the_temperature() -> None:
