@@ -145,6 +145,19 @@ The air temperature, the flux and the first $T$ may be NaN on land. Fill them on
 
 With that $Q$ the slab gets $Q_r - \lambda (T - T_r)$ for the flux $Q_r$ and the surface temperature $T_r$ of the reanalysis ([Barnier et al., 1995](https://doi.org/10.1016/0924-7963(94)00034-9)). This draws $T$ to $T_r$ over some two months for a depth of 50 m, so $T$ is not a prediction that owes nothing to the observations.
 
+The North Atlantic in three layers at 17 km, from GLORYS of 1 January 2019, under the 6-hourly ERA5 of that year, days 120 to 270. The Gulf Stream is 75 to 45°W, 33 to 45°N:
+
+| Run | Eddy energy of the Gulf Stream, cm²/s² | Work of the wind on the eddies, mW/m² | Error of $T$ there against ERA5, °C |
+|---|---|---|---|
+| Satellite altimetry (DUACS) | 882 | | |
+| `BaroclinicQG`, stress of the month | 171 | | |
+| `current_feedback=0` | 176 | 0.093 | 3.2 |
+| `current_feedback=1` | 142 | 0.003 | 3.2 |
+| `current_feedback=1`, `temperature_feedback=0.05` | 134 | 0.010 | 3.2 |
+| The slab alone, with no currents | | | 3.6 |
+
+A wind that feels the current takes a fifth of the eddies here, and 27 % in a repeat whose wind differed off Europe only, so one year does not fix the number. It moves the energy further from the altimetry: the eddies of this grid were too weak before. $T$ is 2 °C too cold in the Gulf Stream, which brings too little heat. Over the whole basin the currents do not lower the error of $T$ (1.6 °C with and without).
+
 The slab has a constant depth and gives nothing to the layers below. $T$ changes the flow through $s$ alone: neither the density of the layers nor their thickness feels it, and the entrainment of Q-GCM is left out, because it needs one temperature for each whole layer. The water that wells up has the temperature of the slab, so there is no cold tongue over an upwelling. It works with maps of $f$ and $c$; a `BackscatterQG`, a box with open edges and the energy budget refuse it.
 
 ## Open edges
