@@ -325,7 +325,7 @@ $$
 \frac{\partial T}{\partial t} = -J(\psi, T) - \mathbf{U}_b \cdot \nabla T, \qquad T(t + \Delta t) \leftarrow T + \Delta t\, F_T(t) .
 $$
 
-$T$ is passive: it does not act on the flow, and a model without it gives the same sea level. It still says something about the flow, because a misfit to an image has a gradient in the sea level that moved the water there. The nodes on and next to an edge hold $T_b$, which is what flows in. They hold it where water leaves too, so a map far from $T$ makes a step there. No heat crosses a coast, and what an image holds on land is not read. `temperature_flux` $F_T$ stands for what advection leaves out, and is a second control beside $F$, such as another `wave_packet_forcing`. The heating of the seasons is no advection: take a smooth field off the images first.
+$T$ is passive unless the model has a `steric_height` (see below): it does not act on the flow, and a model without it gives the same sea level. It still says something about the flow, because a misfit to an image has a gradient in the sea level that moved the water there. The nodes on and next to an edge hold $T_b$, which is what flows in. They hold it where water leaves too, so a map far from $T$ makes a step there. No heat crosses a coast, and what an image holds on land is not read. `temperature_flux` $F_T$ stands for what advection leaves out, and is a second control beside $F$, such as another `wave_packet_forcing`. The heating of the seasons is no advection: take a smooth field off the images first.
 
 The model shows `"sst"` beside `"ssh"`, so a problem takes the tracks and the images as two sets of observations:
 
@@ -339,6 +339,26 @@ problem = Problem(model=model, state=state, window=window, observations=(tracks,
 ```
 
 An image has errors that are alike over many pixels. Thin it or raise its `std`, or it outweighs the tracks.
+
+### Temperature that acts on the flow: thermal QG
+
+A warm layer is lighter, stands higher and pushes on the water beside it. With a `steric_height` $\sigma$ (m/K) the temperature does so, and the model is the thermal QG of [Warneford and Dellar (2013)](https://people.maths.ox.ac.uk/dellar/papers/ThermalQG.pdf). $T$ now stands for the whole moving layer of depth $H$, and $\sigma = \alpha H$ is the rise of the sea level when the layer warms by one kelvin:
+
+$$
+\psi = \frac{g}{f_0}\left(\eta - \tfrac{1}{2} \sigma T\right), \qquad \theta = \frac{g}{f_0}\, \tfrac{1}{2} \sigma T, \qquad \frac{\partial q'}{\partial t} = -J(\psi, q_b + q' + \beta y) + \frac{1}{L_d^2} J(\psi, \theta) .
+$$
+
+$\psi$ is the flow averaged over the layer, and $\psi + \theta = g \eta / f_0$ the flow at the surface, which an altimeter sees. The two carry $T$ alike, because $J(\theta, T) = 0$.
+
+```python
+model = SeaLevelQG.create(..., background=maps, temperature_background=T_b, steric_height=0.05)
+```
+
+- **What it adds.** Without friction and flux the energy $\frac{1}{2} \int (|\nabla\psi|^2 + \psi^2 / L_d^2)\, dA$ stays, but the source $J(\psi, \theta)$ makes and destroys vorticity where the flow crosses a front.
+- **Fronts are unstable at every short scale.** Where the warm water is to the right of the current (in the northern hemisphere), as in the Gulf Stream, a short wave grows at the rate $\sqrt{\partial_y\psi\, \partial_y\theta} / L_d$, whatever its length. For two currents of 0.1 m/s and $L_d$ = 30 km that is an e-folding in 3.5 days. Keep the upwind scheme or a viscosity, and short windows.
+- **What $T$ must stand for.** An image shows the skin of the ocean. A thin warm layer in summer, or salt that makes up for the heat, breaks the link to the layer, so $\sigma$ is a number to fit or tune, and a leaf of the model.
+- **What it gave on real data.** With one altimeter and daily images of the Gulf Stream in 2016 (six windows of 15 days, 90 steps of conjugate gradients), the error along the satellite left out is 10.30 cm with the tracks alone, 9.07 cm with a passive temperature, 9.13 cm with $\sigma$ = 0.02 and 9.68 cm with 0.05. A fit with 0.05 also needs about twice the steps. So a passive temperature is the better choice for a map, and thermal QG is there to study fronts.
+- **What it does not have.** A `deep_current` and maps of $f$ or $c$ are refused. A flux $F_T$ heats the layer under a fixed sea level, and the rise that comes with it belongs in $F$.
 
 ## The spectral energy budget
 
