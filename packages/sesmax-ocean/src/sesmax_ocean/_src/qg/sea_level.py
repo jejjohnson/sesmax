@@ -4,7 +4,7 @@ The state is the sea level η, which is what an altimeter sees. A step carries i
 block of a few hours with `OpenBaroclinicQG` around the map of the start of the block,
 and then adds a flux. The flux is the control of the reduced-order 4D-Var of Le Guillou
 et al., and the edges of the box take the maps of an earlier product. The same flow can
-carry the sea-surface temperature along.
+carry the sea-surface temperature along, and the temperature can act on the flow.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from gridax.schemes import Scheme, Upwind
 from integrix.march import heun_step
 from jaxtyping import Array, ArrayLike, Bool, Float, PyTree, ScalarLike
 
-from sesmax_core import State
+from sesmax_core import State, as_parameter
 from sesmax_core.domain import Domain
 from sesmax_core.fields import values
 from sesmax_core.forcing import ForcingProtocol, InterpolatedForcing
@@ -44,6 +44,10 @@ __all__ = [
 
 #: The default scheme of the total PV, that of Le Guillou et al.
 UPWIND3 = Upwind(3)
+
+#: How many rows of nodes of land hold a T that acts on the flow. The widest scheme,
+#: WENO9, reads the PV five nodes away, and that PV reads ψ one node further.
+INLAND = 6
 
 
 class SeaLevelQGState(State):
@@ -126,6 +130,24 @@ class SeaLevelQG(eqx.Module):
     hold T_b, which is what flows in, and a node of the coast has the mean of the water
     beside it.
 
+    **Thermal QG.** With a ``steric_height`` σ (m/K) the temperature acts on the flow
+    too. T is then that of the whole moving layer, and σ, its depth times its thermal
+    expansion, is how much one kelvin raises the sea level. Half of that rise does
+    not drive the mean current of the layer, because the warm water is lighter from top
+    to bottom:
+
+        ψ = (g/f₀) (η − σ T / 2),      θ = (g/f₀) σ T / 2
+        ∂ₜq′ = −J(ψ, q_b + q′ + βy) + J(ψ, θ) / L_d²
+
+    These are the equations of Warneford and Dellar (2013), with ψ the flow averaged
+    over the layer and ψ + θ the flow at the surface. Both carry T alike. A flow along
+    the lines of equal temperature feels nothing, and without friction and flux the
+    energy ½ ∫ (|∇ψ|² + ψ² / L_d²) dA stays. Where the current runs with the warm water
+    on its right (in the north), as the Gulf Stream does, waves of all short lengths
+    grow at up to √(∂ᵧψ ∂ᵧθ) / L_d, so the model needs an upwind scheme or a viscosity.
+    A flux F_T heats the layer under a fixed sea level: the rise that comes with it
+    belongs in F.
+
     **Maps of f and c.** Over ten degrees of latitude f changes by a quarter, and the
     speed c of the long waves falls across a front. `create` takes f(y) and c(x, y) as
     maps. With f₀ the mean of f, ψ = g η / f₀ and L_d = c / f of each place, the flow is
@@ -157,6 +179,8 @@ class SeaLevelQG(eqx.Module):
         temperature_background: T_b(t) (K) on the grid, or ``None`` for a model without
             temperature.
         temperature_flux: F_T(t) (K/s) on the grid, or ``None``.
+        steric_height: σ (m/K), a leaf that a fit may estimate, or ``None`` for a
+            temperature that does not act on the flow.
         recompute: Whether a gradient runs each block again and does not store what
             happens inside it.
 
@@ -187,6 +211,7 @@ class SeaLevelQG(eqx.Module):
     deep_current: Float[Array, " 2"] | None = None
     temperature_background: ForcingProtocol | None = None
     temperature_flux: ForcingProtocol | None = None
+    steric_height: Float[Array, ""] | None = None
     recompute: bool = eqx.field(static=True, default=True)
 
     def __check_init__(self) -> None:
@@ -203,6 +228,16 @@ class SeaLevelQG(eqx.Module):
             raise ConfigurationError(
                 "SeaLevelQG: a temperature_flux needs a temperature_background"
             )
+        if self.steric_height is not None:
+            if self.temperature_background is None:
+                raise ConfigurationError(
+                    "SeaLevelQG: a steric_height needs a temperature_background"
+                )
+            if self.maps is not None or self.deep_current is not None:
+                raise ConfigurationError(
+                    "SeaLevelQG: a steric_height does not go with a deep_current or "
+                    "maps of f or c"
+                )
         if self.maps is not None and self.deep_current is not None:
             raise ConfigurationError(
                 "SeaLevelQG: a deep_current does not go with maps of f or c"
@@ -229,6 +264,7 @@ class SeaLevelQG(eqx.Module):
         deep_current: Float[ArrayLike, " 2"] | None = None,
         temperature_background: ForcingProtocol | None = None,
         temperature_flux: ForcingProtocol | None = None,
+        steric_height: ScalarLike | None = None,
         recompute: bool = True,
         sine_matrices: bool = False,
     ) -> SeaLevelQG:
@@ -261,6 +297,11 @@ class SeaLevelQG(eqx.Module):
             temperature_background: T_b(t) (K) on the grid, for a state with a
                 temperature.
             temperature_flux: F_T(t) (K/s) on the grid, or ``None``.
+            steric_height: σ (m/K), how much the sea level rises when the layer warms
+                by one kelvin, which makes the model thermal QG. It is the depth of
+                the layer times its thermal expansion: 0.05 for 250 m and 2e-4 per
+                kelvin. ``None`` is a temperature that the
+                flow only carries.
             recompute: Whether a gradient runs each block again, which saves memory.
                 Every product with the tangent or the adjoint then runs the model once
                 more, so ``False`` makes a Gauss-Newton solve faster where the steps
@@ -314,6 +355,9 @@ class SeaLevelQG(eqx.Module):
             deep_current=current,
             temperature_background=temperature_background,
             temperature_flux=temperature_flux,
+            steric_height=(
+                None if steric_height is None else as_parameter(steric_height)
+            ),
             recompute=recompute,
         )
 
@@ -429,7 +473,7 @@ class SeaLevelQG(eqx.Module):
 
         so the scheme and the friction damp in both directions, and a run back and
         forth returns to its start only as closely as they allow. The mirrored flow
-        carries T as it is.
+        carries T as it is, and σ → −σ.
 
         Args:
             state: The sea level at ``t0``.
@@ -443,12 +487,13 @@ class SeaLevelQG(eqx.Module):
         model, start = self._unwrapped(), jnp.asarray(t0) - dt
         state = model._with_fluxes(self._plain(state), start, -1.0 * dt)
         if model.dynamics:
-            # β → −β, and U_b → −U_b and f − f₀ → f₀ − f, if there are any
+            # β → −β, and U_b → −U_b, σ → −σ and f − f₀ → f₀ − f, if there are any
             mirrored = eqx.tree_at(
                 lambda tree: jax.tree.leaves(
                     (
                         tree.box.consts.coriolis_gradient,
                         tree.deep_current,
+                        tree.steric_height,
                         None if tree.maps is None else tree.maps.planetary_vorticity,
                     )
                 ),
@@ -546,26 +591,46 @@ class SeaLevelQG(eqx.Module):
         zero = 0.0
         if self.maps is not None:
             zero = jnp.mean(around.sea_level)
-        reference = ssh_to_streamfn(around.sea_level - zero, f0, gravity)
-        flow = OpenBaroclinicQG.around(
-            self.box, _one_layer(reference), deep_current=self.deep_current
-        )
-        # q′ = (∇² − 1/L_d²) (ψ − ψ_b), zero on the coasts
-        streamfunction = ssh_to_streamfn(state.sea_level - zero, f0, gravity)
-        start = free * values(
-            flow.state_of(_one_layer(streamfunction)).potential_vorticity
-        )
         dry = None if self.mask is None else _on_land(self.mask)
 
         def beside_land(temperature: Float[Array, "y x"]) -> Float[Array, "y x"]:
             # no heat crosses a coast, and what is stored on land stays there
             return temperature if dry is None else _filled(temperature, dry)
 
-        warm = _temperature(state)
+        def half_rise(
+            temperature: Float[Array, "*layer y x"] | None,
+        ) -> Float[Array, "*layer y x"] | float:
+            # σ T / 2
+            if temperature is None or self.steric_height is None:
+                return 0.0
+            return 0.5 * self.steric_height * temperature
+
+        def streamfunction_of(
+            sea_level: Float[Array, "y x"], temperature: Float[Array, "y x"] | None
+        ) -> Float[Array, "layer y x"]:
+            # ψ = (g/f₀) (η − σ T / 2)
+            driving = sea_level - zero - half_rise(temperature)
+            return _one_layer(ssh_to_streamfn(driving, f0, gravity))
+
+        warm, entering = _temperature(state), _temperature(around)
         if warm is not None:
             # T_b flows in through the edges
-            inside = jnp.where(free > 0.0, warm, _temperature(around))
-            warm = _one_layer(beside_land(inside).astype(start.dtype))
+            warm = jnp.where(free > 0.0, warm, entering)
+            if dry is not None:
+                # in ψ a step of T inland of the coast would be a line of vorticity
+                rings = 1 if self.steric_height is None else INLAND
+                entering = _filled(entering, dry, rings)
+                warm = _filled(warm, dry, rings)
+        flow = OpenBaroclinicQG.around(
+            self.box,
+            streamfunction_of(around.sea_level, entering),
+            deep_current=self.deep_current,
+        )
+        # q′ = (∇² − 1/L_d²) (ψ − ψ_b), zero on the coasts
+        streamfunction = streamfunction_of(state.sea_level, warm)
+        start = free * values(flow.state_of(streamfunction).potential_vorticity)
+        if warm is not None:
+            warm = _one_layer(warm.astype(start.dtype))
         # the nodes whose temperature the flow changes
         water = free if dry is None else free * ~dry
 
@@ -579,17 +644,25 @@ class SeaLevelQG(eqx.Module):
                 return moving, None
             # −J(ψ, T) − U_b · ∇T, with the ψ of this stage
             wet = _one_layer(beside_land(temperature[0]))
-            return moving, water * flow._carried(flow._invert_pv(q), wet)
+            advected = water * flow._carried(flow._invert_pv(q), wet)
+            if self.steric_height is not None:
+                # J(ψ, θ) / L_d² = −(−J(ψ, θ)) / L_d², with the faces of −J(ψ, T)
+                source = ssh_to_streamfn(half_rise(advected), f0, gravity)
+                moving = moving - self.box._screened(source)
+            return moving, advected
 
         def advance(_: int, carried: PyTree) -> PyTree:
             return heun_step(carried, rate, dt / self.substeps)
 
         # a plain loop: its gradient took two thirds of the time of a diffrax solve
         end, warm = jax.lax.fori_loop(0, self.substeps, advance, (start, warm))
-        return _state(
-            zero + streamfn_to_ssh(flow._invert_pv(end)[0], f0, gravity),
-            None if warm is None else beside_land(warm[0]),
-        )
+        if warm is not None:
+            warm = warm[0]
+            if dry is not None:
+                warm = _filled(warm, dry, 1 if self.steric_height is None else INLAND)
+        # η = (f₀/g) ψ + σ T / 2
+        driving = streamfn_to_ssh(flow._invert_pv(end)[0], f0, gravity)
+        return _state(zero + driving + half_rise(warm), warm)
 
 
 @eqx.filter_jit
@@ -657,12 +730,16 @@ def following_flux(
         raise ConfigurationError(
             f"following_flux: a flux in time takes two blocks or more, not {n_blocks}"
         )
-    free = replace(model, flux=None, temperature_background=None, temperature_flux=None)
+    free = replace(model, flux=None, temperature_flux=None)
+    if model.steric_height is None:
+        # it does not act on the sea level
+        free = replace(free, temperature_background=None)
 
     def missed(start: Float[Array, ""]) -> Float[Array, "y x"]:
-        here, there = (free.background(t, free.grid) for t in (start, start + dt))
-        moved = free.step(SeaLevelQGState(sea_level=here), dt, t0=start)
-        return share * (there - moved.sea_level) / dt
+        # η_b, and T_b where it acts on the flow
+        here, there = (free._edges(t) for t in (start, start + dt))
+        moved = free.step(here, dt, t0=start)
+        return share * (there.sea_level - moved.sea_level) / dt
 
     starts = t0 + dt * jnp.arange(n_blocks, dtype=jnp.result_type(float))
     return InterpolatedForcing.from_data(starts, jax.lax.map(missed, starts))
@@ -689,8 +766,13 @@ def _on_land(mask: Mask2D) -> Bool[Array, "y x"]:
     return land[:-1, :-1] | land[1:, :-1] | land[:-1, 1:] | land[1:, 1:]
 
 
-def _filled(field: Float[Array, "y x"], dry: Bool[Array, "y x"]) -> Float[Array, "y x"]:
-    """A field with the mean of the water around each node of land, 0 where none is."""
+def _filled(
+    field: Float[Array, "y x"], dry: Bool[Array, "y x"], rings: int = 1
+) -> Float[Array, "y x"]:
+    """A field continued over ``rings`` rows of nodes of land, and 0 further inland.
+
+    A node takes the mean of those around it that have a value already.
+    """
 
     def around(array: Float[Array, "y x"]) -> Float[Array, "y x"]:
         # the sum over 3 x 3 nodes, and over those inside the array along its rim
@@ -698,9 +780,12 @@ def _filled(field: Float[Array, "y x"], dry: Bool[Array, "y x"]) -> Float[Array,
         rows = rows[:-2] + rows[1:-1] + rows[2:]
         return rows[:, :-2] + rows[:, 1:-1] + rows[:, 2:]
 
-    total = around(jnp.where(dry, 0.0, field))
-    count = around(jnp.where(dry, 0.0, jnp.ones_like(field)))
-    return jnp.where(dry, total / jnp.maximum(count, 1.0), field)
+    for _ in range(rings):
+        total = around(jnp.where(dry, 0.0, field))
+        count = around(jnp.where(dry, 0.0, jnp.ones_like(field)))
+        field = jnp.where(dry, total / jnp.maximum(count, 1.0), field)
+        dry = dry & (count == 0.0)
+    return field
 
 
 def _mirrored(state: SeaLevelQGState) -> SeaLevelQGState:
