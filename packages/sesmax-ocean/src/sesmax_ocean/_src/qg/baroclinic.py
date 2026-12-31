@@ -719,7 +719,7 @@ class BaroclinicQG(SumOfTerms):
         """
         # −f₀² λₘ ψ̃ₘ, from ψ on the walls
         on_the_walls = -self._screened(self.waters.on_the_shore(streamfunction))
-        free = self.waters.area == 1.0
+        free = self.waters.free
         # ζ of the friction along the coast
         rubbed = self._slip_vorticity(streamfunction)
 

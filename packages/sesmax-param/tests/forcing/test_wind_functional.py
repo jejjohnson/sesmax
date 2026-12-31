@@ -1,4 +1,4 @@
-"""Tests for the raw wind-stress primitive.
+"""Tests for the raw wind-stress primitives.
 
 Moved from sesmax-core's ``tests/forcing_ops/test_forcing_functional.py``,
 whose drag and damping classes went to ``parameterizations/`` (sesmax#262).
@@ -6,11 +6,12 @@ whose drag and damping classes went to ``parameterizations/`` (sesmax#262).
 
 from __future__ import annotations
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 from gridax.stencils import interior
 
-from sesmax_param.forcing import wind_stress_tendency
+from sesmax_param.forcing import bulk_wind_stress, wind_stress_tendency
 
 
 class TestWindStressTendency:
@@ -41,3 +42,16 @@ class TestWindStressTendency:
         np.testing.assert_allclose(du[1:-1, 1:-1], 0.5)
         np.testing.assert_allclose(du[0], 0.0)
         np.testing.assert_allclose(du[:, -1], 0.0)
+
+
+class TestBulkWindStress:
+    def test_it_is_along_the_wind_and_grows_with_its_square(self):
+        tau_x, tau_y = bulk_wind_stress(
+            jnp.array([3.0, 6.0]), jnp.array([-4.0, -8.0]), 1e-3, air_density=1.25
+        )
+        np.testing.assert_allclose(tau_x, [0.01875, 0.075], rtol=1e-6)
+        np.testing.assert_allclose(tau_y, [-0.025, -0.1], rtol=1e-6)
+
+    def test_grad_is_zero_at_rest(self):
+        slope = jax.grad(lambda u: bulk_wind_stress(u, 0.0 * u, 1e-3)[0])(0.0)
+        assert float(slope) == 0.0

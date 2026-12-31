@@ -1,7 +1,7 @@
-"""Raw functional wind-stress primitive (Layer 0).
+"""Raw functional wind-stress primitives (Layer 0).
 
-A pure, stateless function that computes the core math of surface wind
-stress. It mirrors the stencils of :mod:`gridax`: no grid object, no
+Pure, stateless functions that compute the core math of surface wind
+stress. They mirror the stencils of :mod:`gridax`: no grid object, no
 interpolation, no ghost ring, and no masking. The caller supplies every
 field **already at the correct stagger** and is responsible for any
 ghost-ring padding and land/ocean masking afterwards. Moved from
@@ -33,7 +33,9 @@ References
 
 from __future__ import annotations
 
-from jaxtyping import Array, Float
+from jaxtyping import Array, ArrayLike, Float
+
+from sesmax_param._src._cgrid import safe_speed
 
 
 def wind_stress_tendency(
@@ -76,3 +78,44 @@ def wind_stress_tendency(
     """
     # du_wind = tau / (rho0 * dz_top)
     return tau_on_face / (rho0 * dz_top)
+
+
+def bulk_wind_stress(
+    wind_x: Float[Array, " ..."],
+    wind_y: Float[Array, " ..."],
+    drag_coefficient: Float[ArrayLike, " ..."],
+    *,
+    air_density: float = 1.2,
+) -> tuple[Float[Array, " ..."], Float[Array, " ..."]]:
+    """The stress of the wind on the water, by the quadratic bulk formula.
+
+        tau = rho_a C |U| U
+
+    Give the wind at 10 m less the surface current for a stress that the
+    current feels, which takes energy from the eddies.
+
+    Parameters
+    ----------
+    wind_x, wind_y : Float[Array, " ..."]
+        The components of the wind ``U`` at the same points [m/s].
+    drag_coefficient : float or Float[Array, " ..."]
+        The dimensionless ``C``, a number or one per point.
+    air_density : float
+        ``rho_a`` [kg/m^3].
+
+    Returns
+    -------
+    tuple of Float[Array, " ..."]
+        The components of the stress [N/m^2]. Its gradient is finite at rest.
+
+    Examples
+    --------
+    >>> import jax.numpy as jnp
+    >>> from sesmax_param.forcing import bulk_wind_stress
+    >>> tau_x, tau_y = bulk_wind_stress(jnp.array(6.0), jnp.array(8.0), 1e-3)
+    >>> round(float(tau_x), 4), round(float(tau_y), 4)
+    (0.072, 0.096)
+    """
+    # rho_a C |U|
+    rate = air_density * drag_coefficient * safe_speed(wind_x, wind_y)
+    return rate * wind_x, rate * wind_y

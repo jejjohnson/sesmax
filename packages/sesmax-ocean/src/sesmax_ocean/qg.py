@@ -1,15 +1,16 @@
 """Public surface for sesmax-ocean's quasi-geostrophic models.
 
-:class:`BarotropicQG` and :class:`BaroclinicQG` step a potential vorticity on
-T-points and invert it for the streamfunction, ∇²ψ = q for one layer and mode by
-mode for several. :class:`BarotropicMeshQG` and :class:`BaroclinicMeshQG` are the same
-models on a triangle mesh, with a value per vertex. :class:`OpenBaroclinicQG` is the
-layered model around an observed flow, which enters and leaves through the edges of
-the box. :class:`BackscatterQG` is the one that gives the eddies back the energy that
-its numerics take. :class:`PeriodicBaroclinicQG` is the layered model in a box that
-wraps around, on a steady sheared current. :class:`SeaLevelQG` steps the sea level of
-one layer in blocks, with edges that follow a series of maps and a flux that a 4D-Var
-estimates, and :func:`following_flux` holds it part of the way to those maps.
+:class:`BarotropicQG` and :class:`BaroclinicQG` step a potential vorticity on T-points
+and invert it for the streamfunction, ∇²ψ = q for one layer and mode by mode for
+several. :class:`BarotropicMeshQG` and :class:`BaroclinicMeshQG` are the same models on
+a triangle mesh, with a value per vertex. :class:`OpenBaroclinicQG` is the layered model
+around an observed flow, which enters and leaves through the edges of the box.
+:class:`BackscatterQG` is the one that gives the eddies back the energy that its
+numerics take. :class:`MixedLayerQG` is the one under a wind that feels the current and
+under air that warms the surface. :class:`PeriodicBaroclinicQG` is the layered model in
+a box that wraps around, on a steady sheared current. :class:`SeaLevelQG` steps the sea
+level of one layer in blocks, with edges that follow a series of maps and a flux that a
+4D-Var estimates, and :func:`following_flux` holds it part of the way to those maps.
 :class:`ReparameterizedQG` steps the thickness and the velocity of
 :class:`sesmax_ocean.swm.MultilayerShallowWater2D` and projects them onto geostrophic
 balance. :func:`spectral_energy_budget` splits the energy of a layered state by
@@ -42,6 +43,7 @@ from sesmax_ocean._src.qg.mesh import (
     BarotropicMeshQGDiagnostics,
     BarotropicMeshQGState,
 )
+from sesmax_ocean._src.qg.mixed_layer import MixedLayerQG, MixedLayerQGState
 from sesmax_ocean._src.qg.open_edges import OpenBaroclinicQG
 from sesmax_ocean._src.qg.periodic import (
     PeriodicBaroclinicQG,
@@ -79,6 +81,8 @@ __all__ = [
     "BarotropicQGPhysConsts",
     "BarotropicQGState",
     "EnergyBudget",
+    "MixedLayerQG",
+    "MixedLayerQGState",
     "OpenBaroclinicQG",
     "PeriodicBaroclinicQG",
     "PeriodicBaroclinicQGParams",

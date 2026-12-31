@@ -52,7 +52,7 @@ The [capability index](capabilities.md) lists every public name on one page, wit
 |---|---|
 | [Bases](param_basis.md) | `SpatialBasis`, `TemporalBasis`, `BasisForcing`, `TransformedForcing`, `control_filter`, the vector versions; `ConstantInTime`, `FourierInTime`, `HatInTime`, `PiecewiseConstantInTime`, `GaussianWindowsInTime`, `CosineWindowsInTime`; `SumForcing`, `flux_series`, `wave_packet_forcing`, `wave_packet_covariance`, `wave_packet_statistics`, `packet_centers`; the `spatial_from_*` constructors, `tile_in_time`, `matern_spectral_density` |
 | [Covariances](param_covariance.md) | `blended_covariance`, `drifting_covariance`, `equatorial_wave_covariance`, `inertia_gravity_covariance`, `rossby_wave_covariance` |
-| [Forcing](param_forcing.md) | `WindStress2D`, `WindStress3D`, `WindCurl2D`, `wind_stress_tendency`, `SeasonalWindForcing` |
+| [Forcing](param_forcing.md) | `WindStress2D`, `WindStress3D`, `WindCurl2D`, `bulk_wind_stress`, `wind_stress_tendency`, `SeasonalWindForcing` |
 | [Model error](param_error.md) | `ModelError`, `bias` |
 | [Model error in vardax](param_da.md) | `to_vardax`, `coloured` (needs vardax) |
 | [Multiscale](param_multiscale.md) | `residual` |
@@ -63,7 +63,7 @@ The [capability index](capabilities.md) lists every public name on one page, wit
 
 | Page | Contents |
 |---|---|
-| [QG models](ocean_qg.md) | `BarotropicQG`, `BarotropicMeshQG`, `BaroclinicQG`, `BaroclinicMeshQG`, with their state, parameter, constant and diagnostic classes; `BaroclinicQG.with_maps`, for a Coriolis parameter and a deformation radius of each place; `BackscatterQG`, which gives the eddies back the energy that the numerics take; `OpenBaroclinicQG`, around a flow that crosses the edges; `PeriodicBaroclinicQG`, in a box that wraps around, on a sheared current; `SeaLevelQG`, which steps the sea level in blocks between maps, with one deformation radius or a map of it; `ReparameterizedQG` and its diagnostics |
+| [QG models](ocean_qg.md) | `BarotropicQG`, `BarotropicMeshQG`, `BaroclinicQG`, `BaroclinicMeshQG`, with their state, parameter, constant and diagnostic classes; `BaroclinicQG.with_maps`, for a Coriolis parameter and a deformation radius of each place; `BackscatterQG`, which gives the eddies back the energy that the numerics take; `MixedLayerQG`, under a wind that feels the current and air that warms the surface; `OpenBaroclinicQG`, around a flow that crosses the edges; `PeriodicBaroclinicQG`, in a box that wraps around, on a sheared current; `SeaLevelQG`, which steps the sea level in blocks between maps, with one deformation radius or a map of it; `ReparameterizedQG` and its diagnostics |
 | [Shallow-water models](ocean_swm.md) | `NonlinearShallowWater2D`, `MultilayerShallowWater2D`, with their state, parameter, constant and diagnostic classes |
 | [Models on the sphere](ocean_spherical.md) | `SphericalSWM`, `SphericalQG`, with their state, parameter, constant and diagnostic classes |
 | [Models as sums of terms](ocean_terms.md) | `LateralViscosity`, `BottomDrag`, `VorticityDrag` |

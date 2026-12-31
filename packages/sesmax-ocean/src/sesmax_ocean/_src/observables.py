@@ -16,6 +16,7 @@ from sesmax_core.component import Observable
 from sesmax_core.fields import values
 from sesmax_ocean._src.qg.baroclinic import BaroclinicQG
 from sesmax_ocean._src.qg.barotropic import BarotropicQG
+from sesmax_ocean._src.qg.mixed_layer import MixedLayerQG
 from sesmax_ocean._src.qg.periodic import PeriodicBaroclinicQG
 from sesmax_ocean._src.qg.reparameterized import ReparameterizedQG
 from sesmax_ocean._src.qg.sea_level import SeaLevelQG
@@ -236,9 +237,9 @@ def ocean_observables(model: Model | SeaLevelQG) -> dict[str, Observable]:
     v from an x-difference at U; the spherical ones at U and V. `SeaLevelQG` has the
     height as its state, and its velocities are the slopes of it, placed as in the
     other Cartesian QG models. With a temperature it shows ``"sst"`` too, the anomaly T
-    (K) at T. `PeriodicBaroclinicQG` shows its departure from the
-    background current, all three at its nodes, up to the far edges where the box
-    starts again.
+    (K) at T, and `MixedLayerQG` shows the temperature of its slab.
+    `PeriodicBaroclinicQG` shows its departure from the background current, all three at
+    its nodes, up to the far edges where the box starts again.
 
     Args:
         model: The model. One that is not the ocean's, or runs on a mesh, shows
@@ -289,7 +290,15 @@ def ocean_observables(model: Model | SeaLevelQG) -> dict[str, Observable]:
     else:
         return {}
     grid_owner = model.swm if isinstance(model, ReparameterizedQG) else model
-    return {
+    observables = {
         name: Observable(read=read, grid=grid_owner.grid, mask=grid_owner.mask)
         for name, read in reads.items()
     }
+    if isinstance(model, MixedLayerQG):
+        # only the nodes of water have a temperature: a coast must not be read as 0 K
+        observables["sst"] = Observable(
+            read=_located(lambda state: values(state.temperature), "T"),
+            grid=model.grid,
+            mask=model._nodes,
+        )
+    return observables

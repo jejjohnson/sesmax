@@ -84,6 +84,11 @@ class Waters(eqx.Module):
             shore=jnp.asarray(np.concatenate(shore), dtype=int),
         )
 
+    @property
+    def free(self) -> Bool[Array, "y x"]:
+        """The nodes of water, off the walls, the coasts and the land."""
+        return self.area == 1.0
+
     def integral(self, field: Float[Array, "mode y x"]) -> Float[Array, "mode piece"]:
         """∫ dA of a field over each piece, in cells."""
         totals = jnp.zeros((field.shape[0], self.shore.shape[0]), dtype=field.dtype)
@@ -405,7 +410,7 @@ def coast_vorticity(
         >>> coast_vorticity(psi, grid, waters, 0.0)[0, 0].tolist()
         [0.0, -2.0, -2.0, -2.0, 0.0, 0.0]
     """
-    free = waters.area == 1.0
+    free = waters.free
     rise, neighbours = jnp.zeros_like(streamfunction), jnp.zeros(free.shape, int)
     for axis, name in ((-1, "x"), (-2, "y")):
         for shift in (1, -1):

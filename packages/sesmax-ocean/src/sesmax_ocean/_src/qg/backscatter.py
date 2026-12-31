@@ -25,8 +25,6 @@ from gridax import (
     advect,
     diffuse,
     diffusive_fluxes,
-    grad_perp,
-    interpolate,
 )
 from gridax.schemes import Upwind
 from jaxtyping import Array, Float, PyTree
@@ -35,6 +33,7 @@ from sesmax_core import Term, TermFn, as_parameter
 from sesmax_core.fields import each, placed, values
 from sesmax_ocean._src.errors import ConfigurationError
 from sesmax_ocean._src.qg.baroclinic import BaroclinicQG, BaroclinicQGState
+from sesmax_ocean._src.qg.geostrophic import velocity_around_nodes
 
 
 __all__ = ["BackscatterQG", "BackscatterQGState"]
@@ -186,7 +185,7 @@ class BackscatterQG(BaroclinicQG):
         for name, value in lengths.items():
             if not value > 0:
                 raise ConfigurationError(f"{name} must be positive, not {value}")
-        free = np.asarray(model.waters.area) == 1.0
+        free = np.asarray(model.waters.free)
         return cls(
             **{item.name: getattr(model, item.name) for item in fields(model)},
             efficiency=efficiency,
@@ -284,7 +283,7 @@ class BackscatterQG(BaroclinicQG):
 
     def _water(self, like: Float[Array, "*field"]) -> Float[Array, "y x"]:
         """One on the nodes of water, zero on the walls, the coasts and the land."""
-        return (self.waters.area == 1.0).astype(like.dtype)
+        return self.waters.free.astype(like.dtype)
 
     def _over_the_depth(self, field: Float[Array, "layer y x"]) -> Float[Array, "y x"]:
         """Σₖ (Hₖ/H) fₖ."""
@@ -395,12 +394,9 @@ class BackscatterQG(BaroclinicQG):
         mean = self._over_the_depth(
             streamfunction - self.waters.on_the_shore(streamfunction)
         )
-        # zero on a corner that touches a coast, so no water crosses the faces there
-        inside = interpolate(mean, self.grid, src="T", dst="X", mask=self._nodes)
-        velocity = grad_perp(inside, self.grid, at="X")
         carried = advect(
             store,
-            *velocity,
+            *velocity_around_nodes(mean, self.grid, self._nodes),
             self.grid,
             scheme=Upwind(1),
             mask=self._nodes,
