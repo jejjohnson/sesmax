@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from gridax import GridOps
+from gridax import CartesianCGrid2D, GridOps, Mask2D, grad_perp, interpolate
 from jaxtyping import Array, Float
 
 
@@ -53,3 +53,36 @@ def geostrophic_velocity(
     zonal = zonal.at[..., 0, :].set(first_zonal)
     meridional = meridional.at[..., :, 0].set(first_meridional)
     return zonal, meridional
+
+
+def velocity_around_nodes(
+    streamfunction: Float[Array, "y x"], grid: CartesianCGrid2D, nodes: Mask2D
+) -> tuple[Float[Array, "y x"], Float[Array, "y x"]]:
+    """u at U and v at V, across the faces of the cell around each node.
+
+    A tracer at the nodes moves with them. ψ goes to the corners of those cells, and is
+    zero on a corner that touches a coast, so no water crosses the faces there.
+
+    Args:
+        streamfunction: ψ of one layer, less its value on the shore.
+        grid: The grid.
+        nodes: The nodes of water, as the wet cells of the grid.
+
+    Examples:
+        A current to the east, which turns back at the walls:
+
+        >>> import jax.numpy as jnp
+        >>> import numpy as np
+        >>> from gridax import CartesianCGrid2D, Mask2D
+        >>> grid = CartesianCGrid2D.from_interior(6, 6, 6.0, 6.0)
+        >>> y = jnp.arange(8.0)[:, None] * jnp.ones(8)
+        >>> nodes = Mask2D.from_mask(
+        ...     np.pad(np.ones((5, 5), bool), ((1, 2), (1, 2)))
+        ... )
+        >>> from sesmax_ocean._src.qg.geostrophic import velocity_around_nodes
+        >>> u, v = velocity_around_nodes(-y, grid, nodes)
+        >>> float(u[3, 3]), float(v[3, 3])
+        (1.0, 0.0)
+    """
+    corners = interpolate(streamfunction, grid, src="T", dst="X", mask=nodes)
+    return grad_perp(corners, grid, at="X")

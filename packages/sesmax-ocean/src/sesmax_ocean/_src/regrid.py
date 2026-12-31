@@ -20,6 +20,7 @@ from sesmax_core.fields import placed, values
 from sesmax_ocean._src.qg.backscatter import BackscatterQG
 from sesmax_ocean._src.qg.baroclinic import BaroclinicQG
 from sesmax_ocean._src.qg.barotropic import BarotropicQG
+from sesmax_ocean._src.qg.mixed_layer import MixedLayerQG
 from sesmax_ocean._src.qg.reparameterized import ReparameterizedQG
 from sesmax_ocean._src.swm._shared import points_of
 from sesmax_ocean._src.swm.multilayer import MultilayerShallowWater2D
@@ -181,12 +182,17 @@ def regrid_state(source: Model, state: PyTree, target: Model) -> PyTree:
     points = {"potential_vorticity": "X"} if is_qg else points_of(state)
     if isinstance(source, BackscatterQG):
         points["eddy_energy"] = "X"
+    if isinstance(source, MixedLayerQG):
+        points["temperature"] = "X"
     # The ghosts alone: the projection of a ReparameterizedQG is the target's.
     filled = getattr(source, "swm", source).apply_boundary_conditions(state)
     fields = {}
     for name, at in points.items():
         field = getattr(filled, name)
         coarse = values(field)
+        if name == "temperature":
+            # T is zero on the walls, which are not water: the nearest node of water
+            coarse = jnp.pad(coarse[1:-2, 1:-2], ((1, 2), (1, 2)), mode="edge")
         fine = _refined(coarse, source.grid, target.grid, at)
         if name == "thickness":
             # h ⟨h_c⟩ / ⟨h⟩, the volume of the layer, with h > 0 where it was

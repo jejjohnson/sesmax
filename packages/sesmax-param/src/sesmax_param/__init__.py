@@ -84,6 +84,7 @@ from sesmax_param.forcing import (
     WindCurl2D,
     WindStress2D,
     WindStress3D,
+    bulk_wind_stress,
     wind_stress_tendency,
 )
 from sesmax_param.multiscale import residual
@@ -163,6 +164,7 @@ __all__ = [
     "__version__",
     "bias",
     "blended_covariance",
+    "bulk_wind_stress",
     "control_filter",
     "deformation_wavenumber",
     "drifting_covariance",

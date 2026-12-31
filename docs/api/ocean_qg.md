@@ -115,6 +115,38 @@ The maps bring back a third of the eddies of the subtropics, where one $c$ of 3.
 
 A model with maps takes no `seabed` and no backscatter, `spectral_energy_budget` refuses it, and a run spec has no key for the maps yet. The maps are constants, as are $f_0$, β and the stratification: their gradients are zero.
 
+## A mixed layer under a reanalysis
+
+The wind of a `BaroclinicQG` is a curl that is given, whatever the ocean does. `MixedLayerQG.around(model, wind, air, flux)` computes the stress from the wind at 10 m instead, with the current of the top layer and the temperature $T$ of a slab of water at the surface, after [Hogg et al. (2009)](https://doi.org/10.1175/2009JCLI2629.1):
+
+$$
+\boldsymbol{\tau} = \rho_a C \left[ 1 + s \left( T - T_a \right) \right] \left\| \mathbf{U} - r \mathbf{u} \right\| \left( \mathbf{U} - r \mathbf{u} \right),
+\qquad
+\partial_t q_1 = \dots + \frac{\hat{\mathbf{z}} \cdot \nabla \times \boldsymbol{\tau}}{\rho_0 H_1} ,
+$$
+
+$$
+\partial_t T = - \left( \mathbf{u} + \frac{\boldsymbol{\tau} \times \hat{\mathbf{z}}}{\rho_0 f h} \right) \cdot \nabla T + \frac{Q + \lambda \left( T_a - T \right)}{\rho_0 c\, h} + K \nabla^2 T .
+$$
+
+`current_feedback` is $r$: with 1 the wind takes energy from the eddies, with 0 it does not see them. `temperature_feedback` is $s$ (1/K), zero by default.
+
+```python
+wind = InterpolatedForcing.from_data(seconds, uv10)  # at the nodes, (time, 2, y, x)
+air = InterpolatedForcing.from_data(seconds, t2m)  # (time, y, x)
+# the flux of the reanalysis, corrected for the temperature of its own surface
+flux = InterpolatedForcing.from_data(seconds, q_net - 35.0 * (t2m - sst))
+model = MixedLayerQG.around(basin, wind, air, flux, heat_exchange=35.0)
+state = model.state_of(q, sst[0])  # the PV of a run without it, and a first T
+ocean_observables(model)["sst"]
+```
+
+The air temperature, the flux and the first $T$ may be NaN on land. Fill them on the water, where the coast of the reanalysis is not the model's.
+
+With that $Q$ the slab gets $Q_r - \lambda (T - T_r)$ for the flux $Q_r$ and the surface temperature $T_r$ of the reanalysis ([Barnier et al., 1995](https://doi.org/10.1016/0924-7963(94)00034-9)). This draws $T$ to $T_r$ over some two months for a depth of 50 m, so $T$ is not a prediction that owes nothing to the observations.
+
+The slab has a constant depth and gives nothing to the layers below. $T$ changes the flow through $s$ alone: neither the density of the layers nor their thickness feels it, and the entrainment of Q-GCM is left out, because it needs one temperature for each whole layer. The water that wells up has the temperature of the slab, so there is no cold tongue over an upwelling. It works with maps of $f$ and $c$; a `BackscatterQG`, a box with open edges and the energy budget refuse it.
+
 ## Open edges
 
 `OpenBaroclinicQG.around(model, streamfunction)` opens the box of a `BaroclinicQG` to a flow that crosses its edges, such as the ocean of one real day. It writes $\psi = \psi_r + \psi'$ and $q = q_r + q'$ around that reference flow and steps $q'$ with the full advection. $\psi'$ is zero on the edges and the coasts, so the inversion of the closed box serves unchanged, and the current enters and leaves where it did in the reference for the whole run. `balanced` adds a steady tendency that holds a mean flow in place, and `edge_rate` damps $q'$ in a rim along the edges.

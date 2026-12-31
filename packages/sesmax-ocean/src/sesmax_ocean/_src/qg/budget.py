@@ -14,6 +14,7 @@ from sesmax_core.fields import values
 from sesmax_ocean._src.errors import ConfigurationError
 from sesmax_ocean._src.qg.backscatter import BackscatterQG
 from sesmax_ocean._src.qg.baroclinic import BaroclinicQG
+from sesmax_ocean._src.qg.mixed_layer import MixedLayerQG
 from sesmax_ocean._src.qg.open_edges import OpenBaroclinicQG
 
 
@@ -157,6 +158,10 @@ def spectral_energy_budget(model: BaroclinicQG, state: PyTree) -> EnergyBudget:
     if model.maps is not None:
         raise ConfigurationError(
             "the budget has one stratification, and this model has maps of f or c"
+        )
+    if isinstance(model, MixedLayerQG):
+        raise ConfigurationError(
+            "the budget has a steady wind, and that of a MixedLayerQG changes"
         )
     params = model.params
     potential_vorticity = values(state.potential_vorticity)
