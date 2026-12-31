@@ -1,5 +1,67 @@
 # Changelog
 
+## [0.2.0](https://github.com/jejjohnson/sesmax/compare/sesmax-ocean-v0.1.0...sesmax-ocean-v0.2.0) (2026-12-31)
+
+
+### ⚠ BREAKING CHANGES
+
+* **ocean:** SphericalSWM.viscosity is replaced by the method SphericalSWM.friction, and TimeDomain has a fourth field, nt.
+* **ocean:** runs of layered QG give other numbers. keep_volume=False, or keep_volume: false in the model.params of a run spec, has ψ = 0 on the walls as before.
+* **ocean:** a layered QG run that names no scheme uses WENO-Z 9, not 5. Set `scheme: wenoz5`, or `scheme: arakawa`, for the earlier behaviour.
+* **ocean:** a layered QG run that names no scheme gives different numbers. Use `scheme=None`, or `scheme: arakawa` in a run spec, for the previous behaviour, also when continuing an older run.
+* **ocean:** Basin no longer has Lx and Ly, which follow from its bounds, and bundles of layout 0.1.0 have to be built again.
+
+### Features
+
+* covariances that change by region, equatorial waves and a deep current in SeaLevelQG ([#565](https://github.com/jejjohnson/sesmax/issues/565)) ([f926758](https://github.com/jejjohnson/sesmax/commit/f92675881d9dd48aec6ee5152fbe967f06a5709f))
+* error bars, parts and currents in optimal interpolation, and faster fits ([#556](https://github.com/jejjohnson/sesmax/issues/556)) ([d87b5db](https://github.com/jejjohnson/sesmax/commit/d87b5db2678dd6b2ba0b68fbd209dc6eaa61708a))
+* **experiment:** map tracks by optimal interpolation, miost and nudging ([#501](https://github.com/jejjohnson/sesmax/issues/501)) ([1ab888d](https://github.com/jejjohnson/sesmax/commit/1ab888db0349b6c1e3f206de9d68ae7145969b02))
+* **experiment:** store runs with coordinates, units and no ghost cells ([#530](https://github.com/jejjohnson/sesmax/issues/530)) ([f23c2fd](https://github.com/jejjohnson/sesmax/commit/f23c2fd1621118dec3b474a2869ca7b364bb4766))
+* faster sea level maps, by reading grids along their axes and QG without reruns ([#576](https://github.com/jejjohnson/sesmax/issues/576)) ([22c158d](https://github.com/jejjohnson/sesmax/commit/22c158d49f823d561437077ef90364a136f2412d))
+* give a run spec a discretization, apart from its scenario and model ([#482](https://github.com/jejjohnson/sesmax/issues/482)) ([cff576a](https://github.com/jejjohnson/sesmax/commit/cff576a4b959b97da82fdbeeb1b46a603e25cdf6))
+* hold SeaLevelQG to maps, nudge both ways, compile an estimate once ([#554](https://github.com/jejjohnson/sesmax/issues/554)) ([7731507](https://github.com/jejjohnson/sesmax/commit/773150746497108ca0d78249f7d4d1b3acf3a631))
+* **ocean:** a layered QG model in a box that wraps around, on a sheared current ([#578](https://github.com/jejjohnson/sesmax/issues/578)) ([b4245bc](https://github.com/jejjohnson/sesmax/commit/b4245bc91af518354988cb041079fe84dcd3219f)), refs [#570](https://github.com/jejjohnson/sesmax/issues/570)
+* **ocean:** a seabed under the shallow-water models ([#474](https://github.com/jejjohnson/sesmax/issues/474)) ([5b8dd7e](https://github.com/jejjohnson/sesmax/commit/5b8dd7e9bef71f274c34ee955a7ca9423194110d)), refs [#465](https://github.com/jejjohnson/sesmax/issues/465)
+* **ocean:** advect the PV of layered QG with a WENO scheme ([#489](https://github.com/jejjohnson/sesmax/issues/489)) ([a9766a2](https://github.com/jejjohnson/sesmax/commit/a9766a2097af38c696f2f02be8332f226236b9e1))
+* **ocean:** advect the PV of layered QG with WENO by default ([#491](https://github.com/jejjohnson/sesmax/issues/491)) ([112e2f6](https://github.com/jejjohnson/sesmax/commit/112e2f6bb91265dd78399a6ba67c63ef2fa35622))
+* **ocean:** fit the start of the gulf stream hindcast to the sea level before it ([#499](https://github.com/jejjohnson/sesmax/issues/499)) ([65783e2](https://github.com/jejjohnson/sesmax/commit/65783e282446f6940a067459c6b67a1ddc05c8df))
+* **ocean:** friction along the coast and a sea floor in the layered QG model ([#589](https://github.com/jejjohnson/sesmax/issues/589)) ([992a9db](https://github.com/jejjohnson/sesmax/commit/992a9dbfff72cbf54cb740f597a2cefa8adf3df2))
+* **ocean:** keep the basins, runs and spinups on Azure through DVC ([#488](https://github.com/jejjohnson/sesmax/issues/488)) ([720c86b](https://github.com/jejjohnson/sesmax/commit/720c86bdda5eab3c7856bc8a693e2d35a91933e5))
+* **ocean:** keep the volume of each layer in layered QG ([#495](https://github.com/jejjohnson/sesmax/issues/495)) ([e91bbd0](https://github.com/jejjohnson/sesmax/commit/e91bbd0632d91792c3976dcde2a718a5e024d7ba))
+* **ocean:** layered QG that gives the eddies back the energy its numerics take ([#591](https://github.com/jejjohnson/sesmax/issues/591)) ([717748f](https://github.com/jejjohnson/sesmax/commit/717748fe38192f1b0f51805205d7868cae0ac59f)), refs [#536](https://github.com/jejjohnson/sesmax/issues/536)
+* **ocean:** layered qg under a mixed layer driven by a reanalysis ([#594](https://github.com/jejjohnson/sesmax/issues/594)) ([b65b814](https://github.com/jejjohnson/sesmax/commit/b65b8141f003e6eda92e59ae41d5c0a67721baba))
+* **ocean:** let f and the deformation radius of SeaLevelQG vary over the box ([#592](https://github.com/jejjohnson/sesmax/issues/592)) ([4bccfe0](https://github.com/jejjohnson/sesmax/commit/4bccfe0845677299e35f4952b50548c28902770c)), refs [#512](https://github.com/jejjohnson/sesmax/issues/512)
+* **ocean:** let the layered qg take maps of f and the wave speed ([#593](https://github.com/jejjohnson/sesmax/issues/593)) ([8328d5e](https://github.com/jejjohnson/sesmax/commit/8328d5e143a8e13d924ab97badbd0c0eb890e974))
+* **ocean:** let the layers of the shallow-water model thin out over a shelf ([#485](https://github.com/jejjohnson/sesmax/issues/485)) ([8ad347a](https://github.com/jejjohnson/sesmax/commit/8ad347a99d873a55a4f15ff51c48db31ee06d840))
+* **ocean:** let the temperature of SeaLevelQG act on the flow (thermal qg) ([#595](https://github.com/jejjohnson/sesmax/issues/595)) ([dfa1d13](https://github.com/jejjohnson/sesmax/commit/dfa1d13fe1c21b083c3da8b6f0556787feecfcea))
+* **ocean:** make WENO-Z 9 the default scheme of layered QG ([#493](https://github.com/jejjohnson/sesmax/issues/493)) ([1becbb0](https://github.com/jejjohnson/sesmax/commit/1becbb0fe3cb048aa96dc480e348a4737636c672))
+* **ocean:** open the edges of layered QG and hindcast the gulf stream from real sea level ([#494](https://github.com/jejjohnson/sesmax/issues/494)) ([49afd57](https://github.com/jejjohnson/sesmax/commit/49afd576696ce506c1e886ba443408c2d7dab285))
+* **ocean:** run layered QG inside the real coast of the North Atlantic ([#490](https://github.com/jejjohnson/sesmax/issues/490)) ([a7c325c](https://github.com/jejjohnson/sesmax/commit/a7c325cff4d24ed72c5d343ba0328ee24eff1fdc))
+* **ocean:** run layered QG on a triangle mesh of a real basin ([#492](https://github.com/jejjohnson/sesmax/issues/492)) ([371e66f](https://github.com/jejjohnson/sesmax/commit/371e66f9c13630b14e03eac4cfe340413dd88504))
+* **ocean:** run one-layer QG on a triangle mesh ([#486](https://github.com/jejjohnson/sesmax/issues/486)) ([44d67d4](https://github.com/jejjohnson/sesmax/commit/44d67d48a470dc7fc1247ce82445894ec8b3dd28))
+* **ocean:** run the Gulf Stream, the Mediterranean and the Southern Ocean on real data ([#533](https://github.com/jejjohnson/sesmax/issues/533)) ([a2c7648](https://github.com/jejjohnson/sesmax/commit/a2c7648cea007b2d617eff0353e836da1691cb9f))
+* **ocean:** run the scenarios on real basins, from geotoolz bundles ([#472](https://github.com/jejjohnson/sesmax/issues/472)) ([1e16796](https://github.com/jejjohnson/sesmax/commit/1e16796b3ff66c8833c56390ec417130ef17a56d)), refs [#115](https://github.com/jejjohnson/sesmax/issues/115)
+* **ocean:** sea-surface temperature that moves with the flow of SeaLevelQG ([#590](https://github.com/jejjohnson/sesmax/issues/590)) ([04323c5](https://github.com/jejjohnson/sesmax/commit/04323c5ca0a76300d4ceccc9d1584aefa3520316)), refs [#514](https://github.com/jejjohnson/sesmax/issues/514)
+* **ocean:** step the sea level in blocks, with a flux on wave packets ([#500](https://github.com/jejjohnson/sesmax/issues/500)) ([906b6bc](https://github.com/jejjohnson/sesmax/commit/906b6bc602bc09b5fa33384b02d4a48913192821))
+* **param:** close the eddies of a layered ocean with an energy budget ([#537](https://github.com/jejjohnson/sesmax/issues/537)) ([e0b4f0d](https://github.com/jejjohnson/sesmax/commit/e0b4f0df3780ddd47fcabc3042477ebbdad9a115)), refs [#445](https://github.com/jejjohnson/sesmax/issues/445) [#446](https://github.com/jejjohnson/sesmax/issues/446) [#447](https://github.com/jejjohnson/sesmax/issues/447)
+* **param:** covariances of rossby waves and of internal tides ([#580](https://github.com/jejjohnson/sesmax/issues/580)) ([95aaf8b](https://github.com/jejjohnson/sesmax/commit/95aaf8bc9b88375c8a425aeef7b1fffca0f5e800))
+* start a fine run from a spin-up on a coarse grid ([#487](https://github.com/jejjohnson/sesmax/issues/487)) ([4b642a6](https://github.com/jejjohnson/sesmax/commit/4b642a6f34f69423732d2ae81f5a5858e4d974b2))
+
+
+### Bug Fixes
+
+* **ocean:** continue the PV through coasts for the scheme of layered QG ([#496](https://github.com/jejjohnson/sesmax/issues/496)) ([3156519](https://github.com/jejjohnson/sesmax/commit/3156519070d90ff22b8cc56e79f6a9a52096c206))
+* **ocean:** count the flow along every wall in the QG kinetic energy ([#481](https://github.com/jejjohnson/sesmax/issues/481)) ([43a1652](https://github.com/jejjohnson/sesmax/commit/43a165245d67f12e3633ca8c4176bd24a8605e69))
+* **ocean:** invert the vorticity on the sphere directly, and raise when it fails ([#588](https://github.com/jejjohnson/sesmax/issues/588)) ([2721b50](https://github.com/jejjohnson/sesmax/commit/2721b501238dcacfb19807c2d317048f1f103db1))
+* **ocean:** put the PV of the reparameterized QG model on the corners ([#484](https://github.com/jejjohnson/sesmax/issues/484)) ([e0ef21a](https://github.com/jejjohnson/sesmax/commit/e0ef21a42361cfa42507109046b88a9dc6cf339a)), refs [#479](https://github.com/jejjohnson/sesmax/issues/479)
+* **ocean:** read coriolis and wind at the cell centres, and eight smaller numerical bugs ([#583](https://github.com/jejjohnson/sesmax/issues/583)) ([bda1d70](https://github.com/jejjohnson/sesmax/commit/bda1d70c30f9004b7140fa7a0cd868b56c025586))
+* **ocean:** stop the one-layer and reparameterized qg models at the coast ([#527](https://github.com/jejjohnson/sesmax/issues/527)) ([fd015ed](https://github.com/jejjohnson/sesmax/commit/fd015ed35601ffbc181af63a9d5472699e8bc180))
+
+
+### Performance Improvements
+
+* **param:** compute the wave-packet flux of every block in one matrix product ([#518](https://github.com/jejjohnson/sesmax/issues/518)) ([3669a9b](https://github.com/jejjohnson/sesmax/commit/3669a9b9cc531169fc65104e37d84d9811341211))
+
 ## 0.1.0 (2026-12-22)
 
 

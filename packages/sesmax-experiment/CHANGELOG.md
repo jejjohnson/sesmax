@@ -1,5 +1,52 @@
 # Changelog
 
+## [0.2.0](https://github.com/jejjohnson/sesmax/compare/sesmax-experiment-v0.1.0...sesmax-experiment-v0.2.0) (2026-12-31)
+
+
+### ⚠ BREAKING CHANGES
+
+* **ocean:** SphericalSWM.viscosity is replaced by the method SphericalSWM.friction, and TimeDomain has a fourth field, nt.
+
+### Features
+
+* covariances that change by region, equatorial waves and a deep current in SeaLevelQG ([#565](https://github.com/jejjohnson/sesmax/issues/565)) ([f926758](https://github.com/jejjohnson/sesmax/commit/f92675881d9dd48aec6ee5152fbe967f06a5709f))
+* error bars, parts and currents in optimal interpolation, and faster fits ([#556](https://github.com/jejjohnson/sesmax/issues/556)) ([d87b5db](https://github.com/jejjohnson/sesmax/commit/d87b5db2678dd6b2ba0b68fbd209dc6eaa61708a))
+* **experiment:** a back-and-forth pull that interpolates the misfit of a pass ([#521](https://github.com/jejjohnson/sesmax/issues/521)) ([6e7d93d](https://github.com/jejjohnson/sesmax/commit/6e7d93d31ea478bfeeb2f4c9e3f093cca442bf7e))
+* **experiment:** a drift covariance and a first guess for dynamic_interpolation ([#519](https://github.com/jejjohnson/sesmax/issues/519)) ([2b31bb3](https://github.com/jejjohnson/sesmax/commit/2b31bb39f6dd4adc582f81408e54af44be1eb894))
+* **experiment:** a field beside the model, priors learned on tracks and the pattern of corrections ([#557](https://github.com/jejjohnson/sesmax/issues/557)) ([e72bc33](https://github.com/jejjohnson/sesmax/commit/e72bc33b8d6895ab0aacd6bfe7bc663ae547cef5))
+* **experiment:** draw a stored run as a light png and html page ([#497](https://github.com/jejjohnson/sesmax/issues/497)) ([2034197](https://github.com/jejjohnson/sesmax/commit/20341973f54d8b7f9e96d34b7cdbde2743e58ed3))
+* **experiment:** dymost, and packet sizes and lifetimes from maps ([#502](https://github.com/jejjohnson/sesmax/issues/502)) ([2a910c0](https://github.com/jejjohnson/sesmax/commit/2a910c0fbef76a4b70b24e99c921b7048a8fd341))
+* **experiment:** error bars and the log evidence from flow_smoother ([#577](https://github.com/jejjohnson/sesmax/issues/577)) ([23e9559](https://github.com/jejjohnson/sesmax/commit/23e955959ac10a6ab4792fdc667f189fd1c36951)), refs [#568](https://github.com/jejjohnson/sesmax/issues/568)
+* **experiment:** error bars for back-and-forth nudging from an ensemble ([#523](https://github.com/jejjohnson/sesmax/issues/523)) ([6be4385](https://github.com/jejjohnson/sesmax/commit/6be4385f38ac22ccbd0fd79e19edbcc6a3e245f8))
+* **experiment:** fit all the maps of a period at once with a flow that carries them ([#555](https://github.com/jejjohnson/sesmax/issues/555)) ([9a6bbbc](https://github.com/jejjohnson/sesmax/commit/9a6bbbc66cd2757ff8d545320d11c3de6da42a18))
+* **experiment:** fit the scales of a mapping covariance over several windows ([#520](https://github.com/jejjohnson/sesmax/issues/520)) ([9f0b2d4](https://github.com/jejjohnson/sesmax/commit/9f0b2d422253fc9b2a1219373dc9a36a8ea53686))
+* **experiment:** map tracks by optimal interpolation, miost and nudging ([#501](https://github.com/jejjohnson/sesmax/issues/501)) ([1ab888d](https://github.com/jejjohnson/sesmax/commit/1ab888db0349b6c1e3f206de9d68ae7145969b02))
+* **experiment:** maps and evidence of many series at the same points, from one factor ([#579](https://github.com/jejjohnson/sesmax/issues/579)) ([072529b](https://github.com/jejjohnson/sesmax/commit/072529b49845d4658a97bd36017f67dd8e4181d5)), refs [#571](https://github.com/jejjohnson/sesmax/issues/571)
+* **experiment:** one global fit of the broad sea level, which the regional maps share ([#566](https://github.com/jejjohnson/sesmax/issues/566)) ([77be847](https://github.com/jejjohnson/sesmax/commit/77be847a5e2df0be9ef52fb3b1b1ab46c06b8ee6)), refs [#560](https://github.com/jejjohnson/sesmax/issues/560)
+* **experiment:** stop a fit when the tracks it does not see get worse ([#524](https://github.com/jejjohnson/sesmax/issues/524)) ([e3212b1](https://github.com/jejjohnson/sesmax/commit/e3212b1971b721ca45860a82e438edbd3825d9a9))
+* **experiment:** store runs with coordinates, units and no ghost cells ([#530](https://github.com/jejjohnson/sesmax/issues/530)) ([f23c2fd](https://github.com/jejjohnson/sesmax/commit/f23c2fd1621118dec3b474a2869ca7b364bb4766))
+* **experiment:** the sum of the corrections of a fit, to show what the model misses ([#522](https://github.com/jejjohnson/sesmax/issues/522)) ([d4ec676](https://github.com/jejjohnson/sesmax/commit/d4ec6760316b317d1a6a959f95a1fbf018a3fcc3))
+* faster sea level maps, by reading grids along their axes and QG without reruns ([#576](https://github.com/jejjohnson/sesmax/issues/576)) ([22c158d](https://github.com/jejjohnson/sesmax/commit/22c158d49f823d561437077ef90364a136f2412d))
+* give a run spec a discretization, apart from its scenario and model ([#482](https://github.com/jejjohnson/sesmax/issues/482)) ([cff576a](https://github.com/jejjohnson/sesmax/commit/cff576a4b959b97da82fdbeeb1b46a603e25cdf6))
+* hold SeaLevelQG to maps, nudge both ways, compile an estimate once ([#554](https://github.com/jejjohnson/sesmax/issues/554)) ([7731507](https://github.com/jejjohnson/sesmax/commit/773150746497108ca0d78249f7d4d1b3acf3a631))
+* **ocean:** let f and the deformation radius of SeaLevelQG vary over the box ([#592](https://github.com/jejjohnson/sesmax/issues/592)) ([4bccfe0](https://github.com/jejjohnson/sesmax/commit/4bccfe0845677299e35f4952b50548c28902770c)), refs [#512](https://github.com/jejjohnson/sesmax/issues/512)
+* **ocean:** run one-layer QG on a triangle mesh ([#486](https://github.com/jejjohnson/sesmax/issues/486)) ([44d67d4](https://github.com/jejjohnson/sesmax/commit/44d67d48a470dc7fc1247ce82445894ec8b3dd28))
+* **ocean:** step the sea level in blocks, with a flux on wave packets ([#500](https://github.com/jejjohnson/sesmax/issues/500)) ([906b6bc](https://github.com/jejjohnson/sesmax/commit/906b6bc602bc09b5fa33384b02d4a48913192821))
+* **param:** close the eddies of a layered ocean with an energy budget ([#537](https://github.com/jejjohnson/sesmax/issues/537)) ([e0b4f0d](https://github.com/jejjohnson/sesmax/commit/e0b4f0df3780ddd47fcabc3042477ebbdad9a115)), refs [#445](https://github.com/jejjohnson/sesmax/issues/445) [#446](https://github.com/jejjohnson/sesmax/issues/446) [#447](https://github.com/jejjohnson/sesmax/issues/447)
+* **param:** covariances of rossby waves and of internal tides ([#580](https://github.com/jejjohnson/sesmax/issues/580)) ([95aaf8b](https://github.com/jejjohnson/sesmax/commit/95aaf8bc9b88375c8a425aeef7b1fffca0f5e800))
+* start a fine run from a spin-up on a coarse grid ([#487](https://github.com/jejjohnson/sesmax/issues/487)) ([4b642a6](https://github.com/jejjohnson/sesmax/commit/4b642a6f34f69423732d2ae81f5a5858e4d974b2))
+
+
+### Bug Fixes
+
+* **core:** store states with two sizes, and step batches of lorenz-96 ([#586](https://github.com/jejjohnson/sesmax/issues/586)) ([f859117](https://github.com/jejjohnson/sesmax/commit/f8591172e1a6109591ba34b8611e003918998989))
+* **ocean:** read coriolis and wind at the cell centres, and eight smaller numerical bugs ([#583](https://github.com/jejjohnson/sesmax/issues/583)) ([bda1d70](https://github.com/jejjohnson/sesmax/commit/bda1d70c30f9004b7140fa7a0cd868b56c025586))
+
+
+### Performance Improvements
+
+* **param:** compute the wave-packet flux of every block in one matrix product ([#518](https://github.com/jejjohnson/sesmax/issues/518)) ([3669a9b](https://github.com/jejjohnson/sesmax/commit/3669a9b9cc531169fc65104e37d84d9811341211))
+
 ## 0.1.0 (2026-12-22)
 
 
