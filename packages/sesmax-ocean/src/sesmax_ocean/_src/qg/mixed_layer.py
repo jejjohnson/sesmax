@@ -194,7 +194,7 @@ class MixedLayerQG(BaroclinicQG):
             )
         plain = paramax.unwrap(model)
         reference = float(plain.consts.coriolis_parameter)
-        if not (reference * (reference + np.asarray(plain.beta_y)) > 0.0).all():
+        if not (reference * np.asarray(_coriolis(plain)) > 0.0).all():
             raise ConfigurationError("a mixed layer needs an f of one sign in the box")
         return cls(
             **{item.name: getattr(model, item.name) for item in fields(model)},
@@ -345,8 +345,7 @@ class MixedLayerQG(BaroclinicQG):
         """−(u + u_E) · ∇T + K ∇²T, with no flux through a coast."""
         east, north = velocity_around_nodes(top, self.grid, self._nodes)
         # u_E = (τʸ, −τˣ) / (ρ₀ f h)
-        coriolis = self.consts.coriolis_parameter + self.beta_y
-        drift = 1.0 / (self.water_density * coriolis * self.mixed_layer_depth)
+        drift = 1.0 / (self.water_density * _coriolis(self) * self.mixed_layer_depth)
         factor = self._speed_factor()
         zonal = (factor * east + drift * stress[1]) * self._nodes.wet(at="U")
         meridional = (factor * north - drift * stress[0]) * self._nodes.wet(at="V")
@@ -371,3 +370,10 @@ class MixedLayerQG(BaroclinicQG):
         if self.heat_flux is not None:
             flux = flux + self._on_water(self.heat_flux(t, self.grid))
         return flux / (self.water_density * self.heat_capacity * self.mixed_layer_depth)
+
+
+def _coriolis(model: BaroclinicQG) -> Float[Array, "y x"]:
+    """f of each place: f₀ + βy, or what the maps say."""
+    if model._fixed_maps is not None:
+        return model._fixed_maps.coriolis
+    return model.consts.coriolis_parameter + model.beta_y

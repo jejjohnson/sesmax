@@ -37,6 +37,8 @@ class SlowMaps(eqx.Module):
 
     Attributes:
         planetary_vorticity: f − f₀ (1/s) at the nodes, whose slope is β.
+        coriolis: f (1/s) of each place, which has the βy of the model where the f given
+            is one number.
         speed_factor: f₀ / f. The current is this times that of ψ, with f₀ ψ the
             pressure over the density.
         stretching: f₀² λₘ (1/m²) of the model the maps were made for, zero for the
@@ -62,6 +64,7 @@ class SlowMaps(eqx.Module):
     """
 
     planetary_vorticity: Float[Array, "y x"]
+    coriolis: Float[Array, "y x"]
     speed_factor: Float[Array, "y x"]
     stretching: Float[Array, " mode"]
     thickness_factor: Float[Array, "mode y x"]
@@ -124,6 +127,7 @@ class SlowMaps(eqx.Module):
         coriolis = einx.id("y -> y x", np.broadcast_to(rows, shape[:1]), x=shape[1])
         # β (y − y₀) goes with a number f
         planetary = box.beta_y if rows.ndim == 0 else coriolis - reference
+        place = coriolis + box.beta_y if rows.ndim == 0 else coriolis
 
         # the nodes whose ψ is free: not the walls 0 and N, the ghosts or a coast
         free = np.asarray(box.waters.area) == 1.0
@@ -152,6 +156,7 @@ class SlowMaps(eqx.Module):
         )
         return cls(
             planetary_vorticity=jnp.asarray(planetary, dtype=float),
+            coriolis=jnp.asarray(place, dtype=float),
             speed_factor=jnp.asarray(reference / coriolis, dtype=float),
             stretching=jnp.asarray(internal, dtype=float),
             thickness_factor=jnp.asarray(thickness, dtype=float),

@@ -186,10 +186,21 @@ def test_the_current_and_the_mixing_keep_the_heat_of_a_basin() -> None:
     assert float(jnp.abs(moved.sum())) < 1e-10 * float(jnp.abs(moved).sum())
 
 
-def test_the_drift_is_to_the_right_of_the_wind() -> None:
+@pytest.mark.parametrize("maps", [None, "number", "rows"])
+def test_the_drift_is_to_the_right_of_the_wind(maps: str | None) -> None:
     y, x = np.indices(SHAPE) * SIDE
-    model = _under(_basin(), _wind(east=10.0), heat_exchange=0.0)
-    coriolis = float(model.consts.coriolis_parameter) + np.asarray(model.beta_y)
+    basin = _basin()
+    coriolis = float(basin.consts.coriolis_parameter) + np.asarray(basin.beta_y)
+    if maps == "number":
+        doubled = 2.0 * float(basin.consts.coriolis_parameter)
+        basin, coriolis = (
+            basin.with_maps(coriolis_parameter=doubled),
+            coriolis + 0.5 * doubled,
+        )
+    elif maps == "rows":
+        coriolis = 1e-4 + 2e-11 * y
+        basin = basin.with_maps(coriolis_parameter=coriolis[:, 0])
+    model = _under(basin, _wind(east=10.0), heat_exchange=0.0)
     southward = 1.2 * 1.3e-3 * 100.0 / (model.water_density * coriolis * 50.0)
     warm_north = model.state_of(jnp.zeros((3, *SHAPE)), 285.0 + 1e-5 * y)
     # −v ∂ᵧT, with v = −τ / (ρ₀ f h)
