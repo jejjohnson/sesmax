@@ -93,7 +93,7 @@ dev = [
 ]
 # Lean proofs (tests/proofs). Pinned: a new version can change the statements
 # that the proofs in lean/Noether/Proofs/ were finished against.
-proof = ["noether-jax==0.3.1"]
+proof = ["noether-jax==0.4.3"]
 lint = [
     "ruff>=0.15.22",
 ]
